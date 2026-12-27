@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja" translate="no">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#17132b">
+  <meta name="description" content="魔王を召喚し、モンスターを育てて塔を登るドット絵の放置RPG。">
+  <title>魔王の塔</title>
+  <link rel="icon" href="data:,">
+  <style>/* STYLES */</style>
+</head>
+<body>
+  <img id="atlas" src="ATLAS_URL" fetchpriority="high" decoding="sync" alt="" hidden>
+  <svg width="0" height="0" aria-hidden="true" class="svg-defs" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="audio-on" viewBox="0 0 24 24"><path d="M2 9h4V7h2V5h2V3h3v18h-3v-2H8v-2H6v-2H2zM15 8h2v2h1v4h-1v2h-2v-2h1v-4h-1zM18 4h2v2h2v3h1v6h-1v3h-2v2h-2v-3h2v-3h1v-4h-1V7h-2z"/></symbol>
+    <symbol id="audio-off" viewBox="0 0 24 24"><path d="M2 9h4V7h2V5h2V3h3v18h-3v-2H8v-2H6v-2H2zM15 8h2v2h2v2h-2v2h-2v2h2v-2h2v-2h2v-2h2V8h-2v2h-2v2h2v2h2v2h-2v-2h-2v-2h-2v-2h-2z"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 1h6v3h3V3h2v2h2v3h-2v2h3v5h-3v2h2v3h-3v2h-3v-2h-2v3H9v-3H7v2H4v-2H2v-3h2v-2H1v-5h3V8H2V5h2V3h3v2h2zM10 7v1H8v2H7v4h1v2h2v1h4v-1h2v-2h1v-4h-1V8h-2V7z"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 2h14v2h2v2h2v12h-2v2h-2v2H5v-2H3v-2H1V6h2V4h2zM6 4v2H4v12h2v2h12v-2h2V6h-2V4z"/><path d="M8 7h2V6h5v1h2v4h-2v2h-2v2h-3v-3h2v-2h2V8h-4v2H8zM10 16h3v2h-3z"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="M4 2h2v2h2v2h2v2h4V6h2V4h2V2h2v2h2v2h-2v2h-2v2h-2v4h2v2h2v2h2v2h-2v2h-2v-2h-2v-2h-2v-2h-4v2H8v2H6v2H4v-2H2v-2h2v-2h2v-2h2v-4H6V8H4V6H2V4h2z"/></symbol>
+    <symbol id="sword" viewBox="0 0 16 16"><path fill="#b4bed2" d="M11 1h4v5h-2v2h-2v2H9v2H6V8h2V6h2V4h1z"/><path fill="#f7fbff" d="M12 1h3v1h-1v2h-2v2h-2v2H8v1H7V7h2V5h2V3h1z"/><path fill="#aa6949" d="M1 14h2v-3h2v-1h1v2H5v2H3v2H1z"/><path fill="#f9c26f" d="M3 7h2v2h2v2h2v2h1v2H8v-2H6v-2H4V9H3z"/></symbol>
+    <symbol id="clock" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4 1h8v1h2v2h1v8h-1v2h-2v1H4v-1H2v-2H1V4h1V2h2zM5 3v1H4v1H3v6h1v1h1v1h6v-1h1v-1h1V5h-1V4h-1V3z"/><path d="M7 4h2v4h2v2H7z"/></symbol>
+    <symbol id="chevron" viewBox="0 0 16 10"><path d="M0 0h4v2h2v2h4V2h2V0h4v4h-2v2h-2v2h-2v2H6V8H4V6H2V4H0z"/></symbol>
+    <symbol id="lock" viewBox="0 0 16 16"><path d="M5 1h6v1h2v5h2v8H1V7h2V2h2zM6 3v1H5v3h6V4h-1V3zM7 9v4h2V9z" fill-rule="evenodd"/></symbol>
+  </svg>
+  <div class="landscape" aria-hidden="true"></div>
+  <div class="sky-dust" aria-hidden="true"></div>
+  <header class="topbar">
+    <div class="topwrap">
+      <h1 aria-label="魔王の塔">
+        <img class="crest" alt="" draggable="false" data-art="8">
+        <span aria-hidden="true">魔王<small>の</small>塔</span>
+      </h1>
+      <div class="wallet">
+        <button class="resource" id="gold-info" aria-label="ゴールドと収入">
+          <img class="coin" alt="" data-art="6"><b id="gold">80</b>
+        </button>
+        <button class="resource" id="gem-info" aria-label="魔晶石と転生">
+          <img class="crystal" alt="" data-art="7"><b id="gems">0</b>
+        </button>
+      </div>
+      <nav class="utilities" aria-label="メニュー">
+        <button class="square" id="guide" aria-label="遊び方" title="遊び方"><svg><use href="#help"/></svg></button>
+        <button class="square" id="sound" aria-label="効果音" title="効果音"><svg><use id="volume-icon" href="#audio-on"/></svg></button>
+        <button class="square" id="settings" aria-label="設定と戦績" title="設定と戦績"><svg><use href="#gear"/></svg></button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="field" aria-label="塔の戦場">
+      <div class="board">
+        <canvas id="tower" width="792" height="771" role="img" aria-label="塔の戦闘画面"></canvas>
+        <div id="notice" class="notice" role="status" hidden></div>
+      </div>
+      <div class="actions">
+        <button class="quick frame" id="spell-0" data-cast="0" aria-label="魔王の怒りを発動" aria-keyshortcuts="1">
+          <img draggable="false" data-art="4" alt=""><span class="quick-time"></span><span class="quick-name">魔王の怒り</span>
+        </button>
+        <button class="summon" id="summon" aria-keyshortcuts="Space">
+          <span class="stamp"><img alt="" data-unit="0" draggable="false"></span>
+          <span class="command"><strong>魔王を召喚</strong><small>長押しで連続召喚</small></span>
+          <span class="limit" aria-label="召喚中の魔王"><b id="summoned">0</b><i>/</i><b id="capacity">5</b></span>
+        </button>
+        <button class="quick frame" id="spell-1" data-cast="1" aria-label="黄金の雨を発動" aria-keyshortcuts="2">
+          <img draggable="false" data-art="5" alt=""><span class="quick-time"></span><span class="quick-name">黄金の雨</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="menu frame" aria-label="魔王軍の管理">
+      <div class="tabs" role="tablist" aria-label="育成メニュー">
+        <button id="tab-0" data-tab="0" role="tab" aria-controls="pane" aria-selected="true">
+          <img draggable="false" alt="" data-art="0"><span>魔王軍</span>
+        </button>
+        <button id="tab-1" data-tab="1" role="tab" aria-controls="pane" aria-selected="false" tabindex="-1">
+          <img draggable="false" alt="" data-art="1"><span>魔法</span>
+        </button>
+        <button id="tab-2" data-tab="2" role="tab" aria-controls="pane" aria-selected="false" tabindex="-1">
+          <img draggable="false" alt="" data-art="2"><span>秘宝</span><i hidden></i>
+        </button>
+        <button id="tab-3" data-tab="3" role="tab" aria-controls="pane" aria-selected="false" tabindex="-1">
+          <img draggable="false" alt="" data-art="3"><span>転生</span><i hidden></i>
+        </button>
+      </div>
+      <div id="pane" role="tabpanel" aria-labelledby="tab-0">
+        <div id="tools"></div>
+        <div class="listbox">
+          <div id="rows" tabindex="0"></div>
+          <button id="more" aria-label="下の項目を表示" hidden><svg><use href="#chevron"/></svg></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="sheet" class="frame" aria-labelledby="dialog-title">
+    <div class="dialog-head">
+      <h2 id="dialog-title"></h2>
+      <button id="close" aria-label="閉じる"><svg><use href="#icon-close"/></svg></button>
+    </div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="reader" accept=".json,application/json" hidden>
+  <noscript>このゲームを遊ぶには、ブラウザのJavaScriptを有効にしてください。</noscript>
+  <script>/* SCRIPTS */</script>
+  <!-- LICENSES -->
+</body>
+</html>

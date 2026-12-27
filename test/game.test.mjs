@@ -1,0 +1,305 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Game } from '../src/game.ts'
+import {
+  BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, OFFLINE_CAP, RELICS, SUMMIT, TICK, UNITS, bounty,
+  cleared, enemyLife, fmt, formation, freshGame, garrisonRate, goldMultiplier, maxDemons, pace, quote,
+  rebirthGems, spawnPeriod, spellPower, swings, unitCost, unitPower,
+} from '../src/rules.ts'
+import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
+import { play } from '../scripts/balance.mjs'
+
+function at(floor, more = {}) {
+  return new Game({
+    ...freshGame(41), started: true, floor, best: floor - 1, hp: enemyLife(floor), ...more,
+  })
+}
+
+function close(a, b) {
+  assert.ok(Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(b)), `${a} not close to ${b}`)
+}
+
+function almostCleared(floor, more = {}) {
+  return at(floor, { target: formation(floor).length - 1, hp: 1, ...more })
+}
+
+test('new game waits for input, one press sends one demon and defenders lose health', () => {
+  const game = new Game(freshGame(2))
+  const initial = structuredClone(game.s)
+  game.advance(30)
+  assert.deepEqual(initial, game.s)
+  assert.equal(game.offline(600), 0)
+  game.summon()
+  assert.equal(game.demons, 1)
+  assert.equal(game.s.summons, 1)
+  game.advance(0.5)
+  assert.ok(game.s.hp < initial.hp)
+  game.advance(5)
+  assert.equal(game.demons, 0)
+  assert.ok(game.army.some(u => u.kind === 1))
+})
+
+test('rapid taps respect capacity and an extra press still hits the front', () => {
+  const game = at(4)
+  const cap = maxDemons(game.s)
+  for (let i = 0; i < cap; i++) game.summon()
+  const before = game.s.hp
+  game.summon()
+  assert.equal(game.demons, cap)
+  assert.ok(game.s.hp < before)
+  assert.ok(game.army.every(u => u.id !== 1))
+  assert.equal(game.s.summons, cap + 1)
+})
+
+test('idle ally kills, earns gold and climbs with no more input', () => {
+  const game = new Game(freshGame(32))
+  assert.equal(game.train(2), true)
+  assert.equal(game.s.levels[2], 1)
+  assert.equal(game.s.gold, 20)
+  game.advance(30)
+  assert.ok(game.s.floor > 1)
+  assert.ok(game.s.gold > 20)
+  assert.equal(game.s.summons, 0)
+})
+
+test('bulk orders use the same rounded total as single orders and MAX never overdrafts', () => {
+  for (let i = 0; i < UNITS.length; i++) {
+    const g = at(30, { gold: 1e27 })
+    if (i >= 2) {
+      assert.equal(g.train(i, Infinity), true)
+      assert.equal(g.s.levels[i], 1)
+    }
+    const ten = quote(g.s, i, 10)
+    assert.equal(ten.price, Array.from({length:10}, (_, j) => unitCost(i, j + 1)).reduce((a, b) => a + b, 0))
+    g.s.gold = ten.price * 0.95
+    const old = structuredClone(g.s)
+    assert.equal(g.train(i, 10), false)
+    assert.deepEqual(g.s, old)
+    assert.equal(g.train(i, Infinity), true)
+    assert.ok(g.s.gold >= 0 && g.s.gold < unitCost(i, g.s.levels[i]))
+  }
+  const g = at(1)
+  g.s.levels[0] = LEVEL_CAP
+  assert.equal(g.train(0), false)
+  assert.equal(g.train(0, 2), false)
+  assert.equal(g.train(-1), false)
+})
+
+test('level milestones make old allies relevant; spawn upgrades affect auto deployment', () => {
+  const s = freshGame(42)
+  for (const i of [0, 1, 2, UNITS.length - 1]) {
+    assert.ok(unitPower(s, i, 10) >= unitPower(s, i, 9) * 1.5)
+    assert.ok(unitPower(s, i, 20) >= unitPower(s, i, 19) * 2)
+  }
+  const old = spawnPeriod(s, 1)
+  s.levels[1] = 10
+  assert.ok(spawnPeriod(s, 1) < old)
+  s.relics[4] = 10
+  close(pace(s, 1), UNITS[1].interval / 2)
+  assert.equal(swings(s, 1), UNITS[1].swings * 2)
+})
+
+test('temporary magic boosts power and coins only during the buff and respects recharge', () => {
+  const g = at(300)
+  const base = unitPower(g.s, 0)
+  assert.equal(g.cast(0), true)
+  assert.equal(g.cast(0), false)
+  assert.equal(g.cast(1), true)
+  assert.equal(unitPower(g.s, 0), Math.round(base * spellPower(g.s, 0)))
+  assert.equal(goldMultiplier(g.s), 2)
+  g.advance(DURATION[0] + TICK)
+  assert.equal(unitPower(g.s, 0), base)
+  assert.ok(g.s.cooldown[0] > 0 && g.s.active[1] > 0)
+  g.advance(COOLDOWN[0])
+  assert.equal(g.cast(0), true)
+  assert.equal(goldMultiplier(g.s), 1)
+  assert.equal(g.cast(8), false)
+})
+
+test('magic upgrades stop exactly at their caps', () => {
+  const g = at(120, { gold: 1e30 })
+  MAGIC.forEach((spell, i) => {
+    for (let n = 0; n < spell.cap; n++) assert.equal(g.learn(i), true)
+    assert.equal(g.learn(i), false)
+  })
+  assert.equal(maxDemons(g.s), 15)
+  assert.ok(spawnPeriod(g.s, 2) < UNITS[2].cycle)
+})
+
+test('regular, chest and boss floors award different loot; missing the bonus cannot block progress', () => {
+  for (const [floor, slow, gems] of [[4,false,0],[5,false,0],[10,false,2],[10,true,1]]) {
+    const g = almostCleared(floor, { bossSeconds: slow ? BOSS_BONUS_TIME : 0 })
+    g.summon()
+    g.advance(1)
+    assert.equal(g.s.floor, floor + 1)
+    assert.equal(g.s.gems, gems)
+    assert.equal(g.s.best, floor)
+    assert.equal(g.s.relics[0], floor === 4 ? 0 : 1)
+    if (gems) assert.ok(g.s.earned >= bounty(10) * (slow ? 3 : 5))
+  }
+})
+
+test('relic draw keeps working after the speed cap', () => {
+  const relics = RELICS.map(() => 50)
+  relics[4] = 25
+  const g = almostCleared(500, { relics })
+  g.summon()
+  g.advance(1)
+  assert.equal(g.s.relics[4], 25)
+  assert.equal(g.s.relics.reduce((a,b) => a + b), 376)
+})
+
+test('prestige is optional, gated by cleared floors, and preserves permanent upgrades only', () => {
+  const g = almostCleared(30, { gold: 50000, gems: 8 })
+  assert.equal(g.rebirth(), false)
+  assert.equal(g.toggleAutomation(), false)
+  g.bless(0)
+  assert.equal(g.s.gems, 6)
+  g.train(2)
+  g.learn(0)
+  g.cast(0)
+  g.summon()
+  g.advance(1)
+  const before = structuredClone(g.s)
+  assert.equal(rebirthGems(g.s), 9)
+  assert.equal(g.rebirth(), true)
+  assert.equal(g.s.floor, 1)
+  assert.equal(g.s.gems, before.gems + 9)
+  assert.equal(g.s.best, 30)
+  assert.equal(g.s.gold, 180)
+  assert.deepEqual(g.s.relics, before.relics)
+  assert.deepEqual(g.s.blessings, before.blessings)
+  assert.deepEqual(g.s.levels, freshGame().levels)
+  assert.deepEqual(g.s.magic, [0,0,0,0])
+  assert.deepEqual(g.s.active, [0,0])
+  assert.equal(g.s.summons, before.summons)
+  assert.equal(g.army.length, 0)
+  assert.equal(g.s.autoTrain, false)
+  assert.ok(unitPower(g.s, 0) > unitPower(freshGame(), 0))
+})
+
+test('automatic training is opt-in, spends at most half, and never spends during offline time', () => {
+  const g = at(120, { gold: 1e18, rebirths: 1 })
+  assert.equal(g.toggleAutomation(), true)
+  assert.equal(g.s.autoTrain, true)
+  g.advance(9.9)
+  const old = structuredClone(g.s)
+  assert.deepEqual(old.levels, freshGame().levels)
+  g.advance(.11)
+  assert.ok(g.s.gold >= old.gold / 2)
+  assert.ok(g.s.levels[2] > 0)
+  const after = g.s.levels.slice()
+  g.offline(3600)
+  assert.deepEqual(g.s.levels, after)
+  assert.equal(g.toggleAutomation(), true)
+  g.advance(12)
+  assert.deepEqual(g.s.levels, after)
+})
+
+test('offline rewards cap at eight hours, exclude spells and reject impossible time', () => {
+  const g = at(15)
+  const rate = garrisonRate(g.s)
+  g.cast(1)
+  assert.equal(g.offline(-5), 0)
+  assert.equal(g.offline(NaN), 0)
+  assert.equal(g.offline(Infinity), 0)
+  assert.equal(g.offline(OFFLINE_CAP + 7777), Math.floor(rate * OFFLINE_CAP))
+  assert.deepEqual(g.s.cooldown, [0,0])
+  assert.equal(g.s.floor, 15)
+})
+
+test('fixed simulation steps give the same state at different frame rates', () => {
+  const a = at(3), b = at(3)
+  a.summon(); b.summon()
+  a.advance(120)
+  for (let i = 0; i < 7200; i++) b.advance(1/60)
+  assert.deepEqual(a.s, b.s)
+})
+
+test('saves round trip; bad values and executable-looking extra fields never enter game state', () => {
+  const game = at(42)
+  game.summon()
+  game.advance(1)
+  const options = newOptions(true)
+  const raw = encode(game.s, options, 1000)
+  assert.deepEqual(decode(raw), { s: game.s, options, saved: 1000 })
+  const malformed = [null, '', 'hello', '{}', 'x'.repeat(35000), '{"s":{},"saved":0}']
+  for (const bad of malformed) assert.equal(decode(bad), null)
+  for (const patch of [{ floor: -10 },{ version: 3 },{ hp: 0 },{ target: 150 },{ gold: -1 },{ seed: null },
+                        { gold: Infinity }, { relics: [] },{ magic: [90,90,90,90] },{ levels: [1,1] },{ gems: 1.5 }]) {
+    assert.equal(decode(encode({ ...game.s, ...patch }, options, 1000)), null)
+  }
+  const sanitized = decode(encode({ ...game.s, unexpected: '<b>!</b>' }, { ...options, other: 1 }))
+  assert.equal('unexpected' in sanitized.s, false)
+  assert.equal('other' in sanitized.options, false)
+})
+
+test('a second save is recoverable if the latest storage record is corrupt', () => {
+  const map = new Map()
+  const mock = {getItem: key => map.get(key) ?? null, setItem: (key, v) => map.set(key,v)}
+  const g = at(4)
+  writeSave(mock, encode(g.s, newOptions(), 123))
+  g.train(1)
+  writeSave(mock, encode(g.s, newOptions(), 456))
+  assert.equal(readSave(mock).saved, 456)
+  mock.setItem(SAVE_ID, '{')
+  assert.equal(readSave(mock).saved, 123)
+})
+
+test('summit is reachable, bounded and permits a new run', () => {
+  const g = almostCleared(SUMMIT)
+  g.summon()
+  g.advance(3)
+  assert.equal(g.s.summit, true)
+  assert.equal(cleared(g.s), SUMMIT)
+  const snapshot = structuredClone(g.s)
+  g.advance(100)
+  g.summon()
+  assert.deepEqual(g.s, snapshot)
+  assert.ok(decode(encode(g.s, newOptions())))
+  assert.equal(g.rebirth(), true)
+  assert.equal(g.s.floor, 1)
+  assert.equal(g.s.summit, false)
+})
+
+test('every floor and level has finite costs, rewards and display strings', () => {
+  const s = freshGame()
+  s.relics.fill(250)
+  s.blessings.fill(100)
+  s.rebirths = 10
+  s.magic.fill(10)
+  for (let floor = 1; floor <= SUMMIT; floor++) {
+    const ids = formation(floor)
+    assert.ok(ids.length >= 1 && ids.length <= 3)
+    for (const [j,id] of ids.entries()) {
+      assert.ok([8,9,10,11,12,13,14,15].includes(id % 16))
+      assert.ok(Number.isFinite(enemyLife(floor,j)))
+    }
+    assert.ok(Number.isFinite(bounty(floor)))
+  }
+  for (const i of UNITS.keys()) {
+    for (let level = 1; level <= LEVEL_CAP; level++) {
+      assert.ok(Number.isFinite(unitCost(i, level)))
+      assert.ok(Number.isFinite(unitPower(s, i, level)))
+    }
+  }
+  assert.deepEqual([0,10,1234,10150,1e8,1e16,1e80].map(fmt),['0','10','1,234','1.01万','1億','1京','1.00e80'])
+})
+
+test('the army stays bounded even during a prolonged run of instant wins', () => {
+  const g = at(1, { levels: UNITS.map(() => 1000), magic: [15, 15, 10, 12] })
+  for (let n = 0; n < 600; n++) {
+    g.summon()
+    g.advance(.3)
+    assert.ok(g.army.length <= maxDemons(g.s) + 6 * (UNITS.length - 1))
+  }
+  assert.ok(g.s.floor > 80)
+})
+
+test('balance smoke test: active play outpaces auto, both can reach the first prestige', () => {
+  const active = play({mode:'active',interval:15,seconds:600,goal:30})
+  const auto = play({mode:'auto',interval:15,seconds:600,goal:30})
+  assert.ok(active.times[30] > 45 && active.times[30] < auto.times[30])
+  assert.ok(auto.times[30] < 550)
+  assert.equal(auto.game.s.summons, 0)
+})

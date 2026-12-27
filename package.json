@@ -1,0 +1,29 @@
+{
+  "name": "tower-of-mao",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "balance": "node --experimental-strip-types scripts/balance.mjs",
+    "journey": "node scripts/journey.mjs",
+    "qa": "node scripts/qa.mjs",
+    "qa:all": "node scripts/qa.mjs --all",
+    "stress": "node scripts/stress.mjs",
+    "check": "npm run typecheck && npm test && npm run journey && npm run build && npm run qa"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "devDependencies": {
+    "@fontsource/dotgothic16": "^6.0.0",
+    "@fontsource/jersey-10": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2"
+  }
+}

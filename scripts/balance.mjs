@@ -1,0 +1,82 @@
+import { Game } from '../src/game.ts'
+import { UNITS, fmt, unitCost, unitPower, spawnPeriod, pace, swings, maxDemons, BATCHES, quote, spellCost } from '../src/rules.ts'
+import { pathToFileURL } from 'node:url'
+
+function weight(s, i, n, hold) {
+  const level = s.levels[i]
+  s.levels[i] = n
+  const factor = i === 0 ? (hold ? maxDemons(s) / pace(s, i) : 0)
+    : swings(s, i) / spawnPeriod(s, i)
+  const value = unitPower(s, i, n, false) * factor
+  s.levels[i] = level
+  return value
+}
+
+export function spend(game, mode) {
+  const s = game.s
+  const hold = mode === 'active'
+  if (mode === 'none') return
+  if (mode === 'simple') {
+    for (let i = UNITS.length - 1; i >= 0; i--) if (!s.levels[i] && game.train(i)) return
+    const i = s.levels.findLastIndex(n => n > 0)
+    game.train(i, Infinity)
+    return
+  }
+  for (let i = 0; i < 4; i++) {
+    if (s.gold > 4 * spellCost(s, i) && (i === 3 || hold)) game.learn(i)
+  }
+  for (let n = 0; n < 80; n++) {
+    let best = 0, unit = -1
+    for (let i = UNITS.length - 1; i >= (hold ? 0 : 1); i--) {
+      const lvl = s.levels[i]
+      const price = unitCost(i, lvl)
+      if (price > s.gold) continue
+      const score = (weight(s, i, lvl + 1, hold) - weight(s, i, lvl, hold)) / price
+      if (score > best) {
+        best = score
+        unit = i
+      }
+      if (lvl === 0 && i > 1) { unit = i; break }
+    }
+    if (unit < 0 || !game.train(unit, quote(s, unit, Infinity).amount > 17 ? BATCHES[1] : 1)) break
+  }
+}
+
+export function play({ mode = 'active', seed = 91, seconds = 3600, goal = 100, initial, interval = 5, log = false } = {}) {
+  const game = new Game(initial)
+  game.s.seed = seed
+  game.start()
+  const times = []
+  let last = 0, longest = 0, slow = 0
+  game.emit = e => {
+    if (e.type !== 'floor') return
+    const s = game.s
+    times[e.floor] = s.seconds
+    if (s.seconds - last > longest) {
+      longest = s.seconds - last
+      slow = e.floor
+    }
+    if (log && (e.floor % 5 === 0 || e.floor <= 3)) {
+      console.log(e.floor, Math.round(s.seconds) + '秒', (s.seconds - last).toFixed(1) + 's', fmt(s.earned), s.levels.join('/'), '魔法',s.magic.join('/'))
+    }
+    last = s.seconds
+  }
+  for (let i = 0; i < seconds * 4 && game.s.floor <= goal && !game.s.summit; i++) {
+    if (mode === 'active') {
+      game.summon()
+      game.cast(0)
+      game.cast(1)
+    }
+    if (i % (interval * 4) === 0) spend(game, mode)
+    game.advance(0.25)
+  }
+  if (log) console.log(mode, '到達', game.s.floor, '最長',slow, Math.round(longest), '秒')
+  return { game, times }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  for (const mode of ['active', 'auto', 'simple', 'none']) {
+    console.log(mode, '突破階 / 累計時間 / 1階の所要時間 / 累計G / 各レベル')
+    play({ mode, seconds: mode === 'none' ? 300 : 3600, interval: mode === 'active' ? 5 : 15, log: true })
+  }
+}
