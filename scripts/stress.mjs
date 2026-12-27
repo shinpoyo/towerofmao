@@ -11,14 +11,17 @@ const folder = 'output/qa'
 await mkdir(folder,{recursive:true})
 const errors = []
 try {
-  for (const [width,height,floor] of [[1440,900,41],[1440,900,81],[390,844,81],[1440,900,1851]]) {
-    const page = await browser.newPage({viewport:{width,height}, hasTouch:width < 820, isMobile:width < 820})
+  // One after another, so that no page slows down the frames of the next. The last phone shows nothing but tower.
+  for (const [width,height,floor,deviceScaleFactor=1,panel=true] of
+    [[1440,900,41],[1440,900,81],[390,844,81,3],[1440,900,1851],[390,844,1851,3,false]]) {
+    const phone = width < 820
+    const page = await browser.newPage({viewport:{width,height}, deviceScaleFactor, hasTouch:phone, isMobile:phone})
     page.on('pageerror',e => errors.push(e.message))
     page.on('console',m=> { if (m.type()==='error') errors.push(m.text().slice(0,200)) })
     const state = floor < 100 ? play({mode:'auto',goal:floor-1,seconds:2700,interval:15}).game.s :
       {...freshGame(81),started:true,floor,hp:enemyLife(floor),best:floor-1,levels:UNITS.map((_,i)=>2250-i*10),
       gold:1e154,gems:142,rebirths:4,magic:[20,20,10,12],blessings:[12,10,10],relics:[66,67,66,65,25,65,66,67]}
-    const seed = {key:SAVE_ID,raw:encode(state,newOptions())}
+    const seed = {key:SAVE_ID,raw:encode(state,{...newOptions(),panel})}
     await page.addInitScript(({key,raw})=>{
       localStorage.setItem(key,raw)
       const NativeAudio=window.Audio
@@ -44,7 +47,7 @@ try {
     if (floor===1851) {
       await page.click('#spell-0')
       await page.click('#spell-1')
-      await page.locator('[data-batch="3"]').click()
+      if (panel) await page.locator('[data-batch="3"]').click()
       await page.evaluate(()=>document.getElementById('rows').scrollTo({top:1e5,behavior:'instant'}))
     }
     await page.locator('#summon').hover()
@@ -65,7 +68,7 @@ try {
       }
       requestAnimationFrame(tick)
     }),floor===1851?6000:1450)
-    console.log(width+'x'+height,stats)
+    console.log(width+'x'+height+(phone ? ' @'+deviceScaleFactor : ''),stats)
     await page.screenshot({path:folder+'/battle-'+floor+'-'+width+'.png',fullPage:true})
     await page.mouse.up()
     await page.close()

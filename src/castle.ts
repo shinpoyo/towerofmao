@@ -397,6 +397,58 @@ export function parapet() {
   return b.c.canvas
 }
 
+// What the first storey stands on. Only the tall phone view looks down this far.
+export const PLINTH = 15
+export function plinth() {
+  const b = new Brush(WIDTH, PLINTH, 9)
+  b.box(13, 0, 238, PLINTH, ink)
+  for (let row = 0; row < 2; row++) {
+    for (let x = 14 - row * 11; x < 250; x += 21) {
+      const from = Math.max(14, x), to = Math.min(250, x + 21)
+      if (to - from > 5) b.brick(from, 1 + row * 7, to - from, 7, 3 - row + b.rand(2))
+    }
+  }
+  b.box(14, 0, 236, 2, '#07081799')
+  for (const x of [15, 31, 226, 244]) b.vine(x, 0, 6 + b.rand(5))
+  return b.c.canvas
+}
+
+// Repeats sideways, and fades into the solid colour that continues below it.
+export const SOIL = '#150e23'
+export function ground() {
+  const depth = 84
+  const b = new Brush(WIDTH, depth, 23)
+  const clay = ['#1f1530', '#2a1c3b', '#342346', '#412c51', '#54395c']
+  b.box(0, 3, WIDTH, depth, clay[1])
+  for (let i = 0; i < 330; i++) {
+    const w = 3 + b.rand(6), h = 2 + b.rand(2)
+    const x = b.rand(WIDTH - w), y = 7 + b.rand(depth - 10)
+    const tint = b.rand(4)
+    b.box(x, y, w, h, clay[tint])
+    if (tint > 1) b.box(x + 1, y, w - 2, 1, clay[tint + 1])
+  }
+  for (let i = 0; i < 15; i++) {
+    const x = 3 + b.rand(WIDTH - 12), y = 11 + b.rand(42)
+    b.box(x, y, 6, 4, ink)
+    b.box(x + 1, y, 4, 3, stone[2])
+    b.box(x + 1, y, 3, 1, stone[4])
+  }
+  const fade = b.c.createLinearGradient(0, 10, 0, depth)
+  fade.addColorStop(0, SOIL + '00')
+  fade.addColorStop(1, SOIL)
+  b.c.fillStyle = fade
+  b.c.fillRect(0, 10, WIDTH, depth - 10)
+  const grass = ['#16333f', '#1f4c50', '#2f6d5d', '#57966a', '#94bd74']
+  for (let x = 0; x < WIDTH; x++) {
+    const root = 5 + b.rand(4), blade = b.rand(3)
+    b.box(x, 3, 1, root, grass[0])
+    b.box(x, 3, 1, root - 2, grass[1])
+    b.box(x, 3 - blade, 1, 2 + blade, grass[2 + (x % 3 === 0 ? 1 : 0)])
+    b.pixel(x, 3 - blade, grass[3 + b.rand(2)])
+  }
+  return b.c.canvas
+}
+
 export function flag(ctx: CanvasRenderingContext2D, t: number) {
   const wave = silk[0]
   for (let i = 0; i < 19; i++) {

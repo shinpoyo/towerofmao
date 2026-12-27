@@ -1,6 +1,6 @@
 import {
   BATCHES, BLESSINGS, DURATION, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, RELICS, UNITS, batchName,
-  blessingCost, cleared, fmt, maxDemons, quote, rebirthGems, spawnPeriod, spellCost, spellPower, unitPower,
+  blessingCost, cleared, fmt, magicStep, nextRank, quote, rankProgress, rebirthGems, spawnPeriod, spellCost, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -45,40 +45,56 @@ function cost(button: Element, verb: string, price: number, currency: number, na
   priceLabel.classList.toggle('large', amount.length > 6)
 }
 
-export function magicDetail(s: Progress, i: number) {
-  if (i === 0) return `${DURATION[0]}秒間、全員の攻撃力が${spellPower(s, 0)}倍`
-  if (i === 1) return `${DURATION[1]}秒間、獲得ゴールドが${spellPower(s, 1)}倍`
-  if (i === 2) return `スライムを同時に${maxDemons(s)}体まで召喚`
-  return `魔物の出現速度 +${s.magic[3] * 12}%`
+// An effect with its strength now and after the next purchase.
+const step = '<span class="effect"></span><span class="step"><b class="now"></b><i>→</i><b class="next"></b></span>'
+function showStep(row: Element, effect: string, now: string, next: string) {
+  setText(row.querySelector('.effect')!, effect)
+  setAmount(row.querySelector('.now')!, now)
+  setAmount(row.querySelector('.next')!, next)
+  row.querySelector('.step')!.classList.toggle('full', !next)
+}
+
+// The stylesheet decides which arrangement fits the screen. Only `sheet` lets the menu slide out of view.
+export type Layout = 'wide' | 'sheet' | 'split'
+
+interface Hooks {
+  notify: (text: string) => void
+  inspect: (i: number) => void
+  rebirth: () => void
+  click: () => void
+  autoChanged: () => void
+  folded: (closed: boolean) => void
+  // The sheet hangs this many pixels below its place while a finger pulls it.
+  pulled: (offset: number) => void
 }
 
 export class Menu {
   tab = 0
   batch = 1
+  layout: Layout = 'wide'
+  folded: boolean
   private game: () => Game
   private art: Art
+  private hooks: Hooks
   private rows = el('rows')
   private tools = el('tools')
   private roster: HTMLElement[] = []
-  private notify: (text: string) => void
-  private inspect: (i: number) => void
-  private rebirth: () => void
-  private click: () => void
-  private autoChanged: () => void
+  private offsets = [0, 0, 0, 0]
+  private seen = new Set<string>()
+  private holding = 0
+  private ordered = false
 
-  constructor(game: () => Game, art: Art, notify: (text: string) => void, inspect: (i: number) => void,
-              rebirth: () => void, click: () => void, autoChanged: () => void) {
+  constructor(game: () => Game, art: Art, folded: boolean, hooks: Hooks) {
     this.game = game
     this.art = art
-    this.notify = notify
-    this.inspect = inspect
-    this.rebirth = rebirth
-    this.click = click
-    this.autoChanged = autoChanged
+    this.folded = folded
+    this.hooks = hooks
     for (const tab of document.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
       tab.addEventListener('click', () => {
-        this.click()
-        this.open(Number(tab.dataset.tab))
+        const index = Number(tab.dataset.tab)
+        this.hooks.click()
+        if (this.layout === 'sheet' && index === this.tab && !this.folded) this.fold()
+        else this.show(index)
       })
       tab.addEventListener('keydown', e => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
@@ -91,61 +107,196 @@ export class Menu {
     this.tools.addEventListener('click', e => {
       if ((e.target as Element).closest('#auto-train')) {
         if (this.game().toggleAutomation()) {
-          this.click()
+          this.hooks.click()
           this.update()
-          this.autoChanged()
+          this.hooks.autoChanged()
         }
         return
       }
       const target = (e.target as Element).closest<HTMLButtonElement>('[data-batch]')
       if (!target) return
       this.batch = BATCHES[Number(target.dataset.batch)]
-      this.click()
+      this.hooks.click()
       this.update()
     })
     this.rows.addEventListener('click', e => this.select(e))
+    this.rows.addEventListener('pointerdown', e => this.hold(e))
+    this.rows.addEventListener('pointermove', e => {
+      const under = this.holding && document.elementFromPoint(e.clientX, e.clientY)
+      if (this.holding && !(under && under.closest('.buy'))) this.letGo()
+    })
+    this.rows.addEventListener('contextmenu', e => { if ((e.target as Element).closest('.buy')) e.preventDefault() })
+    for (const end of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(end, () => this.letGo())
     this.rows.addEventListener('scroll', () => this.showMore(), { passive: true })
-    el('more').addEventListener('click', () => this.rows.scrollBy({ top: this.rows.clientHeight * 0.8 }))
     new ResizeObserver(() => this.showMore()).observe(this.rows)
+    el('fold').addEventListener('click', () => {
+      this.hooks.click()
+      this.fold()
+      el('tab-' + this.tab).focus({ preventScroll: true })
+    })
+    this.pull(document.querySelector<HTMLElement>('.toolbar')!)
     this.open(0)
+  }
+
+  // The bar on top of the sheet follows the finger down. A flick or a third of the way closes the sheet.
+  private pull(bar: HTMLElement) {
+    const pane = el('pane'), controls = document.querySelector<HTMLElement>('.actions')!
+    let finger = -1, from = 0, offset = 0, height = 0, dragged = false
+    let trail: { time: number, y: number }[] = []
+    const place = (transition: string, transforms: string[]) => [pane, controls].forEach((node, i) => {
+      node.style.transition = transition
+      node.style.transform = transforms[i]
+    })
+    bar.addEventListener('pointerdown', e => {
+      if (!e.isPrimary) return
+      dragged = false
+      if (this.layout !== 'sheet' || this.folded || e.button !== 0) return
+      finger = e.pointerId
+      from = e.clientY
+      offset = 0
+      trail = [{ time: e.timeStamp, y: e.clientY }]
+    })
+    bar.addEventListener('pointermove', e => {
+      if (e.pointerId !== finger) return
+      trail.push({ time: e.timeStamp, y: e.clientY })
+      while (trail.length > 2 && e.timeStamp - trail[0].time > 80) trail.shift()
+      if (!dragged) {
+        if (Math.abs(e.clientY - from) < 8) return
+        dragged = true
+        from = e.clientY
+        height = pane.offsetHeight
+        bar.setPointerCapture(finger)
+      }
+      offset = Math.max(0, e.clientY - from)
+      place('none', [`translateY(${offset}px)`, `translateY(${offset - height}px)`])
+      this.hooks.pulled(offset)
+    })
+    const release = (e: PointerEvent) => {
+      if (e.pointerId !== finger) return
+      finger = -1
+      if (!dragged) return
+      // What counts is how the finger leaves: a flick closes at any distance, one on its way back up never does.
+      const speed = (e.clientY - trail[0].y) / Math.max(16, e.timeStamp - trail[0].time)
+      place('', ['', ''])
+      if (e.type === 'pointerup' && offset > 0 && (speed > 0.3 || offset > height / 3 && speed > -0.3)) this.fold()
+      else this.hooks.pulled(0)
+    }
+    bar.addEventListener('pointerup', release)
+    bar.addEventListener('pointercancel', release)
+    // Letting go over a button is not a press.
+    bar.addEventListener('click', e => {
+      if (dragged && e.detail > 0) e.stopPropagation()
+      dragged = false
+    }, true)
+  }
+
+  // On phones the roster lives in a sheet. Everywhere else it stays in view, whatever was last chosen on a phone.
+  arrange() {
+    this.layout = getComputedStyle(document.documentElement).getPropertyValue('--layout').trim() as Layout
+    this.reveal()
+  }
+
+  get shown() {
+    return this.layout !== 'sheet' || !this.folded
+  }
+
+  // Opens a tab, and the sheet with it.
+  show(index: number) {
+    const closed = this.folded
+    this.folded = false
+    this.open(index)
+    if (closed) this.hooks.folded(false)
+  }
+
+  private fold() {
+    if (this.folded) return
+    this.letGo()
+    this.folded = true
+    this.reveal()
+    this.hooks.folded(true)
+  }
+
+  private reveal() {
+    document.body.classList.toggle('folded', this.folded)
+    el('pane').inert = !this.shown
+    for (let i = 0; i < 4; i++) {
+      if (this.layout === 'sheet') set(el('tab-' + i), 'aria-expanded', this.shown && i === this.tab)
+      else el('tab-' + i).removeAttribute('aria-expanded')
+    }
   }
 
   private showMore() {
     el('more').hidden = this.rows.scrollTop + this.rows.clientHeight + 6 >= this.rows.scrollHeight
   }
 
+  // Buys a level of a unit or a spell. Returns whether holding the button should go on to the next one.
+  private order({ train, learn }: DOMStringMap, quiet = false) {
+    const game = this.game(), s = game.s
+    const i = Number(train ?? learn)
+    const joining = train !== undefined && !s.levels[i]
+    if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) return !joining
+    const price = train !== undefined ? quote(s, i, this.batch).price : s.magic[i] < MAGIC[i].cap ? spellCost(s, i) : 0
+    if (!quiet) this.hooks.notify(price ? `あと ${fmt(Math.ceil(price - s.gold))} ゴールド必要です` : '最高レベルです')
+    return price > 0
+  }
+
+  // A held button keeps buying as long as the gold lasts, and stops once a new ally has joined.
+  private hold(e: PointerEvent) {
+    this.letGo()
+    this.ordered = false
+    const button = (e.target as Element).closest<HTMLElement>('[data-train],[data-learn]')
+    if (!button || !e.isPrimary || e.button !== 0) return
+    const repeat = () => {
+      const more = this.order(button.dataset, this.ordered)
+      this.ordered = true
+      this.update()
+      this.holding = more ? window.setTimeout(repeat, 90) : 0
+    }
+    this.holding = window.setTimeout(repeat, 420)
+  }
+
+  private letGo() {
+    clearTimeout(this.holding)
+    this.holding = 0
+  }
+
   private select(e: MouseEvent) {
     const node = (e.target as Element).closest('button')
     if (!node) return
+    // The click at the end of a hold is not another order. A keyboard click has no pointer and no detail.
+    if (this.ordered && e.detail > 0) {
+      this.ordered = false
+      return
+    }
     const d = node.dataset
     const game = this.game()
     const s = game.s
     if (d.inspect !== undefined) {
-      this.click()
-      this.inspect(Number(d.inspect))
-    } else if (d.train !== undefined) {
-      const i = Number(d.train)
-      if (!game.train(i, this.batch)) {
-        const { price } = quote(s, i, this.batch)
-        this.notify(price ? `あと ${fmt(Math.ceil(price - s.gold))} ゴールド必要です` : '最高レベルです')
-      }
-    } else if (d.learn !== undefined) {
-      const i = Number(d.learn)
-      if (!game.learn(i)) {
-        this.notify(s.magic[i] === MAGIC[i].cap ? '最高レベルです' :
-          `あと ${fmt(Math.ceil(spellCost(s, i) - s.gold))} ゴールド必要です`)
-      }
+      this.hooks.click()
+      this.hooks.inspect(Number(d.inspect))
+    } else if (d.train !== undefined || d.learn !== undefined) {
+      this.order(d)
     } else if (d.bless !== undefined) {
       const i = Number(d.bless)
-      if (!game.bless(i)) this.notify(`魔晶石があと${blessingCost(s, i) - s.gems}個必要です`)
+      if (!game.bless(i)) this.hooks.notify(`魔晶石があと${blessingCost(s, i) - s.gems}個必要です`)
     } else if (d.reset !== undefined) {
-      if (rebirthGems(s)) this.rebirth()
-      else this.notify(`${PRESTIGE_FLOOR}階を突破すると転生できます`)
+      if (rebirthGems(s)) this.hooks.rebirth()
+      else this.hooks.notify(`${PRESTIGE_FLOOR}階を突破すると転生できます`)
     }
     this.update()
   }
 
+  // A new adventure starts every list from the top again.
+  restart() {
+    this.seen.clear()
+    this.open(0)
+    this.offsets.fill(0)
+    this.rows.scrollTop = 0
+  }
+
   open(index: number) {
+    this.letGo()
+    this.offsets[this.tab] = this.rows.scrollTop
     this.tab = index
     for (let i = 0; i < 4; i++) {
       const tab = el('tab-' + i)
@@ -160,7 +311,7 @@ export class Menu {
         ${BATCHES.map((n, j) => `<button data-batch="${j}">${batchName(n)}</button>`).join('')}</div>`
       this.rows.innerHTML = UNITS.map((u, i) => `
         <div class="row ${i === 0 ? 'starter' : i === UNITS.length - 1 ? 'lord' : ''}">
-          <button class="face" data-inspect="${i}" tabindex="-1" aria-label="${u.name}の能力">${portrait(u.sprite)}</button>
+          <button class="face" data-inspect="${i}" tabindex="-1" aria-label="${u.name}の能力">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
           <button class="detail" data-inspect="${i}" aria-label="${u.name}の詳細">
             ${title(u.name)}
             <span class="summary">${svg('sword')}<b class="num"></b>
@@ -176,10 +327,10 @@ export class Menu {
       this.rows.innerHTML = MAGIC.map((m, i) => `
         <div class="row talent">
           <figure class="face">${icon(m.art)}</figure>
-          <div class="detail">${title(m.name)}<span class="summary"></span></div>
+          <div class="detail">${title(m.name)}<span class="summary">${step}</span></div>
           ${buy('learn', i)}
         </div>`).join('') +
-        '<p class="tip">「魔王の怒り」と「黄金の雨」は召喚ボタンの両側から発動できます。召喚レベルと魔物の行進は強化すると常に効果が発動します。</p>'
+        `<p class="tip">召喚ボタンの両側から発動し、「魔王の怒り」は${DURATION[0]}秒間、「黄金の雨」は${DURATION[1]}秒間続きます。召喚レベルと魔物の行進は、強化すると常に効果が発動します。</p>`
       set(this.rows, 'aria-label', '魔法の強化')
     }
     if (index === 2) {
@@ -203,20 +354,34 @@ export class Menu {
         </div><p class="tip">ボス撃破と転生で手に入る魔晶石で、永久に残る契約を結べます。</p>`
         + BLESSINGS.map((b, i) => `<div class="row talent">
           <figure class="face">${icon(b.art)}</figure>
-          <div class="detail">${title(b.name)}<span class="summary"></span></div>
+          <div class="detail">${title(b.name)}<span class="summary">${step}</span></div>
           ${buy('bless', i, true)}
         </div>`).join('')
       set(this.rows, 'aria-label', '転生と契約')
     }
     this.roster = [...this.rows.querySelectorAll<HTMLElement>('.row')]
     hydrateImages(this.rows, this.art)
-    this.rows.scrollTo({ top: 0, behavior: 'instant' })
+    // Rows reach their final height with their text, so the old position only fits after that.
     this.update()
+    this.rows.scrollTo({ top: this.offsets[index], behavior: 'instant' })
     this.showMore()
+    this.reveal()
   }
 
-  badge(index: 2 | 3) {
-    if (index !== this.tab) el('tab-' + index).querySelector('i')!.hidden = false
+  badge(index: number, on = true) {
+    el('tab-' + index).querySelector('i')!.hidden = !on || index === this.tab && this.shown
+  }
+
+  // Marks a tab when the gold reaches something new there: an ally to hire or a spell to raise.
+  private offers(s: Progress) {
+    const found = [
+      UNITS.flatMap((u, i) => !s.levels[i] && s.gold >= u.hire ? ['ally' + i] : []),
+      MAGIC.flatMap((m, i) => s.magic[i] < m.cap && s.gold >= spellCost(s, i) ? [`spell${i}-${s.magic[i]}`] : []),
+    ]
+    found.forEach((names, tab) => {
+      if (tab === this.tab && this.shown) for (const name of names) this.seen.add(name)
+      this.badge(tab, names.some(name => !this.seen.has(name)))
+    })
   }
 
   private updateArmy(s: Progress) {
@@ -240,8 +405,11 @@ export class Menu {
       const interval = i ? spawnPeriod(s, i).toFixed(1) : ''
       if (i) setText(desc.querySelector('.interval .num')!, interval + 's')
       const stats = i ? `攻撃力 ${fmt(power)}　${interval}秒ごとに出現` : `攻撃力 ${fmt(power)}　タップで召喚`
-      set(row.querySelector('.detail')!, 'title', stats)
-      set(row.querySelector('.detail')!, 'aria-label', `${UNITS[i].name} Lv.${current}　${stats}　詳細`)
+      const next = nextRank(current)
+      const bonus = next > LEVEL_CAP ? '' : `　Lv.${next}で攻撃力${next === 10 ? 1.6 : 2}倍`
+      row.querySelector<HTMLElement>('.rank i')!.style.transform = `scaleX(${next > LEVEL_CAP ? 1 : rankProgress(current).toFixed(3)})`
+      set(row.querySelector('.detail')!, 'title', stats + bonus)
+      set(row.querySelector('.detail')!, 'aria-label', `${UNITS[i].name} Lv.${current}　${stats}${bonus}　詳細`)
       const verb = hire ? '雇用' : current === LEVEL_CAP ? 'MAX' : amount > 1 ? `強化 +${amount}` : '強化'
       cost(row.querySelector('.buy')!, verb, price, s.gold, UNITS[i].name)
     })
@@ -249,14 +417,16 @@ export class Menu {
 
   update() {
     const s = this.game().s
+    this.offers(s)
+    if (!this.shown) return
     switch (this.tab) {
       case 0: this.updateArmy(s); break
       case 1:
         this.roster.forEach((row, i) => {
           setText(row.querySelector('.level b')!, s.magic[i])
-          setText(row.querySelector('.summary')!, magicDetail(s, i))
-          const max = s.magic[i] === MAGIC[i].cap
-          cost(row.querySelector('.buy')!, max ? 'MAX' : '強化', max ? 0 : spellCost(s, i), s.gold, MAGIC[i].name)
+          const { effect, now, next } = magicStep(s, i)
+          showStep(row, effect, now, next)
+          cost(row.querySelector('.buy')!, next ? '強化' : 'MAX', next ? spellCost(s, i) : 0, s.gold, MAGIC[i].name)
         })
         break
       case 2:
@@ -281,7 +451,7 @@ export class Menu {
         this.roster.forEach((row, i) => {
           const m = BLESSINGS[i]
           setText(row.querySelector('.level b')!, s.blessings[i])
-          setText(row.querySelector('.summary')!, `${m.effect} +${m.pct * s.blessings[i]}% → +${m.pct * (s.blessings[i] + 1)}%`)
+          showStep(row, m.effect, `+${m.pct * s.blessings[i]}%`, `+${m.pct * (s.blessings[i] + 1)}%`)
           cost(row.querySelector('.buy')!, '契約', blessingCost(s, i), s.gems, m.name, true)
         })
         break

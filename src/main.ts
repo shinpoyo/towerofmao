@@ -1,10 +1,14 @@
 import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
-import { BOSS_NAMES, MAGIC, PRESTIGE_FLOOR, RELICS, UNITS, WORLD_NAMES, fmt, maxDemons, world } from './rules.ts'
+import {
+  BOSS_NAMES, COOLDOWN, DURATION, MAGIC, PRESTIGE_FLOOR, RELICS, UNITS, WORLD_NAMES, fmt, maxDemons, nextRank,
+  relicPower, world,
+} from './rules.ts'
 import { encode, newOptions, readSave, writeSave } from './save.ts'
 import type { Snapshot } from './save.ts'
 import { Sound } from './audio.ts'
 import { Scene } from './scene.ts'
+import type { Cover } from './scene.ts'
 import { hydrateImages, loadArt, icon } from './sprites.ts'
 import { Menu, el, setAmount, setText } from './menu.ts'
 import { Dialogs } from './dialog.ts'
@@ -26,6 +30,7 @@ async function boot() {
   let now = performance.now()
   let held = false, repeatAt = 0
   let captured: number | null = null
+  let lockedUntil = 0
   const summon = el('summon')
   const tower = el<HTMLCanvasElement>('tower')
 
@@ -42,12 +47,43 @@ async function boot() {
     game: () => game, beforeOpen: release, toast, syncOptions, load: restore,
     reincarnate: () => game.rebirth(), canSave: () => storageReady,
   })
-  const menu = new Menu(() => game, art, toast, i => sheet.inspect(i),
-    () => sheet.confirmRebirth(), () => sound.click(), () => {
+  const menu = new Menu(() => game, art, !options.panel, {
+    notify: toast, inspect: i => sheet.inspect(i), rebirth: () => sheet.confirmRebirth(), click: () => sound.click(),
+    autoChanged: () => {
       toast(game.s.autoTrain ? '10秒ごとに所持金の半分まで自動で雇用・強化します' : '自動強化をオフにしました')
       save()
-    })
+    },
+    folded: closed => {
+      options.panel = !closed
+      follow()
+      save()
+    },
+    pulled: follow,
+  })
   game.emit = react
+
+  // What lies over the tower on phones, taken from the layout so that a sheet in motion does not matter.
+  function cover(): Cover | null {
+    if (menu.layout === 'wide') return null
+    const bar = document.querySelector<HTMLElement>('.actions')!
+    const pane = menu.layout === 'sheet' ? el('pane').offsetHeight : 0
+    const controls = bar.offsetParent!.clientHeight - bar.offsetTop
+    const lift = menu.folded ? 0 : pane
+    const title = document.querySelector<HTMLElement>('h1')!
+    return {
+      top: document.querySelector<HTMLElement>('.topbar')!.offsetHeight,
+      bottom: controls + lift, most: controls + pane, hidden: lift,
+      title: game.s.started ? 0 : title.offsetTop + title.offsetHeight,
+    }
+  }
+  function follow(offset = 0) {
+    const now = cover()
+    if (now) scene.uncover({ ...now, bottom: now.bottom - offset, hidden: now.hidden - offset })
+  }
+  function fit() {
+    menu.arrange()
+    scene.resize(cover())
+  }
 
   function toast(message: string) {
     const node = el('toast')
@@ -112,10 +148,12 @@ async function boot() {
     release()
     game = new Game(data.s)
     game.emit = react
-    Object.assign(options, data.options)
+    // The sheet belongs to this screen, not to the save that was brought over from another one.
+    Object.assign(options, data.options, { panel: options.panel })
     scene.clear()
+    lockedUntil = 0
     el('notice').hidden = true
-    menu.open(0)
+    menu.restart()
     returnFromAbsence((Date.now() - data.saved) / 1000)
     syncOptions()
     now = performance.now()
@@ -167,7 +205,8 @@ async function boot() {
         break
       }
       case 'rebirth':
-        menu.open(0)
+        lockedUntil = 0
+        menu.restart()
         notice(3, `転生しました　魔晶石 +${event.gems}`)
         if (s.rebirths === 1) toast('魔王軍の「自動強化」が使えるようになりました')
         save()
@@ -182,7 +221,7 @@ async function boot() {
         break
       case 'upgrade': {
         const level = s.levels[event.index]
-        if (level && (event.from < 10 && level >= 10 || Math.floor(event.from / 20) < Math.floor(level / 20))) {
+        if (level >= nextRank(event.from)) {
           const name = UNITS[event.index].name
           notice(0, `${name} Lv.${level}　攻撃力ボーナス！`, 1550)
         }
@@ -200,9 +239,15 @@ async function boot() {
     const s = game.s
     const gold = fmt(s.gold)
     const area = String(world(s.floor))
-    const locked = !s.summit && !game.canSummon
+    // A free place fills up again within moments while the player keeps pressing. The lock lingers instead of blinking.
+    if (!s.summit && !game.canSummon) lockedUntil = performance.now() + 380
+    const locked = !s.summit && performance.now() < lockedUntil
     if (document.body.dataset.world !== area) document.body.dataset.world = area
     document.body.classList.toggle('summit', s.summit)
+    if (document.body.classList.contains('fresh') === s.started) {
+      document.body.classList.toggle('fresh', !s.started)
+      follow()
+    }
     document.body.classList.toggle('summon-locked', locked)
     summon.classList.toggle('locked', locked)
     summon.setAttribute('aria-disabled', String(locked))
@@ -213,7 +258,7 @@ async function boot() {
       noticeKind = 'info'
     }
     setText(summon.querySelector('strong')!, s.summit ? '転生する' : locked ? '召喚上限' : 'スライムを召喚')
-    setText(summon.querySelector('small')!, s.summit ? '登頂達成！' : locked ? '枠が空くまでロック' : '長押しで連続召喚')
+    setText(summon.querySelector('small')!, s.summit ? '登頂達成！' : !locked ? '長押しで連続召喚' : held ? '空いたら自動で召喚' : '枠が空くまでロック')
     document.body.classList.toggle('large-wallet', gold.length > 6 || s.gems > 9999)
     setAmount(el('gold'), gold)
     setAmount(el('gems'), fmt(s.gems))
@@ -228,6 +273,10 @@ async function boot() {
       b.setAttribute('aria-disabled', String(cd || s.summit))
       const timer = Math.ceil(active ? s.active[i] : s.cooldown[i])
       setText(b.querySelector('.quick-time')!, timer ? timer + 's' : '')
+      // The shade drains with the magic itself first, then with the time it needs to recharge.
+      const recharge = (COOLDOWN[i] - DURATION[i]) / relicPower(s, 7)
+      const rest = active ? s.active[i] / DURATION[i] : s.cooldown[i] / recharge
+      b.querySelector<HTMLElement>('.quick-gauge')!.style.transform = `scaleY(${Math.min(1, rest).toFixed(3)})`
       const info = active ? `発動中 あと${timer}秒` : cd ? `再使用まで${timer}秒` : '発動'
       b.setAttribute('aria-label', MAGIC[i].name + ' ' + info)
     }
@@ -278,7 +327,19 @@ async function boot() {
   }
   el('spell-0').onclick = () => cast(0)
   el('spell-1').onclick = () => cast(1)
-  el('gem-info').onclick = () => { menu.open(3); sound.click() }
+  el('gem-info').onclick = () => { menu.show(3); sound.click() }
+  const full = el('full')
+  full.hidden = !document.fullscreenEnabled || !matchMedia('(pointer: coarse)').matches
+  full.onclick = () => {
+    const change = document.fullscreenElement ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+    change.catch(() => toast('このブラウザでは全画面にできません'))
+  }
+  document.addEventListener('fullscreenchange', () => {
+    const on = !!document.fullscreenElement
+    el('full-icon').setAttribute('href', on ? '#shrink' : '#expand')
+    full.setAttribute('aria-label', full.title = on ? '全画面を終える' : '全画面で遊ぶ')
+  })
   let previous = { sound: true, music: false }
   el('sound').onclick = () => {
     if (options.sound || options.music) {
@@ -304,7 +365,7 @@ async function boot() {
   })
   document.addEventListener('keyup', e => { if (e.code === 'Space' && captured === null) release() })
   window.addEventListener('blur', release)
-  window.addEventListener('resize', () => scene.resize())
+  new ResizeObserver(fit).observe(tower.parentElement!)
   function hide() {
     release()
     if (!hiddenSince) {
@@ -332,16 +393,12 @@ async function boot() {
     const dt = Math.max(0, (stamp - now) / 1000)
     if (!hiddenSince && dt >= 1 / 65) {
       now = stamp
-      if (held && stamp >= repeatAt) {
-        if (game.canSummon) {
-          game.summon()
-          repeatAt = stamp + 245
-        } else {
-          repeatAt = stamp + 120
-        }
-      }
       if (dt > 5) returnFromAbsence(dt)
       else game.advance(dt)
+      if (held && stamp >= repeatAt && game.canSummon) {
+        game.summon()
+        repeatAt = stamp + 245
+      }
       scene.draw(Math.min(dt, 0.08))
       uiClock += dt
       if (uiClock >= 0.16) { renderHud(); uiClock = 0 }
@@ -360,6 +417,7 @@ async function boot() {
   applyOptions()
   save()
   renderHud()
+  fit()
   scene.draw(0)
   now = performance.now()
   requestAnimationFrame(frame)

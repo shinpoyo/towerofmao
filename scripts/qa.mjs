@@ -21,13 +21,21 @@ async function layout(page, label) {
   const metrics = await page.evaluate(() => {
     const q = sel => document.querySelector(sel)
     const rect = sel => q(sel).getBoundingClientRect()
+    const shown = node => node.checkVisibility({visibilityProperty:true,opacityProperty:true}) && node.getBoundingClientRect().width > 0
     const viewport = window.innerWidth
+    const arrangement = getComputedStyle(document.documentElement).getPropertyValue('--layout').trim()
+    const folded = arrangement === 'sheet' && document.body.classList.contains('folded')
     const results = {
+      arrangement, folded,
       width: viewport, height: window.innerHeight, scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
       errors: [], visibleRows: Math.round(rect('#rows').height / rect('.row').height * 100) / 100,
     }
     if (results.scrollWidth > viewport) results.errors.push('horizontal overflow')
-    for (const selector of ['.topbar h1','.wallet','.utilities','#summon','#spell-0','#spell-1','.menu','#tools','.tabs','#rows']) {
+    const parts = ['.wallet','.utilities','#summon','#spell-0','#spell-1','.tabs']
+    if (!folded) parts.push('.menu','#tools','#rows')
+    if (shown(q('h1'))) parts.push('h1')
+    for (const selector of parts) {
       const box = rect(selector)
       if (box.width < 1 || box.height < 1 || box.right > viewport + 1 || box.left < -1 || box.bottom > innerHeight + 1) {
         results.errors.push(selector + ' off screen')
@@ -35,11 +43,33 @@ async function layout(page, label) {
     }
     const intersect = (a,b) => Math.min(a.right,b.right) > Math.max(a.left,b.left)+1 &&
       Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top)+1
-    for (const [a,b] of [['h1','.wallet'],['.wallet','.utilities'],['#summon','.menu'],['.actions','.menu']]) {
+    const menu = folded ? '.tabs' : '.menu'
+    for (const [a,b] of [['h1','.wallet'],['.wallet','.utilities'],['#summon',menu],['.actions',menu]]) {
+      if (a === 'h1' && !parts.includes(a)) continue
       if (intersect(rect(a),rect(b))) results.errors.push(a + ' overlaps ' + b)
     }
-    for (const node of document.querySelectorAll('button,.title,.summary,.row,.batches,.command,.limit,.price')) {
-      if (node.getBoundingClientRect().width === 0) continue
+    if (arrangement !== 'wide') {
+      // Phones: legible text, targets that a thumb can hit, and a tower that gets most of the screen.
+      for (const node of document.querySelectorAll('.topbar,.actions,.tabs,.toolbar,.row')) {
+        for (const text of node.querySelectorAll('*')) {
+          const own = [...text.childNodes].some(n => n.nodeType === 3 && n.data.trim())
+          const size = parseFloat(getComputedStyle(text).fontSize)
+          if (own && shown(text) && size < 11) results.errors.push(`text ${size}px: ${text.textContent.slice(0,12)}`)
+        }
+      }
+      for (const node of document.querySelectorAll('.topbar button,.actions button,.tabs button,.toolbar button')) {
+        if (!shown(node) || q('#sheet').open) continue
+        const box = node.getBoundingClientRect(), x = box.x + box.width/2, y = box.y + box.height/2
+        const reach = [[0,-20],[0,20],[-16,0],[16,0]].every(([dx,dy]) => node.contains(document.elementFromPoint(x+dx,y+dy)))
+        if (!reach) results.errors.push((node.id || node.textContent.trim()) + ' is hard to tap')
+      }
+      const tower = rect('#tower'), covered = folded || arrangement === 'split' ? 0 : rect('#pane').height
+      results.tower = Math.round(tower.width * (tower.height - covered) / viewport / innerHeight * 100)
+      const least = arrangement === 'split' ? 50 : folded ? 88 : 56
+      if (results.tower < least) results.errors.push(`the tower only gets ${results.tower}% of the screen`)
+    }
+    for (const node of document.querySelectorAll('button,#tools,.title,.summary,.row,.batches,.command,.limit,.price')) {
+      if (!shown(node)) continue
       if (node.clientWidth && node.scrollWidth > node.clientWidth+2 && !node.matches('.face')) {
         results.errors.push((node.id || node.className || node.outerHTML.slice(0,40)) + ' content overflow ' +
           node.scrollWidth + '>' + node.clientWidth)
@@ -50,6 +80,11 @@ async function layout(page, label) {
     }
     return results
   })
+  // Compared with the real viewport: mobile browsers widen `innerWidth` to match content that sticks out.
+  const size = page.viewportSize()
+  if (metrics.scrollWidth > size.width || metrics.scrollHeight > size.height) {
+    metrics.errors.push(`the page itself can scroll ${metrics.scrollWidth}x${metrics.scrollHeight}`)
+  }
   audit.push({label,...metrics})
   if (metrics.errors.length) errors.push(`${label} ${metrics.width}x${metrics.height}: ${[...new Set(metrics.errors)].join(' | ')}`)
 }
@@ -80,8 +115,13 @@ async function fresh(browser, width, height, touch = false) {
   return page
 }
 
+const folded = page => page.evaluate(() => document.body.classList.contains('folded'))
+// The sheet and the controls are where they belong once their transitions have ended.
+const settled = page => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))))
+
 async function ready(page) {
-  await page.waitForSelector('[data-train="0"]')
+  await page.waitForSelector('[data-train="0"]',{state:'attached'})
   await page.evaluate(async () => {
     await Promise.all([document.fonts.ready,...Array.from(document.images, img=>img.decode())])
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
@@ -119,10 +159,12 @@ async function exercise(browser, tag, touch) {
     assert.equal(await text('#summoned'), '0')
     assert.equal(await page.locator('[data-train]').count(), UNITS.length)
     const box = await page.locator('#tower').boundingBox()
-    const p = [box.x + box.width/2, box.y + box.height*0.75]
+    const p = [box.x + box.width/2, box.y + box.height*(touch ? 0.35 : 0.75)]
     if (touch) await page.touchscreen.tap(...p)
     else await page.mouse.click(...p)
     assert.equal(await text('#summoned'), '1','one click/tap summons exactly once')
+    await sleep(320)
+    assert.equal(await page.locator('h1').evaluate(n=>n.checkVisibility({visibilityProperty:true})), !touch, 'the title makes way for the tower on phones')
     await hit('#summon')
     assert.equal(await text('#summoned'), '2')
     await hit('[data-train="2"]')
@@ -164,6 +206,8 @@ async function exercise(browser, tag, touch) {
     await capture(page,name+'-battle')
     await hit('#tab-1')
     assert.equal(await page.locator('[data-learn]').count(),4)
+    assert.equal(await page.locator('.row:nth-child(4) .now').textContent(),'+0%')
+    assert.equal(await page.locator('.row:nth-child(4) .next').textContent(),'+5%')
     await capture(page,name+'-magic')
     await hit('#tab-2')
     assert.equal(await page.locator('[data-relic]').count(),8)
@@ -198,13 +242,155 @@ async function exercise(browser, tag, touch) {
     await hit('#gem-info')
     assert.ok(await page.locator('#tab-3[aria-selected=true]').isVisible())
     await hit('#tab-0')
-    await hit('#more')
-    await page.waitForFunction(()=>document.querySelector('#rows').scrollTop > 1)
-    console.log('✓',name, 'tap/hold, recruitment, spells, tabs, audio, options, reload')
+    assert.ok(await page.locator('#more').isVisible(), 'the list shows that it goes on')
+    await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:300,behavior:'instant'}))
+    await hit('#tab-1')
+    await hit('#tab-0')
+    assert.equal(await page.evaluate(()=>document.querySelector('#rows').scrollTop),300,'a tab remembers where it was')
+    await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:1e5,behavior:'instant'}))
+    await page.locator('#more').waitFor({state:'hidden'})
+    if (touch) await sheet(page, name)
+    console.log('✓',name, 'tap/hold, recruitment, spells, tabs, audio, options, reload' + (touch ? ', sheet' : ''))
   } catch (err) {
     await page.screenshot({path:resolve(destination,name+'-error.png')})
     throw err
   } finally { await page.close() }
+}
+
+// A finger on the bar of the sheet, sent as real touch input. Only Chromium lets a script do that.
+async function pull(page, distance, { moves = 10, pause = 50, rest = 0 } = {}) {
+  const cdp = await page.context().newCDPSession(page)
+  const box = await page.locator('.toolbar').boundingBox()
+  const x = box.x + 40, y = box.y + 20
+  const touch = (type, dy) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd' ? [] : [{x,y:y+dy}]})
+  await touch('touchStart',0)
+  for (let i = 1; i <= moves; i++) {
+    await touch('touchMove',distance*i/moves)
+    if (pause) await sleep(pause)
+  }
+  let followed = 0
+  if (rest) {
+    await sleep(rest)
+    followed = (await page.locator('.toolbar').boundingBox()).y - box.y
+  }
+  await touch('touchEnd')
+  await settled(page)
+  await cdp.detach()
+  return followed
+}
+
+// The phone menu slides away to show more of the tower, and stays away until it is asked for.
+async function sheet(page, name) {
+  const top = async sel => (await page.locator(sel).boundingBox()).y
+  const height = page.viewportSize().height
+  await settled(page)
+  const before = await top('#summon')
+  const expanded = () => page.evaluate(()=>[...document.querySelectorAll('[aria-expanded=true]')].map(tab=>tab.id).join())
+  await page.tap('#tab-2')
+  assert.equal(await expanded(),'tab-2')
+  await page.tap('#tab-0')
+  assert.equal(await expanded(),'tab-0','only the tab in view counts as expanded')
+  await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:140,behavior:'instant'}))
+  await page.tap('#fold')
+  await settled(page)
+  await page.tap('#tab-0')
+  await settled(page)
+  assert.equal(await page.evaluate(()=>document.querySelector('#rows').scrollTop),140,'the list opens where it was left')
+  await page.tap('#tab-0')
+  await settled(page)
+  assert.equal(await folded(page),true,'the open tab closes the sheet')
+  assert.equal(await page.locator('#pane').isVisible(),false)
+  assert.equal(await expanded(),'')
+  assert.ok(await top('#summon') > before + 180,'the controls move down with the sheet')
+  await capture(page,name+'-folded')
+  const summons = (await stored(page)).s.summons
+  await page.waitForFunction(()=>Number(document.querySelector('#summoned').textContent) < 5)
+  await page.touchscreen.tap(195,height*0.7)
+  await page.tap('#settings')
+  await page.tap('#close')
+  await page.reload()
+  await ready(page)
+  const kept = await stored(page)
+  assert.equal(kept.s.summons,summons+1,'the uncovered tower takes taps')
+  assert.equal(kept.options.panel,false)
+  assert.equal(await folded(page),true,'the sheet stays closed after a reload')
+  await page.tap('#tab-2')
+  await settled(page)
+  assert.equal(await page.locator('#pane').isVisible(),true,'any tab opens the sheet again')
+  assert.ok(Math.abs(await top('#summon') - before) < 1)
+  await page.tap('#fold')
+  await settled(page)
+  assert.equal(await folded(page),true,'the arrow closes it as well')
+  await page.tap('#gem-info')
+  await settled(page)
+  assert.equal(await page.locator('#tab-3[aria-expanded=true]').count(),1,'the crystals open their own tab')
+  if (page.context().browser().browserType() !== chromium) return
+  const flick = { moves:3, pause:0 }
+  const followed = await pull(page,90,{...flick,rest:250})
+  assert.ok(followed > 55 && followed <= 90,'the sheet follows the finger, moved ' + followed)
+  assert.equal(await folded(page),false,'a finger that stops first lets the sheet return')
+  assert.ok(Math.abs(await top('#summon') - before) < 1)
+  await pull(page,-90,flick)
+  assert.equal(await folded(page),false,'pushing up does nothing')
+  await pull(page,160)
+  assert.equal(await folded(page),true,'a long pull closes the sheet')
+  await page.tap('#tab-1')
+  await settled(page)
+  await pull(page,90,flick)
+  assert.equal(await folded(page),true,'so does a short flick')
+  assert.ok(await top('#summon') > before + 180)
+  await page.tap('#tab-1')
+  await settled(page)
+  await capture(page,name+'-reopened')
+  const full = page.locator('#full')
+  assert.equal(await full.getAttribute('aria-label'),'全画面で遊ぶ')
+  await full.tap()
+  await page.waitForFunction(()=>document.fullscreenElement && document.querySelector('#full-icon').getAttribute('href')==='#shrink')
+  assert.equal(await full.getAttribute('aria-label'),'全画面を終える')
+  await full.tap()
+  await page.waitForFunction(()=>!document.fullscreenElement && document.querySelector('#full-icon').getAttribute('href')==='#expand')
+}
+
+// Holding a purchase repeats it, and a hold never adds an extra order when it ends. Holding the summon button does not blink.
+async function holds(browser,tag) {
+  const page = await fresh(browser,390,844,true)
+  const level = async i => (await stored(page)).s.levels[i]
+  const press = async (sel,ms) => {
+    await page.locator(sel).scrollIntoViewIfNeeded()
+    const b = await page.locator(sel).boundingBox()
+    await page.mouse.move(b.x+b.width/2,b.y+b.height/2)
+    await page.mouse.down()
+    await sleep(ms)
+    await page.mouse.up()
+  }
+  try {
+    await seed(page,{...freshGame(5),started:true,gold:1e7})
+    await page.tap('[data-train="0"]')
+    assert.equal(await level(0),2,'a tap buys one level')
+    await press('[data-train="0"]',1100)
+    const held = await level(0)
+    assert.ok(held >= 6 && held <= 12,'a hold keeps buying, level ' + held)
+    await sleep(250)
+    assert.equal(await level(0),held,'nothing is bought after the release')
+    await press('[data-train="2"]',1000)
+    assert.equal(await level(2),1,'a hold stops once an ally has joined')
+    await page.tap('[data-train="2"]')
+    assert.equal(await level(2),2,'the next tap counts again')
+    await press('[data-train="9"]',700)
+    assert.equal(await level(9),0)
+    assert.ok((await page.textContent('#toast')).includes('ゴールド必要です'),'a hold says what is missing')
+    await page.evaluate(() => {
+      window.locks = []
+      new MutationObserver(() => {
+        const locked = document.querySelector('#summon').classList.contains('locked')
+        if (locked !== window.locks.at(-1)) window.locks.push(locked)
+      }).observe(document.querySelector('#summon'),{attributes:true,attributeFilter:['class']})
+    })
+    await press('#summon',5000)
+    assert.ok((await stored(page)).s.summons >= 5)
+    assert.deepEqual((await page.evaluate(()=>window.locks)).filter((_,i,all)=>i>=all.indexOf(true)),[true],'the lock stays on while places refill')
+  } finally { await page.close() }
+  console.log('✓',tag,'hold to upgrade, one ally per hold, no stray order, steady lock')
 }
 
 async function progression(browser,tag) {
@@ -215,7 +401,10 @@ async function progression(browser,tag) {
     data.gems=10
     data.gold=50000
     await seed(page,data)
+    assert.ok(await page.locator('#tab-1 i').isVisible(),'a dot marks the spells that the gold can buy')
+    await page.tap('#tab-1')
     await page.tap('#tab-2')
+    assert.equal(await page.locator('#tab-1 i').isVisible(),false,'the dot goes once they have been seen')
     await capture(page,tag+'treasure')
     await page.tap('#tab-3')
     await page.tap('[data-bless="0"]')
@@ -287,11 +476,17 @@ async function sizes(browser,tag) {
     for (const [width,height] of dimensions) {
       await page.setViewportSize({width,height})
       await page.waitForTimeout(60)
-      for (const tab of [0,1,2,3]) {
+      for (const tab of [1,2,3,0]) {
         await page.locator('#tab-'+tab).evaluate(b=>b.click())
         await page.evaluate(()=>Promise.all(Array.from(document.images,i=>i.decode())))
+        await settled(page)
         await layout(page,tag+'menu-'+tab)
       }
+      await page.locator('#tab-0').evaluate(b=>b.click())
+      await settled(page)
+      await layout(page,tag+'folded')
+      await page.locator('#tab-3').evaluate(b=>b.click())
+      await settled(page)
       if ([320,390,844,1440].includes(width)) {
         await page.click('#tab-0')
         await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:1e5,behavior:'instant'}))
@@ -306,11 +501,9 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    await exercise(browser,label,false)
-    await exercise(browser,label,true)
+    await Promise.all([exercise(browser,label,false),exercise(browser,label,true)])
     if (engine===chromium) {
-      await progression(browser,label)
-      await sizes(browser,label)
+      await Promise.all([holds(browser,label),progression(browser,label),sizes(browser,label)])
     }
   } finally { await browser.close() }
 }

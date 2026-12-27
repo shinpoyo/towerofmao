@@ -5,8 +5,8 @@ import type { Game } from './game.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  LEVEL_CAP, OFFLINE_CAP, PRESTIGE_FLOOR, UNITS, WORLD_NAMES, cleared, fmt, garrisonRate, maxDemons, pace, world,
-  rebirthGems, spawnPeriod, swings, timeText, unitPower, unitCost,
+  LEVEL_CAP, OFFLINE_CAP, PRESTIGE_FLOOR, UNITS, WORLD_NAMES, cleared, fmt, garrisonRate, maxDemons, nextRank, pace,
+  world, rebirthGems, spawnPeriod, swings, timeText, unitPower, unitCost,
 } from './rules.ts'
 
 const line = (label: string, detail: string | number) =>
@@ -54,8 +54,9 @@ export class Dialogs {
     el('dialog-body').innerHTML = body
     hydrateImages(this.sheet, this.art)
     if (!this.sheet.open) this.sheet.showModal()
-    this.sheet.scrollTop = 0
-    el('close').focus({ preventScroll: true })
+    el('dialog-body').scrollTop = 0
+    // The title takes the focus: it is read out first, and no button looks selected before it is used.
+    el('dialog-title').focus({ preventScroll: true })
   }
 
   help(back: boolean) {
@@ -63,8 +64,10 @@ export class Dialogs {
       <h3>スライムを呼んで、塔を登ろう</h3>
       <p>塔か「スライムを召喚」をタップ。長押しで連続召喚できます。同時召喚数の上限に達するとロックされ、戦場のスライムが退場するまで新たに召喚できません。魔法タブの「召喚レベル」を上げると上限が増えます。</p>
       <h3>仲間が自動で戦う</h3>
-      <p>敵を倒して得たゴールドでスライムを強化し、魔物たちを雇いましょう。最強の切り札「魔王」も最後に加わります。倒れた仲間も何度でも出現します。名前を押すと能力を確認できます。</p>
-      <p>Lv.10で攻撃力が1.6倍に。以降Lv.20、40、60…と20の倍数に達するたびに2倍になります。</p>
+      <p>敵を倒して得たゴールドでスライムを強化し、魔物たちを雇いましょう。最強の切り札「魔王」も最後に加わります。倒れた仲間も何度でも出現します。「強化」は長押しで続けて買えます。名前を押すと能力を確認できます。</p>
+      <p>Lv.10で攻撃力が1.6倍に。以降Lv.20、40、60…と20の倍数に達するたびに2倍になります。顔の下のゲージが、次の倍率までの進み具合です。タブの赤い印は、新しく雇える仲間や強化できる魔法、手に入れた秘宝などの知らせです。</p>
+      <h3 class="sheet-only">塔を広く見る</h3>
+      <p class="sheet-only">開いているタブをもう一度押すか、メニューの上端を下へ引っ張ると、塔が画面いっぱいに広がります。どのタブを押してもメニューは戻ります。</p>
       <h3>ボスには魔法を</h3>
       <p>召喚ボタンの左で攻撃力、右で獲得ゴールドが一時的に上がります。5階ごとに秘宝、10階ごとにボスが出現。ボスを30秒以内に倒すと魔晶石とゴールドが増えます。時間を過ぎても戦いは続きます。</p>
       <h3>放置と転生</h3>
@@ -78,7 +81,7 @@ export class Dialogs {
 
   inspect(index: number) {
     const s = this.hooks.game().s, u = UNITS[index], level = s.levels[index]
-    const next = level < 10 ? 10 : Math.floor(level / 20) * 20 + 20
+    const next = nextRank(level)
     const attack = unitPower(s, index, level || 1)
     this.show(`${portrait(u.sprite)}${u.name}　${level ? 'Lv.' + level : '未雇用'}`, `
       <p>${index === 0 ? 'タップで召喚。最前線へ駆け寄り、敵を攻撃します。上限に達すると枠が空くまでロックされます。' :
@@ -120,7 +123,7 @@ export class Dialogs {
   }
 
   settings() {
-    const labels: Record<keyof Options, string> = {
+    const labels: Record<Exclude<keyof Options, 'panel'>, string> = {
       sound: '効果音', music: 'BGM', motion: '画面の揺れ・演出', damage: 'ダメージ表示',
     }
     this.show('設定と戦績', `

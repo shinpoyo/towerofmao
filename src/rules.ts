@@ -51,6 +51,8 @@ export const BOSS_BONUS_TIME = 30
 export const SUMMIT = 2000
 export const LEVEL_CAP = 3300
 export const CYCLE_COST = 1.16
+// Percentage points of deployment speed that one level of the march adds to every ally.
+export const MARCH_PCT = 5
 export const OFFLINE_CAP = 8 * 3600
 export const TICK = 1 / 30
 export const COOLDOWN = [55, 70]
@@ -156,7 +158,7 @@ export function swings(s: Progress, i: number) {
 }
 
 export function spawnPeriod(s: Progress, i: number) {
-  const speed = 1 + Math.min(1.5, Math.floor(s.levels[i] / 10) * 0.15) + 0.12 * s.magic[3]
+  const speed = 1 + Math.min(1.5, Math.floor(s.levels[i] / 10) * 0.15) + s.magic[3] * MARCH_PCT / 100
   return UNITS[i].cycle / speed
 }
 
@@ -169,6 +171,17 @@ export function unitPower(s: Progress, i: number, level = s.levels[i], boosted =
     * (i === 0 ? relicPower(s, 1) : relicPower(s, 3) * blessingPower(s, 2))
     * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
   return Math.round(UNITS[i].attack * curve * rank * multiplier)
+}
+
+// Attack power multiplies at level 10, 20, 40, 60 and so on.
+export function nextRank(level: number) {
+  return level < 10 ? 10 : Math.floor(level / 20) * 20 + 20
+}
+
+export function rankProgress(level: number) {
+  const next = nextRank(level)
+  const from = next === 10 ? 0 : next === 20 ? 10 : next - 20
+  return (level - from) / (next - from)
 }
 
 export function unitCost(i: number, level: number) {
@@ -194,6 +207,15 @@ export function quote(s: Progress, i: number, batch: number) {
 
 export function spellCost(s: Progress, i: number) {
   return Math.ceil(MAGIC[i].cost * MAGIC[i].scale ** s.magic[i])
+}
+
+// What the shop says about a spell: the effect, its strength now, and its strength one level later.
+export function magicStep(s: Progress, i: number) {
+  const effect = ['全員の攻撃力', '獲得ゴールド', '同時召喚数', '魔物の出現速度'][i]
+  const strength = (p: Progress) =>
+    i < 2 ? `×${spellPower(p, i)}` : i === 2 ? maxDemons(p) + '体' : `+${p.magic[3] * MARCH_PCT}%`
+  const next = { ...s, magic: s.magic.map((level, j) => i === j ? level + 1 : level) }
+  return { effect, now: strength(s), next: s.magic[i] < MAGIC[i].cap ? strength(next) : '' }
 }
 
 export function blessingCost(s: Progress, i: number) {

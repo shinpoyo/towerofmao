@@ -1,15 +1,21 @@
-import { LEFT, ROOF, SPAN, STORY, WALK, WIDTH, flag, flame, parapet, room } from './castle.ts'
+import {
+  LEFT, PLINTH, ROOF, SOIL, SPAN, STORY, WALK, WIDTH, flag, flame, ground, parapet, plinth, room,
+} from './castle.ts'
 import { Game, enemyX } from './game.ts'
 import type { GameEvent } from './game.ts'
 import { BOSS_BONUS_TIME, SUMMIT, UNITS, enemyLife, fmt, formation } from './rules.ts'
 import type { Options } from './save.ts'
 import type { Art } from './sprites.ts'
 
-const SCALE = 3
+// Backing pixels per logical pixel of the framed tower on wide screens.
+const FRAMED = 3
+// Logical width that a compact board aims for: both pillars, edge to edge.
+const PILLARS = 228
+// Ground left in view between the first storey and the controls.
+const LAWN = 12
 const tau = Math.PI * 2
 const xAt = (position: number) => LEFT + SPAN * position
 const bound = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
-const round = (n: number) => Math.round(n * SCALE) / SCALE
 const heights = [
   27, 15, 16, 21, 20, 23, 23, 24, 22, 21, 22, 24, 31, 31, 30, 30,
   20, 24, 20, 25, 24, 23, 24, 27, 22, 22, 22, 24, 30, 31, 31, 31,
@@ -33,6 +39,18 @@ interface Effect {
 const blood = ['#f8b885', '#ff694d', '#feedb4']
 const purple = ['#fff1fb', '#e38bff', '#ae5bfc']
 
+// What the interface covers on a board that is filled by the tower, in CSS pixels.
+export interface Cover {
+  top: number
+  bottom: number
+  // The most that `bottom` can grow to. It decides the scale, so the tower keeps its size when a panel slides.
+  most: number
+  // How much of `bottom` lies behind an opaque panel and needs no painting.
+  hidden: number
+  // Lower edge of the title that greets a new player, or 0 without one.
+  title: number
+}
+
 export class Scene {
   private canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
@@ -41,6 +59,21 @@ export class Scene {
   private art: Art
   private tiles = new Map<string, HTMLCanvasElement>()
   private top = parapet()
+  private plinth = plinth()
+  private ground = ground()
+  private cover: Cover | null = null
+  private unit = FRAMED
+  private zoom = 1
+  private left = 0
+  private width = WIDTH
+  private height = 0
+  // The camera of a filled board: the storey it looks at, and the height at which that storey is shown.
+  private focus = 1
+  private anchor = 0
+  private cut = true
+  private painted = 0
+  private lintel = 0
+  private dusk = 0
   private count = 4
   private time = 0
   private effects: Effect[] = []
@@ -63,23 +96,59 @@ export class Scene {
     this.resize()
   }
 
-  resize() {
-    const small = matchMedia('(max-width: 820px) and (max-height: 710px)').matches
-    const short = matchMedia('(min-width: 821px) and (max-height: 690px)').matches
-    this.count = small || short ? 3 : 4
-    this.canvas.width = WIDTH * SCALE
-    this.canvas.height = (ROOF + this.count * STORY) * SCALE
-    this.ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0)
+  // Wide screens frame a few storeys under a battlement. With a cover, the tower fills the whole board instead.
+  resize(cover: Cover | null = null) {
+    this.cover = cover
+    if (cover) this.fill(cover)
+    else {
+      this.count = matchMedia('(max-height: 690px)').matches ? 3 : 4
+      this.unit = FRAMED
+      this.left = 0
+      this.width = WIDTH
+      this.height = ROOF + this.count * STORY
+      this.canvas.width = this.width * this.unit
+      this.canvas.height = this.height * this.unit
+      this.canvas.style.imageRendering = ''
+    }
     this.ctx.imageSmoothingEnabled = false
     this.scroll = 0
     this.lastBottom = this.bottom()
+    this.cut = true
+  }
+
+  private fill(cover: Cover) {
+    const box = this.canvas.getBoundingClientRect()
+    const density = Math.min(3, window.devicePixelRatio || 1)
+    const wanted = Math.max(0.5, Math.min(box.width / PILLARS, (box.height - cover.top - cover.most) / (2.3 * STORY)))
+    // Whole screen pixels keep the art sharp. Screens that are too coarse for a close match get a smooth reduction.
+    const whole = Math.max(1, Math.round(wanted * density))
+    const sharp = Math.abs(whole / (wanted * density) - 1) < 0.12
+    this.unit = sharp ? whole : Math.max(3, Math.ceil(wanted * density))
+    this.zoom = sharp ? whole / density : wanted
+    this.canvas.width = Math.max(1, Math.round(box.width / this.zoom * this.unit))
+    this.canvas.height = Math.max(1, Math.round(box.height / this.zoom * this.unit))
+    this.canvas.style.imageRendering = sharp ? '' : 'auto'
+    this.width = this.canvas.width / this.unit
+    this.height = this.canvas.height / this.unit
+    this.left = this.snap((WIDTH - this.width) / 2)
+    this.painted = this.height - cover.hidden / this.zoom
+  }
+
+  // A panel that slides or is dragged only moves the camera. The canvas and its scale stay as they are.
+  uncover(cover: Cover) {
+    this.cover = cover
   }
 
   clear() {
     this.effects = []
     this.scroll = this.flare = this.shake = 0
     this.lastBottom = this.bottom()
+    this.cut = true
     this.flash.clear()
+  }
+
+  private snap(n: number) {
+    return Math.round(n * this.unit) / this.unit
   }
 
   private bottom() {
@@ -175,22 +244,23 @@ export class Scene {
     c.lineJoin = 'round'
     c.lineWidth = stroke
     c.strokeStyle = '#100b1e'
-    c.strokeText(text, round(x), round(y + 0.4))
+    c.strokeText(text, this.snap(x), this.snap(y + 0.4))
     c.fillStyle = color
-    c.fillText(text, round(x), round(y))
+    c.fillText(text, this.snap(x), this.snap(y))
   }
 
   private sprite(sprite: HTMLCanvasElement, x: number, bottom: number, height: number, flip = false) {
     const c = this.ctx
-    const w = round(height * sprite.width / sprite.height)
+    const w = this.snap(height * sprite.width / sprite.height)
+    const y = this.snap(bottom - height)
     if (flip) {
       c.save()
-      c.translate(round(x), 0)
+      c.translate(this.snap(x), 0)
       c.scale(-1, 1)
-      c.drawImage(sprite, round(-w / 2), round(bottom - height), w, round(height))
+      c.drawImage(sprite, this.snap(-w / 2), y, w, this.snap(height))
       c.restore()
     } else {
-      c.drawImage(sprite, round(x - w / 2), round(bottom - height), w, round(height))
+      c.drawImage(sprite, this.snap(x - w / 2), y, w, this.snap(height))
     }
   }
 
@@ -214,7 +284,7 @@ export class Scene {
     const key = floor + (active ? '*' : cleared ? '+' : '')
     const cached = this.tiles.get(key)
     if (cached) return cached
-    if (this.tiles.size > 12) this.tiles.delete(this.tiles.keys().next().value!)
+    if (this.tiles.size > 28) this.tiles.delete(this.tiles.keys().next().value!)
     const bitmap = room(floor, active, cleared)
     this.tiles.set(key, bitmap)
     return bitmap
@@ -291,6 +361,7 @@ export class Scene {
       const idle = this.options.motion ? Math.max(0, Math.sin(t * 3.1)) : 0
       this.figure(1, xAt(0.184), WALK, 18, this.options.motion ? Math.abs(Math.sin(t * 3.6)) * 3 : 0)
       this.figure(2, xAt(0.342), WALK, 17, idle)
+      this.bubble('タップで召喚！', xAt(0.184), 2 + (this.options.motion ? Math.round(Math.sin(t * 3.6)) : 0))
       return
     }
     const goal = enemyX(g.s.floor, g.s.target)
@@ -320,8 +391,8 @@ export class Scene {
         this.ctx.globalAlpha = 1 - rise * 0.6
         this.figure(id, x, y - rise * 4, h, stride * (id === 1 ? 4 : 1.6))
         if (swing && (id === 5 || id === 6 || id === 20 || id === 23 || (pos < goal - 0.26 && (id === 0 || id === 1)))) {
-          const fx = round(x + (xAt(goal) - x) * (1 - swing))
-          const fy = round(y - 13 - 7 * Math.sin(swing * Math.PI))
+          const fx = this.snap(x + (xAt(goal) - x) * (1 - swing))
+          const fy = this.snap(y - 13 - 7 * Math.sin(swing * Math.PI))
           this.rect(fx, fy, 6, 2, id === 5 ? '#ff8048' : id === 0 ? '#cd6dff' : id === 1 ? '#64e5ff' : '#58f4ff')
           this.rect(fx + 3, fy, 3, 1, '#fff6ed')
         }
@@ -351,7 +422,44 @@ export class Scene {
     this.ctx.restore()
   }
 
+  // Points at the slime until the very first summon.
+  private bubble(text: string, x: number, y: number) {
+    const c = this.ctx
+    c.font = '9px DotGothic16, sans-serif'
+    c.textAlign = 'left'
+    c.textBaseline = 'middle'
+    const w = Math.ceil(c.measureText(text).width) + 11
+    const from = Math.round(x - 14)
+    this.rect(from, y + 1, w, 13, ink)
+    this.rect(from + 1, y, w - 2, 15, ink)
+    this.rect(from + 1, y + 1, w - 2, 13, '#ffd775')
+    this.rect(from + 2, y + 2, w - 4, 11, '#fff6dd')
+    for (let k = 0; k < 4; k++) {
+      this.rect(from + 10 + k, y + 13 + k, 8 - k * 2, 2, ink)
+      this.rect(from + 11 + k, y + 12 + k, Math.max(0, 6 - k * 2), 2, '#fff6dd')
+    }
+    c.fillStyle = '#3a1b52'
+    c.fillText(text, this.snap(from + 5.5), this.snap(y + 7.9))
+  }
+
+  private sign(x: number, y: number, w: number, h: number, active: boolean) {
+    this.rect(x - 1, y + 1, w + 2, h - 2, ink)
+    this.rect(x + 1, y - 1, w - 2, h + 2, ink)
+    this.rect(x, y, w, h, active ? '#ffcf66' : '#8a7e9d')
+    this.rect(x + 1, y + 1, w - 2, h - 2, active ? '#742877' : '#241c38')
+    this.rect(x + 2, y + 1, w - 4, 1, active ? '#bb4ba9' : '#49425e')
+  }
+
   private plaque(floor: number, active: boolean, t: number) {
+    // A filled board has no room beside the tower, so the number hangs inside, above the torch.
+    if (this.left > 0) {
+      const size = active ? 12.4 : 10.4
+      const w = Math.round((String(floor).length + 1) * size * 0.43) + 8
+      const x = Math.ceil(this.left) + 1
+      this.sign(x, 1, w, active ? 14 : 12, active)
+      this.text(floor + 'F', x + w / 2, active ? 8.6 : 7.5, size, active ? '#ffe178' : '#e2daf3', 1.1)
+      return
+    }
     const w = floor < 100 ? 27 : floor < 1000 ? 30 : 33
     const x = 34 - w
     const y = 21
@@ -374,7 +482,7 @@ export class Scene {
     }
   }
 
-  private effectsLayer(dt: number, topFloor: number) {
+  private effectsLayer(dt: number) {
     const c = this.ctx
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const e = this.effects[i]
@@ -386,7 +494,7 @@ export class Scene {
       const u = e.life / e.duration
       const age = this.options.motion ? e.duration - e.life : 0
       const x = e.x + e.vx * age
-      const y = ROOF + (topFloor - e.floor) * STORY - this.scroll * STORY + e.y + e.vy * age
+      const y = this.storyY(e.floor) + e.y + e.vy * age
       c.save()
       c.globalAlpha = Math.min(1, u * 3.5)
       if (e.text) {
@@ -445,19 +553,116 @@ export class Scene {
     this.text(`${floor}F`, 132, 19, floor >= 1000 ? 18 : 21, '#ffdf88', 1.2)
   }
 
-  draw(dt: number) {
-    this.time += dt
-    const { ctx: c, count } = this
+  // Top edge of a storey on the canvas.
+  private storyY(floor: number) {
+    return this.cover ? this.snap(this.anchor + (this.focus - floor) * STORY)
+      : ROOF + Math.round((this.lastBottom + this.count - 1 - floor - this.scroll) * STORY)
+  }
+
+  private storey(floor: number, t: number) {
+    const c = this.ctx
     const s = this.getGame().s
-    const active = s.floor
-    const t = this.options.motion ? this.time : 0
+    const lit = floor === s.floor && !s.summit
+    const cleared = floor < s.floor || s.summit
+    c.save()
+    c.translate(0, this.storyY(floor))
+    c.drawImage(this.roomArt(floor, lit, cleared), 0, 0)
+    flame(c, 46, 22, t + floor * 0.34)
+    if (!cleared) flame(c, 218, 22, t + floor * 0.34)
+    if (cleared) this.garrison(floor, t)
+    else this.defenders(floor, lit, t)
+    if (lit) this.fighters(t)
+    else this.rect(35, 0, 194, 47, floor < s.floor ? '#120e302f' : '#10092224')
+    if (lit && this.pulse) this.rect(36, 0, 192, 47, `rgba(255,206,128,${this.pulse * 0.28})`)
+    this.plaque(floor, lit, t)
+    c.restore()
+  }
+
+  private framed(dt: number, t: number) {
+    const c = this.ctx
     const bottom = this.bottom()
-    const highest = bottom + count - 1
     if (bottom !== this.lastBottom) {
       this.scroll = this.options.motion && bottom > this.lastBottom ? 1 : 0
       this.lastBottom = bottom
     }
     this.scroll = Math.max(0, this.scroll - dt * 2.6)
+    c.save()
+    c.beginPath()
+    c.rect(0, ROOF - 1, WIDTH, STORY * this.count + 1)
+    c.clip()
+    const highest = bottom + this.count - 1
+    for (let i = 0; i < this.count + (this.scroll ? 1 : 0); i++) this.storey(highest - i, t)
+    c.restore()
+    this.roof(t)
+  }
+
+  private camera(cover: Cover, dt: number) {
+    const { floor } = this.getGame().s
+    const ease = (from: number, to: number, rate: number) =>
+      this.cut || !this.options.motion ? to : to + (from - to) * Math.exp(-dt * rate)
+    this.focus = ease(bound(this.focus, floor - 1.5, floor + 1.5), floor, 8)
+    const top = cover.top / this.zoom, bottom = this.height - cover.bottom / this.zoom
+    // The fight sits a little below the middle of the clear area. The ground and the battlement stop the camera.
+    const rest = top + Math.max(0, bottom - top - STORY) * 0.56
+    const lowest = bottom - LAWN - this.focus * STORY
+    const highest = top + ROOF + 32 + (SUMMIT - this.focus) * STORY
+    this.anchor = ease(this.anchor, Math.min(highest, Math.max(lowest, rest)), 13)
+    // Uncovered rows are needed at once, covered ones until the panel has settled.
+    const painted = this.height - cover.hidden / this.zoom
+    this.painted = this.cut || painted > this.painted ? painted : Math.max(painted, this.painted - dt * 260)
+    if (cover.title) this.lintel = cover.title / this.zoom
+    this.dusk = ease(this.dusk, cover.title ? 1 : 0, 12)
+    this.cut = false
+  }
+
+  // The lights are out on every storey that the title touches, so no half-hidden defenders stick out below it.
+  private darken() {
+    const c = this.ctx
+    const floor = Math.ceil(this.focus + (this.anchor - this.lintel) / STORY)
+    const ceiling = this.storyY(floor), start = ceiling - 12, end = ceiling + STORY
+    const shade = c.createLinearGradient(0, start, 0, end)
+    const tint = (y: number, alpha: number) => shade.addColorStop((y - start) / (end - start), `rgba(11,8,27,${alpha})`)
+    const dim = bound((this.lintel - ceiling) / 16, 0, 1)
+    tint(start, 1)
+    tint(ceiling, dim)
+    tint(end - 12, dim)
+    tint(end, 0)
+    c.globalAlpha = this.dusk
+    c.fillStyle = shade
+    c.fillRect(this.left, 0, this.width, end)
+    c.globalAlpha = 1
+  }
+
+  private filled(cover: Cover, dt: number, t: number) {
+    this.camera(cover, dt)
+    const c = this.ctx
+    const above = Math.min(SUMMIT, Math.ceil(this.focus + this.anchor / STORY))
+    const below = Math.max(1, Math.floor(this.focus - (this.painted - this.anchor) / STORY) + 1)
+    const earth = this.storyY(0)
+    if (earth < this.painted) {
+      c.drawImage(this.plinth, 0, earth)
+      const lawn = earth + PLINTH - 5
+      for (let x = Math.floor(this.left / WIDTH) * WIDTH; x < this.left + this.width; x += WIDTH) {
+        c.drawImage(this.ground, x, lawn)
+      }
+      const deep = lawn + this.ground.height
+      this.rect(this.left, deep, this.width, Math.max(0, this.painted - deep), SOIL)
+    }
+    for (let floor = above; floor >= below; floor--) this.storey(floor, t)
+    if (above === SUMMIT) {
+      c.save()
+      c.translate(0, this.storyY(SUMMIT) - ROOF)
+      this.roof(t)
+      c.restore()
+    }
+    if (this.dusk > 0.01) this.darken()
+  }
+
+  draw(dt: number) {
+    this.time += dt
+    const { ctx: c, unit } = this
+    const s = this.getGame().s
+    const t = this.options.motion ? this.time : 0
     this.flare = Math.max(0, this.flare - dt)
     this.shake = Math.max(0, this.shake - dt)
     this.pulse = Math.max(0, this.pulse - dt)
@@ -465,36 +670,16 @@ export class Scene {
       if (life <= dt) this.flash.delete(key)
       else this.flash.set(key, life - dt)
     }
-    c.clearRect(0, 0, WIDTH, ROOF + count * STORY)
+    c.setTransform(unit, 0, 0, unit, Math.round(-this.left * unit), 0)
+    c.clearRect(this.left, 0, this.width, this.height)
     c.save()
-    if (this.shake && this.options.motion) c.translate(round(Math.sin(t * 142) * this.shake * 4), 0)
-    c.save()
-    c.beginPath()
-    c.rect(0, ROOF - 1, WIDTH, STORY * count + 1)
-    c.clip()
-    for (let i = 0; i < count + (this.scroll ? 1 : 0); i++) {
-      const floor = highest - i
-      const lit = floor === active && !s.summit
-      c.save()
-      c.translate(0, ROOF + Math.round((i - this.scroll) * STORY))
-      const cleared = floor < active || s.summit
-      c.drawImage(this.roomArt(floor, lit, cleared), 0, 0)
-      flame(c, 46, 22, t + floor * 0.34)
-      if (!cleared) flame(c, 218, 22, t + floor * 0.34)
-      if (cleared) this.garrison(floor, t)
-      else this.defenders(floor, lit, t)
-      if (lit) this.fighters(t)
-      else this.rect(35, 0, 194, 47, floor < active ? '#120e302f' : '#10092224')
-      if (lit && this.pulse) this.rect(36, 0, 192, 47, `rgba(255,206,128,${this.pulse * 0.28})`)
-      this.plaque(floor, lit, t)
-      c.restore()
-    }
-    c.restore()
-    this.roof(t)
-    this.effectsLayer(dt, highest)
+    if (this.shake && this.options.motion) c.translate(this.snap(Math.sin(t * 142) * this.shake * 4), 0)
+    if (this.cover) this.filled(this.cover, dt, t)
+    else this.framed(dt, t)
+    this.effectsLayer(dt)
     c.restore()
     const label = s.summit ? `${SUMMIT}階を突破。登頂達成！` :
-      `${active}階を攻略中。敵の残りHP ${fmt(s.hp)}。${this.getGame().canSummon ? '押すとスライムを召喚' : '召喚上限のためロック中'}`
+      `${s.floor}階を攻略中。敵の残りHP ${fmt(s.hp)}。${this.getGame().canSummon ? '押すとスライムを召喚' : '召喚上限のためロック中'}`
     if (label !== this.label) {
       this.canvas.setAttribute('aria-label', label)
       this.label = label

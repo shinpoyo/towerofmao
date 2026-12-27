@@ -1,5 +1,7 @@
 * { box-sizing: border-box; }
 :root {
+  /* The scripts read this name. `wide` frames the tower beside the menu, the phone layouts further down fill the screen with it. */
+  --layout: wide;
   color-scheme: dark;
   --font: 'DotGothic16', 'Yu Gothic', sans-serif;
   --num: Jersey, 'DotGothic16', sans-serif;
@@ -13,6 +15,7 @@
   --action: clamp(76px, 10vh, 98px);
   --gap: clamp(12px, 2vh, 20px);
   --ease: cubic-bezier(.23,1,.32,1);
+  --drawer: cubic-bezier(.32,.72,0,1);
 }
 
 html, body { margin: 0; width: 100%; height: 100%; overscroll-behavior: none; }
@@ -144,11 +147,18 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 }
 #spell-1 { background: linear-gradient(#413043 0%, #34263b 74%, #241a30 74%); }
 .quick img { width: calc(var(--action) * .55); height: calc(var(--action) * .55); }
-.quick-name { text-shadow: 1px 2px #110c1c; }
+.quick-name { position: relative; text-shadow: 1px 2px #110c1c; }
+/* What is left of a spell, then of its recharge, drains down over the button. */
+.quick-gauge {
+  position: absolute; inset: 0; background: #080614a8; border-radius: 4px;
+  transform: scaleY(0); transform-origin: bottom; transition: transform 170ms linear;
+}
+.quick.casting .quick-gauge { background: linear-gradient(#ffca5cb0, #e2782f70 6px); }
 .quick-time {
   position: absolute; inset: 0; padding-bottom: 14px; display: none; align-items: center; justify-content: center;
   font: 31px var(--num); text-shadow: 1px 2px #140e20,-1px -1px #140e20;
 }
+.quick img { transition: opacity 160ms ease; }
 .quick.cooling img, .quick.casting img { opacity: .39; }
 .quick.cooling .quick-time, .quick.casting .quick-time { display: flex; }
 .quick.casting { color: #ffef95; --rim: #fff5ac; border-color: #c06f31; }
@@ -237,12 +247,13 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 }
 .tabs i { position: absolute; top: 8px; right: 10px; width: 8px; height: 8px; background: #ff5a67; box-shadow: 0 0 0 2px #7a2331; }
 #pane { display: flex; flex-direction: column; flex: 1; min-height: 0; background: #18142a; border: 2px solid #0e0b20; border-top: 0; }
+.toolbar { flex: none; display: flex; align-items: stretch; background: #1a162b; border-bottom: 2px solid #110d21; }
 #tools {
-  flex: none; padding: 11px 14px; min-height: 54px;
+  flex: 1; min-width: 0; padding: 11px 14px; min-height: 54px;
   display: flex; flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 10px;
-  background: #1a162b; color: #d6cbe0; font-size: 15px; font-weight: 700;
-  border-bottom: 2px solid #110d21;
+  color: #d6cbe0; font-size: 15px; font-weight: 700;
 }
+#fold { display: none; }
 #tools em { color: var(--sun); font-style: normal; }
 #tools .num { font-size: 21px; letter-spacing: .03em; }
 #auto-train {
@@ -265,12 +276,15 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 }
 #rows::-webkit-scrollbar { width: 7px; }
 #rows::-webkit-scrollbar-thumb { background: #776488; border: 1px solid #221832; }
+/* Shows that the list goes on, without covering or catching anything. */
 #more {
-  display: grid; position: absolute; bottom: 0; right: 0;
-  width: 25px; height: 20px; place-items: center; background: #18132bf5;
-  border: 1px solid #665678; border-bottom: 0; border-right: 0; border-radius: 5px 0 0 0; color: #fcd67b;
+  position: absolute; inset: auto 0 0; height: 34px; pointer-events: none; color: #fcd67b;
+  background: linear-gradient(#18142a00, #18142ae0 80%);
 }
-#more svg { width: 12px; height: 8px; }
+#more svg {
+  position: absolute; left: 50%; bottom: 0; width: 36px; height: 13px; margin-left: -18px; padding: 4px 12px 2px;
+  background: #18142a; border-radius: 7px 7px 0 0;
+}
 .row {
   min-height: clamp(89px,10.95vh,110px); padding: 12px 13px; display: grid; gap: 13px;
   grid-template-columns: 66px minmax(0, 1fr) 108px; align-items: center;
@@ -292,6 +306,10 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 .starter .face { background: linear-gradient(150deg,#15314d,#255b7a); box-shadow: inset 0 0 0 2px #66c7e8,0 1px #4c7894; }
 .lord .face { background: linear-gradient(150deg,#371952,#5c307b); box-shadow: inset 0 0 0 2px #a378c7,0 1px #675572; }
 .lord .face img { width: 64px; height: 64px; margin: -2px; }
+/* Progress to the next level that multiplies attack power. */
+.rank { position: absolute; inset: auto 4px 4px; height: 5px; padding: 1px; background: #0b0917; overflow: hidden; }
+.rank i { display: block; height: 100%; background: linear-gradient(#ffe48f 50%, #f0a23f 50%); transform: scaleX(0); transform-origin: left; }
+.hire .rank { display: none; }
 .detail { min-width: 0; text-align: left; justify-self: stretch; min-height: 48px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 7px; }
 .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; line-height: 1.16; color: #fff4dc; font-size: 19px; font-weight: 700; text-shadow: 1px 2px #141023; }
 .starter .title { color: #b9f3ff; }
@@ -305,7 +323,12 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 .interval svg { width: 14px; height: 14px; color: #a89bc6; }
 .interval .num { font-size: 20px; color: #bfb5da; }
 .interval .mode { font-size: 13px; }
-.summary .suffix { font-family: var(--font); font-size: 13px; margin-left: 1px; }
+.step { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.summary .step b { font: 20px/1 var(--num); color: #cfc6e4; }
+.summary .step .next { color: #8ef0b8; }
+.step i { font-style: normal; font-size: 12px; color: #9a8db3; }
+.step.full .next, .step.full i { display: none; }
+.step.full .now { color: var(--sun); }
 .buy, .raised {
   min-height: 58px; padding: 6px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px;
   background: linear-gradient(#3b9976 0 47%,#2f866b 47%); color: #fffbeb;
@@ -376,6 +399,7 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
   box-shadow: inset 0 2px #58476d;
 }
 .dialog-head h2 { font-size: 20px; display: flex; align-items: center; gap: 12px; letter-spacing: .04em; }
+.dialog-head h2:focus-visible { outline: none; }
 .dialog-head h2 img { width: 38px; height: 38px; }
 #close { display: grid; width: 44px; height: 43px; place-items: center; color: #e5dbed; }
 #close svg { width: 21px; height: 21px; }
@@ -384,11 +408,13 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 #dialog-body h3:first-child { margin-top: 0; }
 #dialog-body p { color: #e3dcee; margin: 7px 0; }
 #dialog-body em { font-style: normal; color: #ffdb89; }
+.sheet-only { display: none; }
 .data, .setting {
   display: flex; justify-content: space-between; gap: 12px; width: 100%; align-items: center;
   padding: 9px 3px; border-bottom: 1px solid #483a5f; min-height: 44px;
 }
-.data b { color: #ffdf96; text-align: right; }
+.data span { flex: none; }
+.data b { color: #ffdf96; text-align: right; word-break: keep-all; overflow-wrap: anywhere; }
 .setting b { font: 21px/1.25 var(--num); color: #b8aec8; background: #38304c; min-width: 60px; border: 2px solid #67577a; border-radius: 4px; }
 .setting[aria-pressed=true] b { color: #a4ffd4; background: #254e4c; border-color: #49b299; }
 .button-pair { display: grid; gap: 10px; grid-template-columns: repeat(2,1fr); margin: 12px auto 0; }
@@ -439,174 +465,252 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .command strong { font-size: 22px; }
   .command small { font-size: 12px; }
 }
-@media (max-width: 820px) {
+
+/* Phones: the tower fills the screen. The wallet, the controls and a sheet with the menu lie on top of it. */
+@media (max-width: 820px), (orientation: landscape) and (max-height: 530px) {
   :root {
-    --head: 55px; --edge: 10px; --pad: 0px; --gap: 7px; --action: clamp(58px,7.75dvh,76px);
+    --layout: sheet;
+    --head: 48px; --edge: 8px; --tabs: 50px; --action: clamp(58px,8dvh,76px); --pane: clamp(190px,31dvh,350px);
+    --north: env(safe-area-inset-top,0px); --south: env(safe-area-inset-bottom,0px);
+    --west: env(safe-area-inset-left,0px); --east: env(safe-area-inset-right,0px);
   }
-  .topwrap { display: flex; justify-content: space-between; gap: 6px; }
-  .topbar { border-bottom-width: 2px; }
-  h1 { gap: 5px; }
-  h1 span { font-size: clamp(21px,5.65vw,30px); letter-spacing: .01em; -webkit-text-stroke: .3px; text-shadow: 0 2px #91443b, 0 3px #100d1c; }
-  .crest { width: clamp(31px,8vw,42px); height: 33px; }
-  .wallet { gap: 9px; }
+  body { --lift: var(--pane); }
+  body.folded { --lift: 0px; }
+  .long { display: none; }
+  .sheet-only { display: block; }
+  .landscape { width: 100%; left: 0; background-position: 14% 60%; }
+
+  .topbar {
+    position: absolute; z-index: 4; inset: 0 0 auto; height: calc(var(--head) + var(--north)); padding-top: var(--north);
+    background: none; border: 0; box-shadow: none; pointer-events: none;
+  }
+  .topbar:before {
+    content: ''; position: absolute; inset: 0 0 -26px; z-index: -1;
+    background: linear-gradient(#0b081bf0, #0b081bb3 52%, #0b081b00);
+  }
+  .topbar button { pointer-events: auto; }
+  .topwrap {
+    display: flex; justify-content: space-between; gap: 6px; width: 100%;
+    padding: 0 max(var(--edge),var(--east)) 0 max(var(--edge),var(--west));
+  }
+  .wallet { gap: 6px; }
   .resource, #gem-info {
-    min-width: 0; height: 40px; gap: 5px; padding: 0; font-size: clamp(20px,5.5vw,26px);
-    background: none; border: 0; box-shadow: none;
+    height: 34px; min-width: 0; gap: 6px; padding: 0 10px 0 7px; font-size: 24px;
+    background: #120e24d9; border: 1px solid #75637f; box-shadow: none;
   }
-  .resource .coin { width: 21px; height: 21px; }
-  .resource .crystal { width: 15px; height: 23px; }
+  .resource:after { content: ''; position: absolute; inset: -6px 0; }
+  .resource b { text-align: left; }
+  #gold-info { min-width: 88px; }
+  .resource .coin { width: 22px; height: 22px; }
+  .resource .crystal { width: 15px; height: 22px; }
   .utilities { gap: 0; }
-  .square { width: 44px; height: 44px; background: none; border: 0; box-shadow: none; }
-  .square svg { position: relative; width: 19px; height: 19px; }
+  .square { width: 42px; height: 46px; background: none; border: 0; box-shadow: none; }
+  .square svg { position: relative; width: 18px; height: 18px; }
   .square:before {
-    content: ''; position: absolute; inset: 4px; background: #342e4e; border: 2px solid #090718;
-    border-radius: 4px; box-shadow: inset 0 2px #736789, inset 2px 0 #524866, inset -2px 0 #524866, inset 0 -4px #221d36, 0 2px #090718;
+    content: ''; position: absolute; inset: 6px 4px; background: #2a2442e6; border: 1px solid #75637f; border-radius: 5px;
   }
-  .landscape { height: 72dvh; width: 100%; left: 0; background-position: 14% 60%; }
+
+  /* The title greets a new player above the tower and leaves with the first summon. */
+  h1 {
+    position: absolute; left: 50%; top: calc(var(--head) + var(--north) + 1.5dvh); gap: 8px; pointer-events: none;
+    transform: translate(-50%,-10px); opacity: 0; visibility: hidden;
+    transition: opacity 260ms ease, transform 260ms var(--ease), visibility 0s 260ms;
+  }
+  .fresh h1 { transform: translate(-50%,0); opacity: 1; visibility: visible; }
+  h1 span { font-size: clamp(36px,12vw,60px); }
+  .crest { width: clamp(46px,14vw,72px); height: auto; }
+
+  /* Clipped rather than hidden: focus and scripts could still scroll a hidden overflow, and the whole screen with it. */
   .layout {
-    max-width: none; display: flex; flex-direction: column; padding: 0;
-    gap: 9px; height: calc(100% - var(--head) - env(safe-area-inset-top));
+    position: absolute; inset: 0; display: block; max-width: none; height: auto; margin: 0; padding: 0;
+    overflow: hidden; overflow: clip;
   }
-  .field { padding-top: 4px; flex: none; height: min(54%, calc(93vw + var(--action) + 8px)); }
-  .actions { width: min(calc(100% - 24px),505px); gap: 10px; }
-  .quick { gap: 1px; font-size: 10px; border-width: 2px; border-radius: 5px; }
-  .quick img { width: 55%; height: auto; max-height: calc(var(--action) * .58); margin: auto; }
-  .quick-time { font-size: 24px; }
-  .summon { gap: 5px; padding: 4px 5px 6px; border-width: 2px; }
+  .field { position: absolute; inset: 0 0 calc(var(--tabs) + var(--south)); display: block; width: auto; height: auto; }
+  .board { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  #tower { display: block; max-width: none; object-fit: fill; }
+
+  /* The controls ride on the sheet, with a shade behind them that parts them from the tower. */
+  .actions {
+    position: absolute; inset: auto 0 8px; margin-inline: auto; width: min(100% - 16px,520px); gap: 8px; pointer-events: none;
+    transform: translateY(calc(var(--lift) * -1)); transition: transform 300ms var(--drawer);
+  }
+  .folded .actions { transition-duration: 230ms; }
+  .actions button { pointer-events: auto; }
+  .actions:before {
+    content: ''; position: absolute; z-index: -1; inset: -22px -50vw -8px; background: linear-gradient(#0b081b00, #0b081bc4 60%);
+  }
+  .quick { gap: 1px; font-size: 12px; border-width: 2px; border-radius: 6px; }
+  .quick img { width: 58%; height: auto; max-height: calc(var(--action) * .58); }
+  .quick-time { font-size: 25px; }
+  .summon { gap: 6px; padding: 4px 6px 6px; border-width: 2px; }
   .summon:before, .summon:after { width: 4px; height: 4px; }
-  .command { gap: 1px; }
-  .command strong { font-size: clamp(16px,4.25vw,23px); letter-spacing: .01em; }
-  .command small { font-size: 10.5px; letter-spacing: .01em; }
+  .command { gap: 2px; }
+  .command strong { font-size: clamp(16px,4.3vw,24px); letter-spacing: .01em; }
+  .command small { font-size: 12px; letter-spacing: 0; }
   .stamp { width: clamp(32px,8.6vw,48px); }
   .lock-badge svg { width: 19px; height: 19px; }
-  .limit { font-size: 19px; padding-inline: 4px; }
+  .limit { font-size: 20px; padding-inline: 5px; }
+
   .menu {
-    flex: 1; height: auto; padding: 4px 3px max(2px,env(safe-area-inset-bottom)); border-width: 2px;
-    border-radius: 3px; border-bottom: none; max-height: none;
+    position: absolute; z-index: 3; inset: auto 0 0; height: auto; max-height: none; padding: 0;
+    flex-direction: column-reverse; background: none; border: 0; border-radius: 0; box-shadow: none; pointer-events: none;
   }
   .menu:before, .menu:after { display: none; }
-  .tabs button { padding-block: 5px 7px; font-size: 15px; gap: 2px; min-height: 54px; letter-spacing: .04em; }
-  .tabs img { height: 26px; width: 28px; }
-  #tools { min-height: 44px; padding: 6px 12px; font-size: 14px; }
+  .menu > * { pointer-events: auto; }
+  .tabs {
+    position: relative; z-index: 1; height: calc(var(--tabs) + var(--south)); padding-bottom: var(--south);
+    background: #221b36; border: 0; border-top: 2px solid #0e0b20;
+  }
+  .tabs button { flex-direction: row; gap: 5px; padding: 0 2px; font-size: 15px; letter-spacing: .02em; }
+  .tabs img { width: 24px; height: 24px; }
+  .tabs i { top: 6px; right: 6px; width: 9px; height: 9px; }
+  .tabs [aria-selected=true] { box-shadow: inset 0 4px #faca70, inset 0 -3px #3d2360, inset 2px 0 #9262b9, inset -2px 0 #9262b9; }
+  #pane {
+    flex: none; height: var(--pane); overflow: hidden; border: 0; border-top: 2px solid #d0a673; border-radius: 10px 10px 0 0;
+    box-shadow: 0 -5px 16px #08051e99; transition: transform 300ms var(--drawer);
+  }
+  .toolbar { position: relative; touch-action: none; }
+  .toolbar:before {
+    content: ''; position: absolute; top: 2px; left: 50%; width: 38px; height: 3px; margin-left: -19px; background: #75637f; border-radius: 2px;
+  }
+  #tools { min-height: 44px; padding: 5px 0 3px 12px; font-size: 14px; gap: 6px; }
   #tools .num { font-size: 19px; }
+  #fold { display: grid; flex: none; width: 48px; place-items: center; color: #fcd67b; }
+  #fold:before { content: ''; position: absolute; inset: 7px 6px 5px; background: #312b44; border: 2px solid #554869; border-radius: 4px; }
+  #fold svg { position: relative; top: 1px; width: 14px; height: 9px; }
+  #more { height: 18px; background: linear-gradient(#18142a00, #18142a99); }
   .batches { gap: 5px; }
-  .batches button { height: 31px; min-width: clamp(43px,12.5vw,60px); font-size: 19px; padding: 0 5px; }
+  .batches button { height: 32px; min-width: clamp(41px,12vw,60px); font-size: 20px; padding: 0 5px; }
   .batches button:after { content: ''; position: absolute; inset: -7px -2px; }
-  .row, .row.talent { grid-template-columns: 54px minmax(0,1fr) 94px; gap: 10px; padding: 8px 12px; min-height: 75px; }
-  .row.extra { grid-template-columns: 54px 1fr; min-height: 72px; }
-  .face, .row.talent .face, .row.extra .face { width: 54px; height: 54px; }
-  .face img, .row.talent .face img, .row.extra .face img { width: 44px; height: 44px; }
-  .lord .face img { width: 52px; height: 52px; }
-  .face img[data-unit="1"] { width: 39px; height: 39px; }
-  .face img[data-unit="2"] { width: 51px; height: 51px; }
-  .detail { gap: 5px; min-height: 44px; }
-  .title, .talent .title, .extra .title { font-size: 16px; gap: 3px 6px; }
-  .summary, .talent .summary, .extra .summary { font-size: 13px; }
+  #auto-train { min-height: 32px; padding: 0 5px; font-size: 13px; }
+  #auto-train:after { content: ''; position: absolute; inset: -7px 0; }
+
+  .row, .row.talent { grid-template-columns: 48px minmax(0,1fr) 96px; gap: 10px; padding: 5px 10px; min-height: 60px; }
+  .row.extra { grid-template-columns: 48px minmax(0,1fr); min-height: 62px; }
+  .face, .row.talent .face, .row.extra .face { width: 48px; height: 48px; }
+  .face img, .row.talent .face img, .row.extra .face img { width: 40px; height: 40px; }
+  .lord .face img { width: 46px; height: 46px; }
+  .face img[data-unit="1"] { width: 35px; height: 35px; }
+  .face img[data-unit="2"] { width: 45px; height: 45px; }
+  .rank { inset: auto 3px 3px; }
+  .detail { gap: 4px; min-height: 48px; }
+  .title, .talent .title, .extra .title { font-size: 16px; gap: 2px 6px; }
+  .summary, .talent .summary, .extra .summary { font-size: 13px; gap: 2px 6px; line-height: 1.25; }
   .level, .title .num { font-size: 18px; }
-  .summary .num { font-size: 19px; }
+  .summary .num { font-size: 20px; }
   .summary svg { width: 15px; height: 15px; }
   .summary .interval svg { width: 13px; height: 13px; }
-  .interval { padding-left: 3px; }
-  .interval .num { font-size: 17px; }
-  .buy { min-height: 52px; padding: 5px; font-size: 15px; }
-  .price { font-size: 19px; }
+  .summary .step b { font-size: 19px; }
+  .interval { padding-left: 2px; }
+  .interval .num { font-size: 18px; }
+  .buy { min-height: 48px; padding: 3px 4px; font-size: 15px; }
+  .price { font-size: 20px; }
   .price img { width: 15px; height: 15px; }
-  .notice, #toast { font-size: 14px; padding: 6px 11px; }
+  .buy .price.large { font-size: 18px; gap: 3px; }
+  .tip { padding: 12px 14px; }
+  .rebirth { padding: 8px 14px 12px; }
+  .rebirth h3, .rebirth img.soul { display: none; }
+  .rebirth p { margin: 3px auto; line-height: 1.5; }
+  .rebirth .raised { margin-top: 8px; }
+  .notice, #toast { font-size: 14px; padding: 6px 12px; }
+  .notice { top: calc(var(--head) + var(--north) + 8px); }
   .notice img { width: 24px; height: 24px; }
+  #toast { top: auto; bottom: calc(var(--tabs) + var(--south) + var(--lift) + var(--action) + 20px); }
+}
+@media (max-width: 820px) and (orientation: portrait), (max-width: 820px) and (min-height: 531px) {
+  .folded #pane {
+    transform: translateY(100%); visibility: hidden; box-shadow: none;
+    transition: transform 230ms var(--drawer), visibility 0s 230ms;
+  }
+  .folded .tabs [aria-selected=true] {
+    color: #c9c1d8; background: linear-gradient(#3a3252,#2c2542); box-shadow: inset 0 3px #5d4e70, inset 0 -3px #211932;
+  }
 }
 @media (min-width: 570px) and (max-width: 820px) {
-  .tabs button { flex-direction: row; gap: 8px; }
-  .row { padding-inline: 6vw; grid-template-columns: 68px minmax(0,1fr) 120px; }
-  .landscape { background-position: left 40%; }
+  .row, .row.talent { padding-inline: 5vw; grid-template-columns: 56px minmax(0,1fr) 124px; gap: 16px; }
+  .row.extra { padding-inline: 5vw; }
+  #tools { padding-left: 5vw; }
+}
+@media (max-width: 374px) {
+  .square { width: 38px; }
+  .square:before { inset-inline: 2px; }
+  .resource, #gem-info { font-size: 22px; padding: 0 8px 0 6px; gap: 5px; }
+  .actions { width: calc(100% - 12px); gap: 6px; }
+  .summon { gap: 5px; padding-inline: 5px; }
+  .row, .row.talent { padding-inline: 8px; gap: 8px; grid-template-columns: 48px minmax(0,1fr) 90px; }
+  #tools { padding-left: 9px; }
+  #auto-train { font-size: 12px; gap: 3px; padding-inline: 4px; }
+  #auto-train b { font-size: 16px; }
+}
+@media (max-width: 345px) {
+  .square { width: 34px; }
+  .square:before { inset-inline: 1px; }
+  .resource, #gem-info { font-size: 20px; }
+  #gold-info { min-width: 0; }
+  .stamp { width: 25px; }
+  .limit { font-size: 17px; padding-inline: 3px; }
+  .command strong { font-size: 15px; letter-spacing: 0; }
+  .command small { font-size: 11px; }
+  .tabs button { font-size: 14px; gap: 3px; }
+  .tabs img { width: 20px; height: 20px; }
+  #fold { width: 40px; }
+  .batches { gap: 3px; }
+  .batches button { min-width: 37px; font-size: 18px; padding-inline: 3px; }
+}
+/* On its side a phone has width to spare, so the menu moves next to the tower and always stays open. */
+@media (orientation: landscape) and (max-height: 530px) {
+  :root { --layout: split; --head: 46px; --action: 54px; --tabs: 46px; --side: clamp(270px,44vw,400px); }
+  body, body.folded { --lift: 0px; }
+  .sheet-only { display: none; }
+  .topbar, .field { right: calc(var(--side) + var(--east)); }
+  .topwrap { padding-right: 6px; }
+  .field { bottom: 0; }
+  .actions { left: var(--west); bottom: max(7px,var(--south)); width: min(100% - 14px - var(--west),440px); }
+  .command strong { font-size: 16px; }
+  .menu {
+    inset: 0 0 0 auto; width: calc(var(--side) + var(--east)); padding-right: var(--east);
+    flex-direction: column; background: #18142a; border-left: 2px solid #d0a673;
+  }
+  .tabs { height: var(--tabs); padding: 0; border-top: 0; border-bottom: 2px solid #0e0b20; }
+  .tabs button { font-size: 14px; gap: 4px; }
+  .tabs img { width: 20px; height: 20px; }
+  .tabs [aria-selected=true] { box-shadow: inset 0 3px #b984e3, inset 0 -4px #faca70, inset 2px 0 #9262b9, inset -2px 0 #9262b9; }
+  #pane { flex: 1; height: auto; min-height: 0; padding-bottom: var(--south); border: 0; border-radius: 0; box-shadow: none; }
+  #fold, .toolbar:before { display: none; }
+  #tools { min-height: 42px; padding: 3px 10px; }
+  .batches { gap: 4px; }
+  .batches button { min-width: 42px; }
+  .row, .row.talent { padding-inline: 8px; gap: 8px; grid-template-columns: 48px minmax(0,1fr) 88px; }
+  .row.extra { padding-inline: 8px; }
+  h1 { top: calc(var(--head) + var(--north) + 2px); }
+  h1 span { font-size: 34px; }
+  .crest { width: 44px; }
+  #toast { left: calc((100% - var(--side)) / 2); bottom: calc(var(--action) + 20px); max-width: calc(100% - var(--side) - 12px); }
+}
+@media (orientation: landscape) and (max-height: 530px) and (max-width: 700px) {
+  .square { width: 34px; }
+  .square:before { inset-inline: 1px; }
+  .stamp { display: none; }
+  .command strong { font-size: 15px; letter-spacing: 0; }
+  .command small { font-size: 11px; }
+  .limit { font-size: 17px; padding-inline: 3px; }
+  #gold-info { min-width: 0; }
+  .resource, #gem-info { font-size: 20px; padding-inline: 5px 7px; gap: 4px; }
+  .tabs button { font-size: 13px; gap: 2px; }
+  .tabs img { width: 17px; height: 17px; }
+  #tools { font-size: 12px; }
+  .batches { gap: 3px; }
+  .batches button { min-width: 36px; font-size: 18px; padding-inline: 3px; }
+  #auto-train { padding-inline: 3px; gap: 2px; font-size: 12px; }
+  .row, .row.talent { padding-inline: 6px; gap: 6px; grid-template-columns: 42px minmax(0,1fr) 80px; }
+  .row.extra { grid-template-columns: 42px minmax(0,1fr); }
+  .face, .row.talent .face, .row.extra .face { width: 42px; height: 42px; }
+  .face img, .row.talent .face img, .row.extra .face img { width: 34px; height: 34px; }
+  .title, .talent .title, .extra .title { font-size: 15px; gap: 2px 4px; }
+  .level { font-size: 17px; }
+  .interval .mode { display: none; }
 }
 @media (max-width: 485px) {
   #guide { display: none; }
-  .large-wallet .resource { gap: 3px; font-size: 18px; }
-  .large-wallet .wallet { gap: 6px; }
-  .large-wallet .resource b { font: 17px var(--num); }
-  .large-wallet .resource b .magnitude { font-size: 1em; }
-  .large-wallet #gem-info b { font: 17px var(--num); }
-}
-@media (max-width: 369px) {
-  :root { --head: 50px; --edge: 6px; --action: 54px; }
-  .square { width: 38px; }
-  .square:before { inset-inline: 2px; }
-  .resource .coin { width: 18px; height: 18px; }
-  .resource .crystal { width: 13px; height: 20px; }
-  .crest { display: none; }
-  .stamp { width: 25px; }
-  .lock-badge svg { width: 15px; height: 15px; }
-  .limit { font-size: 16px; padding-inline: 3px; }
-  .actions { gap: 5px; width: calc(100% - 12px); }
-  .summon { gap: 3px; padding-inline: 4px; }
-  .quick { font-size: 9px; }
-  .command strong { font-size: 14px; letter-spacing: 0; }
-  .command small { font-size: 9.5px; letter-spacing: 0; }
-  .row, .row.talent { padding-inline: 6px; gap: 6px; grid-template-columns: 49px minmax(0,1fr) 83px; }
-  .row .face { width: 48px; height: 48px; }
-  .lord .face img { width: 46px; height: 46px; }
-  .title { font-size: 15px; gap: 2px 4px; }
-  .interval { padding-left: 0; }
-  .level, .title .num { font-size: 16px; }
-  #tools { padding-inline: 7px; }
-  .batches button { min-width: 40px; }
-}
-@media (max-height: 710px) and (max-width: 820px) {
-  .field { height: min(51%, calc(73vw + var(--action) + 6px)); }
-  .tabs button { flex-direction: row; font-size: 14px; gap: 4px; min-height: 44px; }
-  .tabs img { width: 21px; height: 21px; }
-  .row { min-height: 69px; padding-block: 6px; }
-  .layout { gap: 7px; }
-}
-@media (orientation:landscape) and (max-height:530px) {
-  :root { --head: 46px; --pad: 6px; --gap: 5px; --action: 49px; --edge: 10px; }
-  .layout { display: grid; grid-template-columns: minmax(0,1fr) clamp(275px,46vw,375px); padding: 5px 7px 7px; gap: 7px; }
-  .landscape { height: 100%; }
-  .field { height: 100%; max-height: none; padding: 0; }
-  .actions { width: min(100%,370px); gap: 6px; }
-  .stamp { width: 26px; }
-  .lock-badge svg { width: 15px; height: 15px; }
-  .command strong { font-size: 14.5px; letter-spacing: 0; }
-  .command small { font-size: 9.5px; letter-spacing: 0; }
-  .summon { gap: 4px; border-width: 2px; padding: 4px 4px 5px; }
-  .quick { font-size: 9px; gap: 0; }
-  .quick img { width: 31px; height: 31px; }
-  .quick-name { display: none; }
-  .quick-time { padding-bottom: 0; }
-  .limit { font-size: 18px; padding-inline: 4px; }
-  .menu { height: 100%; padding: 3px; border: 2px solid #120e1e; }
-  .menu:before, .menu:after { display: none; }
-  .tabs button { padding-block: 3px; gap: 2px; min-height: 38px; font-size: 12px; flex-direction: row; }
-  .tabs img { width: 18px; height: 18px; }
-  #tools { min-height: 38px; padding: 4px; font-size: 12px; }
-  .batches { gap: 4px; }
-  .batches button { height: 27px; min-width: 36px; font-size: 16px; padding-inline: 3px; }
-  .topwrap { display: flex; justify-content: space-between; }
-  h1 span { font-size: 22px; }
-  .crest { width: 35px; height: 29px; }
-  .utilities { gap: 3px; }
-  .square { width: 36px; height: 36px; }
-  .square:before { inset: 1px; }
-  .square svg { width: 18px; height: 18px; }
-  .resource, #gem-info { height: 31px; min-width: 0; gap: 6px; font-size: 20px; }
-  .resource img { height: 23px !important; width: 20px !important; }
-  .row,.row.talent { min-height: 60px; padding: 5px; grid-template-columns: 44px minmax(0,1fr) 73px; gap: 6px; }
-  .row .face { width: 44px; height: 44px; }
-  .row .face img { width: 39px; height: 39px; }
-  .buy { min-height: 46px; font-size: 13px; }
-  .price { font-size: 16px; }
-  .buy .price.large { font-size: 14px; gap: 3px; }
-  .buy .price.large img { width: 12px; height: 12px; }
-  .title, .talent .title { font-size: 14px; }
-  .summary .num { font-size: 16px; }
-  .level { font-size: 15px; }
-}
-@media (orientation:landscape) and (max-width:650px) and (max-height:530px) {
-  .stamp { display: none; }
-  .limit { display: none; }
-  #guide { display: none; }
-}
-@media (max-width:390px), (max-height:530px) {
-  #auto-train { padding-inline: 3px; gap: 2px; font-size: 12px; }
-  #auto-train b { font-size: 16px; }
+  .large-wallet .resource, .large-wallet #gem-info { gap: 4px; padding-inline: 6px 7px; font-size: 20px; }
 }

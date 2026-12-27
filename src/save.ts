@@ -9,6 +9,8 @@ export interface Options {
   music: boolean
   motion: boolean
   damage: boolean
+  // Whether the menu sheet of the phone layout is open. The tabs change it, so it has no switch in the settings.
+  panel: boolean
 }
 
 export interface Snapshot {
@@ -18,7 +20,7 @@ export interface Snapshot {
 }
 
 export function newOptions(reduce = false): Options {
-  return { sound: true, music: false, motion: !reduce, damage: true }
+  return { sound: true, music: false, motion: !reduce, damage: true, panel: true }
 }
 
 export function encode(s: Progress, options: Options, saved = Date.now()) {

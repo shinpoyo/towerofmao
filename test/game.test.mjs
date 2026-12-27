@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
   BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, OFFLINE_CAP, RELICS, SUMMIT, TICK, UNITS, bounty,
-  cleared, enemyLife, fmt, formation, freshGame, garrisonRate, goldMultiplier, maxDemons, pace, quote,
-  rebirthGems, spawnPeriod, spellPower, swings, unitCost, unitPower,
+  cleared, enemyLife, fmt, formation, freshGame, garrisonRate, goldMultiplier, magicStep, maxDemons, nextRank, pace, quote,
+  rankProgress, rebirthGems, spawnPeriod, spellPower, swings, unitCost, unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
 import { play } from '../scripts/balance.mjs'
@@ -104,6 +104,39 @@ test('level milestones make old allies relevant; spawn upgrades affect auto depl
   s.relics[4] = 10
   close(pace(s, 1), UNITS[1].interval / 2)
   assert.equal(swings(s, 1), UNITS[1].swings * 2)
+})
+
+test('the march adds 5 points of deployment speed per level on top of the level bonus', () => {
+  const s = freshGame(42)
+  const speed = i => UNITS[i].cycle / spawnPeriod(s, i)
+  for (const [level, expected] of [[0, 1], [1, 1.05], [6, 1.3], [12, 1.6]]) {
+    s.magic[3] = level
+    for (let i = 1; i < UNITS.length; i++) close(speed(i), expected)
+  }
+  assert.equal(MAGIC[3].cap, 12)
+  s.levels[1] = 100
+  close(speed(1), 1 + 1.5 + 0.6)
+})
+
+test('the shop text of a spell matches the rule it describes', () => {
+  const s = freshGame(42)
+  assert.deepEqual(magicStep(s, 0), { effect: '全員の攻撃力', now: '×' + spellPower(s, 0), next: '×' + spellPower({ ...s, magic: [1, 0, 0, 0] }, 0) })
+  assert.deepEqual(magicStep(s, 2), { effect: '同時召喚数', now: '5体', next: '6体' })
+  assert.deepEqual(magicStep(s, 3), { effect: '魔物の出現速度', now: '+0%', next: '+5%' })
+  s.magic = MAGIC.map(spell => spell.cap)
+  assert.deepEqual(magicStep(s, 2), { effect: '同時召喚数', now: maxDemons(s) + '体', next: '' })
+  assert.deepEqual(magicStep(s, 3), { effect: '魔物の出現速度', now: '+60%', next: '' })
+})
+
+test('the rank gauge fills up exactly where attack power jumps', () => {
+  const s = freshGame(42)
+  for (let level = 1; level < 200; level++) {
+    const jumps = unitPower(s, 14, level + 1) / unitPower(s, 14, level) > 1.5
+    assert.equal(nextRank(level) === level + 1, jumps, 'level ' + level)
+    assert.ok(rankProgress(level) >= 0 && rankProgress(level) < 1)
+    if (jumps) assert.equal(rankProgress(level + 1), 0)
+    else assert.ok(rankProgress(level + 1) > rankProgress(level))
+  }
 })
 
 test('temporary magic boosts power and coins only during the buff and respects recharge', () => {
@@ -239,6 +272,13 @@ test('saves round trip; bad values and executable-looking extra fields never ent
   const sanitized = decode(encode({ ...game.s, unexpected: '<b>!</b>' }, { ...options, other: 1 }))
   assert.equal('unexpected' in sanitized.s, false)
   assert.equal('other' in sanitized.options, false)
+})
+
+test('saves from before the menu sheet open it, and a closed sheet stays closed', () => {
+  const { panel, ...old } = newOptions()
+  assert.equal(panel, true)
+  assert.deepEqual(decode(encode(freshGame(42), old, 1000)).options, newOptions())
+  assert.equal(decode(encode(freshGame(42), { ...old, panel: false }, 1000)).options.panel, false)
 })
 
 test('a second save is recoverable if the latest storage record is corrupt', () => {
