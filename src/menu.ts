@@ -48,7 +48,7 @@ function cost(button: Element, verb: string, price: number, currency: number, na
 export function magicDetail(s: Progress, i: number) {
   if (i === 0) return `${DURATION[0]}秒間、全員の攻撃力が${spellPower(s, 0)}倍`
   if (i === 1) return `${DURATION[1]}秒間、獲得ゴールドが${spellPower(s, 1)}倍`
-  if (i === 2) return `魔王を同時に${maxDemons(s)}体まで召喚`
+  if (i === 2) return `スライムを同時に${maxDemons(s)}体まで召喚`
   return `魔物の出現速度 +${s.magic[3] * 12}%`
 }
 
@@ -159,7 +159,7 @@ export class Menu {
       this.tools.innerHTML = `${choice}<div class="batches" aria-label="まとめて強化">
         ${BATCHES.map((n, j) => `<button data-batch="${j}">${batchName(n)}</button>`).join('')}</div>`
       this.rows.innerHTML = UNITS.map((u, i) => `
-        <div class="row ${i === 0 ? 'lord' : ''}">
+        <div class="row ${i === 0 ? 'starter' : i === UNITS.length - 1 ? 'lord' : ''}">
           <button class="face" data-inspect="${i}" tabindex="-1" aria-label="${u.name}の能力">${portrait(u.sprite)}</button>
           <button class="detail" data-inspect="${i}" aria-label="${u.name}の詳細">
             ${title(u.name)}
@@ -169,7 +169,7 @@ export class Menu {
           </button>
           ${buy('train', i)}
         </div>`).join('')
-      set(this.rows, 'aria-label', '魔王と魔物の強化')
+      set(this.rows, 'aria-label', 'スライムと仲間の強化')
     }
     if (index === 1) {
       this.tools.innerHTML = '<span>魔法の強化</span><em>今回の冒険で有効</em>'
@@ -179,7 +179,7 @@ export class Menu {
           <div class="detail">${title(m.name)}<span class="summary"></span></div>
           ${buy('learn', i)}
         </div>`).join('') +
-        '<p class="tip">「魔王の怒り」と「黄金の雨」は召喚ボタンの両側から発動できます。分身の術と魔物の行進は強化すると常に効果が発動します。</p>'
+        '<p class="tip">「魔王の怒り」と「黄金の雨」は召喚ボタンの両側から発動できます。召喚レベルと魔物の行進は強化すると常に効果が発動します。</p>'
       set(this.rows, 'aria-label', '魔法の強化')
     }
     if (index === 2) {

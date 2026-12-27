@@ -39,15 +39,22 @@ test('new game waits for input, one press sends one demon and defenders lose hea
   assert.ok(game.army.some(u => u.kind === 1))
 })
 
-test('rapid taps respect capacity and an extra press still hits the front', () => {
+test('summoning locks at capacity until a summoned slime retires', () => {
   const game = at(4)
   const cap = maxDemons(game.s)
-  for (let i = 0; i < cap; i++) game.summon()
-  const before = game.s.hp
-  game.summon()
+  let blocked = 0
+  game.emit = e => { if (e.type === 'blocked') blocked++ }
+  for (let i = 0; i < cap; i++) assert.equal(game.summon(), true)
+  assert.equal(game.canSummon, false)
+  const beforeHp = game.s.hp
+  assert.equal(game.summon(), false)
   assert.equal(game.demons, cap)
-  assert.ok(game.s.hp < before)
-  assert.ok(game.army.every(u => u.id !== 1))
+  assert.equal(game.s.hp, beforeHp)
+  assert.equal(game.s.summons, cap)
+  assert.equal(blocked, 1)
+  game.advance(5)
+  assert.equal(game.canSummon, true)
+  assert.equal(game.summon(), true)
   assert.equal(game.s.summons, cap + 1)
 })
 

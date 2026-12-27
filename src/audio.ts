@@ -10,6 +10,7 @@ export class Sound {
   private options: Options
   private lastHit = 0
   private lastSpawn = 0
+  private lastDeny = 0
   private unlocked = false
 
   constructor(options: Options) {
@@ -56,14 +57,24 @@ export class Sound {
 
   click() { this.effect(610, 330, 0.085, 0.04, 'triangle') }
 
+  deny() {
+    const t = performance.now()
+    if (t - this.lastDeny < 180) return
+    this.effect(165, 110, 0.095, 0.045, 'square')
+    this.lastDeny = t
+  }
+
   play(e: GameEvent) {
     const t = performance.now()
     switch (e.type) {
       case 'spawn':
         if (e.kind === 0 && t - this.lastSpawn > 90) {
-          this.effect(135, 530, 0.21, 0.056, 'triangle')
+          this.effect(180, 560, 0.19, 0.056, 'triangle')
           this.lastSpawn = t
         }
+        break
+      case 'blocked':
+        this.deny()
         break
       case 'hit':
         if (t - this.lastHit > 145) {

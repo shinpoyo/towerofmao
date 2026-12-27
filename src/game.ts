@@ -19,6 +19,7 @@ export type GameEvent =
   | { type: 'hit', fighter: number, kind: number, target: number, floor: number, value: number, critical: boolean }
   | { type: 'defeat', target: number, floor: number, value: number }
   | { type: 'spawn', kind: number, x: number }
+  | { type: 'blocked' }
   | { type: 'retire', fighter: Fighter }
   | { type: 'floor', floor: number, relic: number, gems: number }
   | { type: 'recruit' | 'spell' | 'blessing', index: number }
@@ -82,19 +83,20 @@ export class Game {
     return count
   }
 
+  get canSummon() {
+    return !this.s.summit && this.demons < maxDemons(this.s)
+  }
+
   summon() {
-    if (this.s.summit) return
+    if (this.s.summit) return false
+    if (this.demons >= maxDemons(this.s)) {
+      this.emit({ type: 'blocked' })
+      return false
+    }
     this.start()
     this.s.summons++
-    // A full squad converts its oldest avatar to a final strike before the new one arrives.
-    // The newest summons always run in from the portal, even during a rapid tap streak.
-    if (this.demons >= maxDemons(this.s)) {
-      const index = this.army.findIndex(u => u.kind === 0)
-      const [oldest] = this.army.splice(index, 1)
-      if (this.freeze <= 0) this.hit(oldest)
-      this.emit({ type: 'retire', fighter: oldest })
-    }
-    if (!this.s.summit) this.spawn(0)
+    this.spawn(0)
+    return true
   }
 
   train(index: number, batch = 1) {
@@ -297,7 +299,8 @@ export class Game {
         }
         continue
       }
-      const ranged = u.kind === 5 || u.kind === 7 || u.kind === 12 || u.kind === 15
+      const sprite = UNITS[u.kind].sprite
+      const ranged = sprite === 5 || sprite === 6 || sprite === 20 || sprite === 23
       const goal = enemyX(s.floor, s.target) - (ranged ? 0.31 : 0.12) - (u.id % 5) * 0.026
       const speed = u.kind === 0 ? 0.89 : 0.52
       u.x = Math.min(goal, u.x + TICK * speed)

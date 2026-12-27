@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#17132b">
-  <meta name="description" content="魔王を召喚し、モンスターを育てて塔を登るドット絵の放置RPG。">
+  <meta name="description" content="スライムを召喚し、仲間モンスターや魔王を育てて塔を登るドット絵の放置RPG。">
   <title>魔王の塔</title>
   <link rel="icon" href="data:,">
   <style>/* STYLES */</style>
@@ -57,9 +57,12 @@
           <img draggable="false" data-art="4" alt=""><span class="quick-time"></span><span class="quick-name">魔王の怒り</span>
         </button>
         <button class="summon" id="summon" aria-keyshortcuts="Space">
-          <span class="stamp"><img alt="" data-unit="0" draggable="false"></span>
-          <span class="command"><strong>魔王を召喚</strong><small>長押しで連続召喚</small></span>
-          <span class="limit" aria-label="召喚中の魔王"><b id="summoned">0</b><i>/</i><b id="capacity">5</b></span>
+          <span class="stamp">
+            <img alt="" data-unit="1" draggable="false">
+            <span class="lock-badge" aria-hidden="true"><svg><use href="#lock"/></svg></span>
+          </span>
+          <span class="command"><strong>スライムを召喚</strong><small>長押しで連続召喚</small></span>
+          <span class="limit" aria-label="召喚中のスライム"><b id="summoned">0</b><i>/</i><b id="capacity">5</b></span>
         </button>
         <button class="quick frame" id="spell-1" data-cast="1" aria-label="黄金の雨を発動" aria-keyshortcuts="2">
           <img draggable="false" data-art="5" alt=""><span class="quick-time"></span><span class="quick-name">黄金の雨</span>

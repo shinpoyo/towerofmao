@@ -289,8 +289,8 @@ export class Scene {
     this.gate(xAt(0.15), t)
     if (!g.s.started) {
       const idle = this.options.motion ? Math.max(0, Math.sin(t * 3.1)) : 0
-      this.figure(0, xAt(0.176), WALK, 30, idle)
-      this.figure(1, xAt(0.338), WALK, 16, this.options.motion ? Math.abs(Math.sin(t * 3.6)) * 3 : 0)
+      this.figure(1, xAt(0.184), WALK, 18, this.options.motion ? Math.abs(Math.sin(t * 3.6)) * 3 : 0)
+      this.figure(2, xAt(0.342), WALK, 17, idle)
       return
     }
     const goal = enemyX(g.s.floor, g.s.target)
@@ -319,10 +319,10 @@ export class Scene {
         this.ctx.save()
         this.ctx.globalAlpha = 1 - rise * 0.6
         this.figure(id, x, y - rise * 4, h, stride * (id === 1 ? 4 : 1.6))
-        if (swing && (id === 5 || id === 6 || id === 20 || id === 23 || (pos < goal - 0.26 && id === 0))) {
+        if (swing && (id === 5 || id === 6 || id === 20 || id === 23 || (pos < goal - 0.26 && (id === 0 || id === 1)))) {
           const fx = round(x + (xAt(goal) - x) * (1 - swing))
           const fy = round(y - 13 - 7 * Math.sin(swing * Math.PI))
-          this.rect(fx, fy, 6, 2, id === 5 ? '#ff8048' : id === 0 ? '#cd6dff' : '#58f4ff')
+          this.rect(fx, fy, 6, 2, id === 5 ? '#ff8048' : id === 0 ? '#cd6dff' : id === 1 ? '#64e5ff' : '#58f4ff')
           this.rect(fx + 3, fy, 3, 1, '#fff6ed')
         }
         this.ctx.restore()
@@ -494,7 +494,7 @@ export class Scene {
     this.effectsLayer(dt, highest)
     c.restore()
     const label = s.summit ? `${SUMMIT}階を突破。登頂達成！` :
-      `${active}階を攻略中。敵の残りHP ${fmt(s.hp)}。押すと魔王を召喚`
+      `${active}階を攻略中。敵の残りHP ${fmt(s.hp)}。${this.getGame().canSummon ? '押すとスライムを召喚' : '召喚上限のためロック中'}`
     if (label !== this.label) {
       this.canvas.setAttribute('aria-label', label)
       this.label = label

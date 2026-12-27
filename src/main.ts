@@ -20,7 +20,9 @@ async function boot() {
   let uiClock = 0
   let hiddenSince = document.hidden ? Date.now() : 0
   let noticeTimer = 0
+  let noticeKind: 'info' | 'warn' = 'info'
   let toastTimer = 0
+  let denyTimer = 0
   let now = performance.now()
   let held = false, repeatAt = 0
   let captured: number | null = null
@@ -58,11 +60,34 @@ async function boot() {
   function notice(image: number, message: string, duration = 2500) {
     const node = el('notice')
     clearTimeout(noticeTimer)
+    noticeKind = 'info'
+    node.classList.remove('warn')
     node.innerHTML = icon(image) + '<span></span>'
     node.querySelector('span')!.textContent = message
     hydrateImages(node, art)
     node.hidden = false
     noticeTimer = window.setTimeout(() => { node.hidden = true }, duration)
+  }
+
+  function warnSummonLimit() {
+    const node = el('notice')
+    const message = game.s.magic[2] < MAGIC[2].cap ? '召喚レベルがたりません！' : '同時召喚数の上限です！'
+    clearTimeout(noticeTimer)
+    if (noticeKind !== 'warn' || node.hidden || node.querySelector('span')?.textContent !== message) {
+      noticeKind = 'warn'
+      node.classList.add('warn')
+      node.innerHTML = '<svg class="warn-lock" aria-hidden="true"><use href="#lock"/></svg><span></span>'
+      node.querySelector('span')!.textContent = message
+      node.hidden = false
+    }
+    noticeTimer = window.setTimeout(() => {
+      node.hidden = true
+      node.classList.remove('warn')
+      noticeKind = 'info'
+    }, 1500)
+    summon.classList.add('denied')
+    clearTimeout(denyTimer)
+    denyTimer = window.setTimeout(() => summon.classList.remove('denied'), 160)
   }
 
   function save() {
@@ -165,18 +190,30 @@ async function boot() {
         break
       }
       case 'blessing': save(); break
+      case 'blocked': warnSummonLimit(); break
     }
-    if (event.type !== 'hit' && event.type !== 'retire') uiClock = 0.2
+    if (event.type !== 'hit' && event.type !== 'retire' && event.type !== 'blocked') uiClock = 0.2
+    if (event.type === 'retire') uiClock = 0.2
   }
 
   function renderHud() {
     const s = game.s
     const gold = fmt(s.gold)
     const area = String(world(s.floor))
+    const locked = !s.summit && !game.canSummon
     if (document.body.dataset.world !== area) document.body.dataset.world = area
     document.body.classList.toggle('summit', s.summit)
-    setText(summon.querySelector('strong')!, s.summit ? '転生する' : '魔王を召喚')
-    setText(summon.querySelector('small')!, s.summit ? '登頂達成！' : '長押しで連続召喚')
+    document.body.classList.toggle('summon-locked', locked)
+    summon.classList.toggle('locked', locked)
+    summon.setAttribute('aria-disabled', String(locked))
+    if (!locked && noticeKind === 'warn' && !el('notice').hidden) {
+      clearTimeout(noticeTimer)
+      el('notice').hidden = true
+      el('notice').classList.remove('warn')
+      noticeKind = 'info'
+    }
+    setText(summon.querySelector('strong')!, s.summit ? '転生する' : locked ? '召喚上限' : 'スライムを召喚')
+    setText(summon.querySelector('small')!, s.summit ? '登頂達成！' : locked ? '枠が空くまでロック' : '長押しで連続召喚')
     document.body.classList.toggle('large-wallet', gold.length > 6 || s.gems > 9999)
     setAmount(el('gold'), gold)
     setAmount(el('gems'), fmt(s.gems))
@@ -202,8 +239,7 @@ async function boot() {
     sound.unlock()
     held = true
     repeatAt = performance.now() + 340
-    summon.classList.add('pressed')
-    game.summon()
+    if (game.summon()) summon.classList.add('pressed')
     renderHud()
   }
   function release() {
@@ -297,8 +333,12 @@ async function boot() {
     if (!hiddenSince && dt >= 1 / 65) {
       now = stamp
       if (held && stamp >= repeatAt) {
-        game.summon()
-        repeatAt = stamp + 245
+        if (game.canSummon) {
+          game.summon()
+          repeatAt = stamp + 245
+        } else {
+          repeatAt = stamp + 120
+        }
       }
       if (dt > 5) returnFromAbsence(dt)
       else game.advance(dt)
