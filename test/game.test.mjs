@@ -141,32 +141,40 @@ test('only hired units and the single next hireable ally are revealed; others st
   assert.equal(isKnownUnit(g.s, 3), false)
 })
 
-test('the march and ten-level milestones each add two points of deployment speed', () => {
+test('the march scales with diminishing steps and ten-level milestones add deployment speed', () => {
   const s = freshGame(42)
   const speed = i => UNITS[i].cycle / spawnPeriod(s, i)
-  for (const [level, expected] of [[0, 1], [1, 1.02], [6, 1.12], [12, 1.24]]) {
+  for (const [level, expected] of [[0, 1], [1, 1.01], [20, 1.2], [50, 1.35], [100, 1.5]]) {
     s.magic[3] = level
     for (let i = 1; i < UNITS.length; i++) close(speed(i), expected)
   }
-  assert.equal(MAGIC[3].cap, 12)
+  assert.equal(MAGIC[3].cap, 100)
   s.levels[1] = 100
-  close(speed(1), 1 + 0.2 + 0.24)
+  close(speed(1), 1 + 0.2 + 0.5)
   s.levels[1] = LEVEL_CAP
-  close(speed(1), 1 + 0.6 + 0.24)
-  assert.deepEqual(magicStep(s, 3), {effect:'仲間の出現速度',now:'+24%',next:''})
+  close(speed(1), 1 + 0.6 + 0.5)
+  assert.deepEqual(magicStep(s, 3), {effect:'仲間の出現速度',now:'+50%',next:''})
 })
 
-test('the shop text of a spell matches the rule it describes', () => {
+test('the shop text of a spell matches the rule it describes and strictly grows at every level', () => {
   const s = freshGame(42)
-  assert.deepEqual(magicStep(s, 0), { effect: '全員の攻撃力', now: '×' + spellPower(s, 0), next: '×' + spellPower({ ...s, magic: [1, 0, 0, 0, 0, 0] }, 0) })
+  assert.deepEqual(magicStep(s, 0), { effect: '全員の攻撃力', now: '×' + spellPower(s, 0), next: '×' + spellPower({ ...s, magic: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, 0) })
   assert.deepEqual(magicStep(s, 2), { effect: 'スライムの上限', now: '5体', next: '6体' })
-  assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+0%', next: '+2%' })
-  assert.deepEqual(magicStep(s, 4), { effect: '全員の攻撃力', now: '+0%', next: '+4%' })
-  assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+0%', next: '+0.5%' })
+  assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+0%', next: '+1%' })
+  assert.deepEqual(magicStep(s, 4), { effect: '全員の攻撃力', now: '+0%', next: '+2%' })
+  assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+0%', next: '+0.2%' })
+  // Every level from 0 to cap - 1 must change the displayed value and stay finite in cost.
+  for (let i = 0; i < MAGIC.length; i++) {
+    for (let lv = 0; lv < MAGIC[i].cap; lv++) {
+      const probe = { ...s, magic: MAGIC.map((_, j) => j === i ? lv : 0) }
+      const { now, next } = magicStep(probe, i)
+      assert.ok(next && now !== next, `spell ${i} lv ${lv}: ${now} -> ${next}`)
+    }
+  }
   s.magic = MAGIC.map(spell => spell.cap)
   assert.deepEqual(magicStep(s, 2), { effect: 'スライムの上限', now: maxDemons(s) + '体', next: '' })
-  assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+24%', next: '' })
-  assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+5%', next: '' })
+  assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+50%', next: '' })
+  assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+13.5%', next: '' })
 })
 
 test('the rank gauge fills up exactly where attack power jumps', () => {
@@ -198,7 +206,7 @@ test('temporary magic boosts power and coins only during the buff and respects r
 })
 
 test('what a spell says about itself is what happens when it is cast', () => {
-  const grown = { magic: [4, 3, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : 0) }
+  const grown = { magic: [8, 6, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : 0) }
   const capped = { magic: MAGIC.map(spell => spell.cap), relics: RELICS.map(() => 40), familiar: 6 }
   assert.deepEqual([0, 1].map(i => spellFacts(freshGame(1), i)), [
     { effect: '全員の攻撃力', power: '×1.6', lasts: '12秒', rests: '43秒' },
@@ -231,12 +239,12 @@ test('what a spell says about itself is what happens when it is cast', () => {
 })
 
 test('magic upgrades stop exactly at their caps', () => {
-  const g = at(120, { gold: 1e30 })
+  const g = at(120, { gold: 1e220 })
   MAGIC.forEach((spell, i) => {
     for (let n = 0; n < spell.cap; n++) assert.equal(g.learn(i), true)
     assert.equal(g.learn(i), false)
   })
-  assert.equal(maxDemons(g.s), 15)
+  assert.equal(maxDemons(g.s), 25)
   assert.ok(spawnPeriod(g.s, 2) < UNITS[2].cycle)
 })
 
@@ -278,17 +286,19 @@ test('relic draw keeps working after capped relics fill and bulk opening grants 
   assert.deepEqual(g.openAllChests(), [])
 })
 
-test('variant slimes spawn from 1% base up to 21% with magic and apply distinct traits', () => {
+test('variant slimes spawn from 1% base up to 42% with magic and apply distinct traits', () => {
   const base = freshGame(77)
   assert.equal(variantChance(base), 0.01)
-  base.magic[6] = 10
-  assert.equal(variantChance(base), 0.21)
+  base.magic[6] = 20
+  close(variantChance(base), 0.17)
+  base.magic[6] = 100
+  close(variantChance(base), 0.42)
   assert.ok(pace(base, 0, 1) < pace(base, 0, 0) * 0.6, 'red slime attacks much faster')
   assert.ok(swings(base, 0, 2) >= swings(base, 0, 0) * 2.5, 'silver slime stays much longer')
   assert.ok(SLIME_VARIANTS[2].ageCap > SLIME_VARIANTS[0].ageCap)
-  // Sample 400 summons at Lv.10 mutation to verify all 4 variants appear and behave properly.
+  // Sample 400 summons at Lv.25 mutation to verify all 4 variants appear and behave properly.
   const g = at(10, { hp: 1e15 })
-  g.s.magic[6] = 10
+  g.s.magic[6] = 25
   const seen = new Set()
   for (let n = 0; n < 400; n++) {
     g.army.length = 0
@@ -317,16 +327,16 @@ test('new spells and relics expand build options cleanly with caps and discounts
   s.relics[8] = 25
   assert.equal(spellDuration(s, 0), DURATION[0] * 2)
   assert.equal(spellDuration(s, 1), DURATION[1] * 2)
-  s.magic[7] = 10
+  s.magic[7] = 100
   s.relics[14] = 30
-  assert.ok(Math.abs(critChance(s) - 0.4) < 1e-9)
+  close(critChance(s), 0.59)
   assert.equal(relicStatText(14, 3), '会心率 +1.5%')
   assert.equal(relicStatText(13, 25), '強化コスト軽減 -25%（最大）')
   const fullCost = unitCost(0, 9)
-  s.magic[9] = 10
+  s.magic[9] = 100
   s.relics[13] = 25
-  assert.ok(Math.abs(costDiscount(s) - 0.6) < 1e-9)
-  assert.ok(Math.abs(unitCost(0, 9, s) - fullCost * 0.6) <= 1)
+  close(costDiscount(s), 0.75 * 0.62)
+  assert.ok(Math.abs(unitCost(0, 9, s) - fullCost * 0.75 * 0.62) <= 1)
   s.floor = 101; s.reached = 101; s.relics[15] = 5
   assert.equal(rebirthGems(s), 63)
 })

@@ -291,16 +291,16 @@ test('emblem and bond use one attack value per hired species and apply active bu
   s.levels[2] = 80
   s.levels[16] = 70
   const base = unitPower(s,0)
-  s.magic[4] = 10
+  s.magic[4] = 20
   assert.equal(unitPower(s,0),Math.round(base*1.4))
   for (const familiar of [-1,0,1,5,7]) for (const buff of [0,5]) {
     s.familiar=familiar
     s.active[0]=buff
     s.magic[5]=0
     const initial=unitPower(s,0)
-    s.magic[5]=5
+    s.magic[5]=10
     const total=[1,2,16].reduce((sum,i)=>sum+unitPower(s,i),0)
-    const contribution=Math.round(total*.025*(familiar===0?1.5:1))
+    const contribution=Math.round(total*.02*(familiar===0?1.5:1))
     assert.equal(bondPower(s),contribution)
     assert.equal(unitPower(s,0),initial+contribution)
   }

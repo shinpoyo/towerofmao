@@ -345,7 +345,8 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 .interval .num { font-size: 20px; color: #bfb5da; }
 .interval .mode { font-size: 13px; }
 /* How long a spell lasts and rests, on a line of its own. */
-.timing { flex-basis: 100%; color: #b3a8ca; }
+.timing { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 10px; color: #b3a8ca; }
+.timing span { white-space: nowrap; }
 .step { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .summary .step b { font: 20px/1 var(--num); color: #cfc6e4; }
 .summary .step .next { color: #8ef0b8; }

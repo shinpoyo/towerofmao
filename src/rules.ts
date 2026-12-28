@@ -149,20 +149,38 @@ export function pickSlimeVariant(roll: number) {
 }
 
 // Keep indices 0..5 stable for existing saves. MAGIC_ORDER controls shop presentation order.
+// Costs accelerate smoothly (`scale^lv * ramp^(lv*(lv-1)/2)`) so spells grow all the way to the summit.
 export const MAGIC = [
-  { name: '魔王の怒り',   art: 4,  cost: 180,    scale: 4.2, cap: 20 },
-  { name: '黄金の雨',     art: 5,  cost: 260,    scale: 4.2, cap: 20 },
-  { name: '召喚レベル',   art: 30, cost: 600,    scale: 6.8, cap: 10 },
-  { name: '魔物の行進',   art: 31, cost: 900,    scale: 5.2, cap: 12 },
-  { name: '魔軍の紋章',   art: 28, cost: 42000,  scale: 6.5, cap: 10 },
-  { name: '群れの絆',     art: 29, cost: 640000, scale: 9,   cap: 10 },
-  { name: 'スライム変異', art: 24, cost: 1400,   scale: 4.5, cap: 10 },
-  { name: '会心の秘術',   art: 25, cost: 4800,   scale: 5.0, cap: 10 },
-  { name: '討伐の印',     art: 26, cost: 18000,  scale: 5.5, cap: 10 },
-  { name: '練成の術',     art: 27, cost: 160000, scale: 6.5, cap: 10 },
+  { name: '魔王の怒り',   art: 4,  cost: 180,    scale: 1.72, ramp: 1.0285, cap: 150 },
+  { name: '黄金の雨',     art: 5,  cost: 260,    scale: 1.72, ramp: 1.0285, cap: 150 },
+  { name: '召喚レベル',   art: 30, cost: 600,    scale: 3.6,  ramp: 4.1,    cap: 20  },
+  { name: '魔物の行進',   art: 31, cost: 900,    scale: 2.1,  ramp: 1.064,  cap: 100 },
+  { name: '魔軍の紋章',   art: 28, cost: 42000,  scale: 1.82, ramp: 1.027,  cap: 150 },
+  { name: '群れの絆',     art: 29, cost: 640000, scale: 2.3,  ramp: 1.059,  cap: 100 },
+  { name: 'スライム変異', art: 24, cost: 1400,   scale: 2.1,  ramp: 1.063,  cap: 100 },
+  { name: '会心の秘術',   art: 25, cost: 4800,   scale: 2.15, ramp: 1.062,  cap: 100 },
+  { name: '討伐の印',     art: 26, cost: 18000,  scale: 1.80, ramp: 1.0275, cap: 150 },
+  { name: '練成の術',     art: 27, cost: 160000, scale: 2.25, ramp: 1.060,  cap: 100 },
 ] as const
 
 export const MAGIC_ORDER = [0, 1, 2, 3, 6, 7, 8, 4, 9, 5] as const
+
+// Three-tier diminishing curve so early upgrades feel responsive and every level up to cap visibly grows.
+function tiered(level: number, t1: number, s1: number, t2: number, s2: number, s3: number) {
+  const lv = Math.max(0, level || 0)
+  const a = Math.min(lv, t1)
+  const b = Math.min(Math.max(0, lv - t1), t2 - t1)
+  const c = Math.max(0, lv - t2)
+  return Math.round((a * s1 + b * s2 + c * s3) * 100) / 100
+}
+
+export function magicMarchPct(level: number) { return tiered(level, 20, 1, 50, 0.5, 0.3) }
+export function magicEmblemPct(level: number) { return tiered(level, 20, 2, 60, 1.5, 1) }
+export function magicBondPct(level: number) { return tiered(level, 20, 0.2, 50, 0.15, 0.1) }
+export function magicVariantPct(level: number) { return Math.round((VARIANT_BASE_PCT + tiered(level, 20, 0.8, 50, 0.5, 0.2)) * 100) / 100 }
+export function magicCritPct(level: number) { return tiered(level, 20, 0.6, 50, 0.4, 0.2) }
+export function magicBossPct(level: number) { return tiered(level, 20, 2.5, 60, 1.5, 1) }
+export function magicDiscountPct(level: number) { return tiered(level, 20, 0.8, 50, 0.4, 0.2) }
 
 // Save indices never change. Deep relics have a larger first step, then a fixed increment.
 export const DEEP = { flag: 16, bank: 17, hammer: 18, twins: 19, bell: 20, coin: 21, key: 22, map: 23 } as const
@@ -269,17 +287,9 @@ export const BOSS_BONUS_TIME = 30
 export const SUMMIT = 2000
 export const LEVEL_CAP = 3300
 export const CYCLE_COST = 1.16
-// Percentage points of deployment speed that one level of the march adds to every ally.
-export const MARCH_PCT = 2
 export const LEVEL_SPEED_PCT = 2
 export const LEVEL_SPEED_CAP = 60
-export const EMBLEM_PCT = 4
-export const BOND_PCT = 0.5
 export const VARIANT_BASE_PCT = 1
-export const VARIANT_STEP_PCT = 2
-export const CRIT_MAGIC_PCT = 1.5
-export const BOSS_MAGIC_PCT = 5
-export const DISCOUNT_MAGIC_PCT = 2
 export const OFFLINE_CAP = 8 * 3600
 export const OFFLINE_PCT = 12.5
 export const SKY_PERIOD = 180
@@ -469,7 +479,7 @@ export function blessingPower(s: Progress, i: number) {
 }
 
 export function spellPower(s: Progress, i: number) {
-  const base = (i === 0 ? 1.6 : 1.5) + s.magic[i] * 0.1
+  const base = (i === 0 ? 1.6 : 1.5) + tiered(s.magic[i] ?? 0, 20, 0.05, 60, 0.03, 0.02)
   return Math.round(base * (s.familiar === 6 ? 125 : 100)) / 100
 }
 
@@ -483,23 +493,23 @@ export function spellRest(s: Progress, i: number) {
 }
 
 export function variantChance(s: Progress) {
-  return (VARIANT_BASE_PCT + s.magic[6] * VARIANT_STEP_PCT) / 100
+  return magicVariantPct(s.magic[6] ?? 0) / 100
 }
 
 export function critChance(s: Progress) {
   const base = s.familiar === 4 ? 0.16 : 0.1
-  const magic = (s.magic[7] ?? 0) * CRIT_MAGIC_PCT / 100
+  const magic = magicCritPct(s.magic[7] ?? 0) / 100
   const relic = Math.min(RELICS[14].cap, s.relics[14] ?? 0) * RELICS[14].pct / 100
   return Math.min(0.85, base + magic + relic)
 }
 
 export function bossMagicMult(s: Progress) {
-  return 1 + (s.magic[8] ?? 0) * BOSS_MAGIC_PCT / 100
+  return 1 + magicBossPct(s.magic[8] ?? 0) / 100
 }
 
 export function costDiscount(s: Progress) {
   const relicOff = Math.min(RELICS[13].cap, s.relics[13] ?? 0) * RELICS[13].pct / 100
-  const magicOff = (s.magic[9] ?? 0) * DISCOUNT_MAGIC_PCT / 100
+  const magicOff = magicDiscountPct(s.magic[9] ?? 0) / 100
   return (1 - relicOff) * (1 - magicOff)
 }
 
@@ -534,7 +544,7 @@ export function swings(s: Progress, i: number, variant = 0) {
 
 export function deploymentBonus(s: Progress, i: number) {
   const relic = Math.min(RELICS[9].cap, s.relics[9] ?? 0) * RELICS[9].pct
-  return Math.min(LEVEL_SPEED_CAP, Math.floor(s.levels[i] / 10) * LEVEL_SPEED_PCT) + s.magic[3] * MARCH_PCT + relic
+  return Math.round((Math.min(LEVEL_SPEED_CAP, Math.floor(s.levels[i] / 10) * LEVEL_SPEED_PCT) + magicMarchPct(s.magic[3] ?? 0) + relic) * 100) / 100
 }
 
 export function spawnPeriod(s: Progress, i: number) {
@@ -561,7 +571,7 @@ export function unitPower(s: Progress, i: number, level = s.levels[i], boosted =
   const familiar = s.familiar === 7 ? 1.2 : (i === 0 && s.familiar === 0) ? 1.5 : (i > 0 && s.familiar === 5) ? 1.25 : 1
   const multiplier = relicPower(s, 0) * blessingPower(s, 0) * (1 + rebirthBonus(s) / 100) * familiar
     * (i === 0 ? relicPower(s, 1) : relicPower(s, 3) * blessingPower(s, 2)) * stagePower(s.evolved[i])
-    * (1 + s.magic[4] * EMBLEM_PCT / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
+    * (1 + magicEmblemPct(s.magic[4] ?? 0) / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
   // One contribution per hired species, independent of how many copies happen to be on screen.
   const bond = i === 0 ? bondPower(s, boosted) : 0
   return Math.round(UNITS[i].attack * curve * rank * multiplier + bond)
@@ -571,7 +581,7 @@ export function bondPower(s: Progress, boosted = true) {
   if (!s.magic[5]) return 0
   let power = 0
   for (let i = 1; i < UNITS.length; i++) power += unitPower(s, i, s.levels[i], boosted)
-  return Math.round(power * s.magic[5] * BOND_PCT / 100 * (s.familiar === 0 ? 1.5 : 1))
+  return Math.round(power * magicBondPct(s.magic[5]) / 100 * (s.familiar === 0 ? 1.5 : 1))
 }
 
 // Attack power jumps sharply at round-number milestones (10, 25, 50, 100, 250, 500, 1000...).
@@ -612,7 +622,8 @@ export function quote(s: Progress, i: number, batch: number) {
 }
 
 export function spellCost(s: Progress, i: number) {
-  return Math.ceil(MAGIC[i].cost * MAGIC[i].scale ** s.magic[i])
+  const m = MAGIC[i], level = s.magic[i]
+  return Math.ceil(m.cost * m.scale ** level * m.ramp ** (level * (level - 1) / 2))
 }
 
 // What the shop says about a spell: the effect, its strength now, and its strength one level later.
@@ -622,16 +633,19 @@ export function magicStep(s: Progress, i: number) {
     '全員の攻撃力', '仲間からスライムへ', '色違い出現率', '会心率', 'ボスへのダメージ', '強化コスト軽減',
   ][i]
   const strength = (p: Progress) => {
+    const lv = p.magic[i] ?? 0
     if (i < 2) return `×${spellPower(p, i)}`
     if (i === 2) return maxDemons(p) + '体'
-    if (i === 6) return `${VARIANT_BASE_PCT + p.magic[6] * VARIANT_STEP_PCT}%`
-    if (i === 9) return `-${p.magic[9] * DISCOUNT_MAGIC_PCT}%`
-    const per = i === 3 ? MARCH_PCT : i === 4 ? EMBLEM_PCT : i === 5 ? BOND_PCT : i === 7 ? CRIT_MAGIC_PCT : BOSS_MAGIC_PCT
-    const pct = Math.round(p.magic[i] * per * 10) / 10
-    return `+${pct}%`
+    if (i === 3) return `+${magicMarchPct(lv)}%`
+    if (i === 4) return `+${magicEmblemPct(lv)}%`
+    if (i === 5) return `+${magicBondPct(lv)}%`
+    if (i === 6) return `${magicVariantPct(lv)}%`
+    if (i === 7) return `+${magicCritPct(lv)}%`
+    if (i === 8) return `+${magicBossPct(lv)}%`
+    return `-${magicDiscountPct(lv)}%`
   }
-  const next = { ...s, magic: s.magic.map((level, j) => i === j ? level + 1 : level) }
-  return { effect, now: strength(s), next: s.magic[i] < MAGIC[i].cap ? strength(next) : '' }
+  const next = s.magic[i] < MAGIC[i].cap ? { ...s, magic: s.magic.map((level, j) => i === j ? level + 1 : level) } : null
+  return { effect, now: strength(s), next: next ? strength(next) : '' }
 }
 
 // What casting one of the two spells of the battle does, by the rules that the game itself goes by.

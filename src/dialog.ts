@@ -5,13 +5,13 @@ import type { ChestReward, Game } from './game.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP,
+  CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP,
   REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, STAR_BONUS_PCT, offlinePercent, offlineReward, rebirthChests,
-  relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, UNLOCKS, WORLD_NAMES,
+  relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, WORLD_NAMES,
   bondPower, canEvolve, canHire, cleared, deploymentBonus, evolveCost, familiarCount, fmt, garrisonRate, isKnownUnit,
   maxDemons, milestoneAt, movement, nextMilestone, pace, rebirthBonus, rebirthGems, rebirthStars, recordName,
-  relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, starsNeeded, startingGold, swings, timeText, unitName,
-  unitPower, unitCost, unlocksOnRebirth, world,
+  relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, startingGold, swings, timeText, unitName,
+  unitPower, unitCost, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 
@@ -110,9 +110,7 @@ export class Dialogs {
       <p>召喚した1体ごとに${GIANT_CHANCE * 100}%で、王冠をかぶった大物スライムが出ます。攻撃力は通常の${SLIME_VARIANTS[GIANT].powerMult}倍。色違いとは別で、変異の影響は受けません。</p>
       <h3>宝箱と秘宝</h3>
       <p>羽のついた宝箱はプレイ中に${SKY_PERIOD / 60}分ごとに現れます。${SKY_WINDOW}秒以内に押すと、その階の基本報酬3回分のゴールドを獲得。見送っても次はまた飛んできます。</p>
-      <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%になり、「財宝の地図」で最大30%まで上がります。</p>
-      <p>100階からは最高記録が伸びると新しい秘宝が宝箱に加わります。「疾走の旗」は突破済みの階で、次の戦闘までの待ち時間と敵に駆け寄る時間を短縮。「破城の槌」は同じ階の敵のHPを減らします。</p>
-      <p>「双子の雫」があると1回の召喚で2体出ることがあります。空きが1枠なら1体だけ。「双葉の鍵」で2個になるのは${CHEST_EVERY}階ごとの宝箱です。</p>
+      <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%になります。深い階へ進むほど、新しい秘宝が宝箱に加わります。</p>
       <h3>目標と進化</h3>
       <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。ボス・目標・転生で手に入る「魔晶石」は、永久契約のほか仲間の進化にも使えます。進化した仲間の攻撃力は大きく上がり、転生しても続きます。</p>
       <h3>${PRESTIGE_FLOOR}階のボスを倒したら</h3>
@@ -121,7 +119,7 @@ export class Dialogs {
       <p>星を集めると新たな仲間を雇えるようになり、相棒が加わります。相棒は「転生」の相棒図鑑から1体を選んで交代できます。解放や交代で星は減りません。</p>
       <p>${fmt(SUMMIT)}階を突破して転生すると次の塔へ。第2塔は星が2倍、第3塔は3倍と、塔が上がるほど報酬が増え、上層の敵も強くなります。</p>
       <p>初回の転生で「自動強化」が解放されます。オンにすると、戦闘中は10秒ごとに所持金の半分までを使って、未雇用の魔物と安い強化を優先します。</p>
-      <h3>留守中のゴールド</h3><p>${absence(s)}「月夜の貯金箱」で受取額が増えます。</p>
+      <h3>留守中のゴールド</h3><p>${absence(s)}</p>
       <p class="fine">キーボード　スペースで召喚、1・2で魔法、Escで閉じる</p>
       ${back ? wide('back', '設定に戻る') : wide('ok', '塔へ戻る')}`)
     if (back) el('back').onclick = () => this.settings()
@@ -137,7 +135,6 @@ export class Dialogs {
     const locked = !canHire(s, index)
     const stage = s.evolved[index]
     this.show(`${portrait(u.sprite, stage)}<span>${stagedName(u.name, stage)}</span>　${level ? 'Lv.' + level : locked ? '未解放' : '未雇用'}`, `
-      ${locked ? `<p>転生の星が<em>あと${fmt(starsNeeded(index) - s.stars)}個</em>で解放。雇用には${fmt(u.hire)} Gが必要です。</p>` : ''}
       <p>${index === 0 ? 'タップで召喚。最前線へ駆け寄り、敵を攻撃します。上限に達すると枠が空くまでロックされます。' :
         '一度雇うと、転生するまで自動で何度でも現れます。'}</p>
       ${line(level ? '攻撃力' : '雇用時の攻撃力', fmt(attack))}
@@ -150,16 +147,11 @@ export class Dialogs {
       ${line('移動速度', (movement(index) / travelFactor(s) / movement(3)).toFixed(2) + '倍')}
       ${level && level < LEVEL_CAP ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
       ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
-      ${locked ? wide('see-unlocks', '星で解放する仲間を見る') : level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
+      ${locked ? '' : level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
       ${s.met[index] && (s.gems || s.rebirths || stage) ? `<button class="raised secondary wide" id="to-evolve">${icon(GEM)}進化　${fmt(s.gems)}個</button>` : ''}
       <p id="buy-help" class="fine"></p>`)
     document.getElementById('to-evolve')?.addEventListener('click', () => this.evolve(index))
-    if (locked) {
-      el('see-unlocks').onclick = () => {
-        this.companions()
-        el('unlock-' + u.sprite).scrollIntoView({ block: 'center' })
-      }
-    } else if (level < LEVEL_CAP) {
+    if (!locked && level < LEVEL_CAP) {
       el('single-buy').onclick = () => {
         if (this.hooks.game().train(index)) this.inspect(index)
         else el('buy-help').textContent = 'ゴールドが足りません。'
@@ -227,45 +219,42 @@ export class Dialogs {
     const game = this.hooks.game()
     const s = game.s
     const count = familiarCount(s.stars)
+    if (count === 0) {
+      this.show(`${icon(3)}相棒図鑑`, `
+        <p>まだ相棒はいません。転生すると相棒が同行するようになります。</p>
+        ${wide('ok', '閉じる')}`)
+      el('ok').onclick = () => this.sheet.close()
+      return
+    }
+    const unlocked = FAMILIARS.slice(0, count)
     this.show(`${icon(3)}相棒図鑑`, `
       <div class="companions">
-        ${FAMILIARS.map((f, i) => `<button data-pick="${i}" class="companion ${i >= count ? 'waiting' : ''}"
-          aria-label="${f.name} ${i === s.familiar ? '同行中' : i < count ? '解放済み' : '転生の星' + f.stars + '個で解放'}">
-          ${portrait(f.sprite)}<span>${i === s.familiar ? '同行中' : i < count ? f.name : '★' + fmt(f.stars)}</span>
+        ${unlocked.map((f, i) => `<button data-pick="${i}" class="companion"
+          aria-label="${f.name}${i === s.familiar ? ' 同行中' : ''}">
+          ${portrait(f.sprite)}<span>${i === s.familiar ? '同行中' : f.name}</span>
         </button>`).join('')}
       </div>
       <div class="familiar-card" id="familiar-card" aria-live="polite"></div>
       <button id="take" class="raised wide"></button>
-      <p class="fine">相棒は1体だけ同行します。戦闘中は${FAMILIAR_PERIOD}秒ごとに、味方の最も強い一撃で攻撃。交代は無料で、召喚枠も使いません。</p>
-      <h3>星で解放する仲間と相棒</h3>
-      <p class="fine">転生ごとに、突破した5階につき星を${fmt(s.tower)}個獲得。いまは<em> ★ ${fmt(s.stars)}</em>。解放後の仲間はゴールドで雇えます。</p>
-      <div class="unlock-list">
-        ${UNLOCKS.map(u => {
-          const earned = s.stars >= u.stars
-          const hidden = !earned && u.type === '仲間'
-          return `<div id="unlock-${u.sprite}" class="${earned ? 'earned' : ''}${hidden ? ' mystery-unlock' : ''}">
-            ${portrait(u.sprite)}<span>${hidden ? '？？？' : u.name}<small>${u.type}　${earned ? '解放済み' : '★' + fmt(u.stars)}</small></span>
-          </div>`
-        }).join('')}
-      </div>`)
+      <p class="fine">相棒は1体だけ同行します。転生を重ねると新たな相棒が加わります（現在 ★ ${fmt(s.stars)}）。</p>`)
     const buttons = [...this.sheet.querySelectorAll<HTMLButtonElement>('[data-pick]')]
     const preview = (index: number) => {
-      const f = FAMILIARS[index], locked = f.stars > s.stars, current = s.familiar === index
+      const f = unlocked[index], current = s.familiar === index
       buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(index === i)))
       const card = el('familiar-card')
       card.innerHTML = `${portrait(f.sprite)}<div><b>${f.name}</b><span>${f.effect}</span></div>`
       card.style.setProperty('--shine', f.color)
       hydrateImages(card, this.art)
       const take = el<HTMLButtonElement>('take')
-      take.disabled = current || locked
+      take.disabled = current
       take.setAttribute('aria-disabled', String(take.disabled))
-      take.textContent = current ? '一緒に冒険中' : locked ? `転生の星があと ${fmt(f.stars - s.stars)} 個で解放` : `${f.name}を連れていく`
+      take.textContent = current ? '一緒に冒険中' : `${f.name}を連れていく`
       take.onclick = () => {
         if (game.chooseFamiliar(index)) this.sheet.close()
       }
     }
     buttons.forEach((b, i) => b.onclick = () => preview(i))
-    preview(previewIndex ?? Math.max(0, s.familiar))
+    preview(Math.min(count - 1, previewIndex ?? Math.max(0, s.familiar)))
   }
 
   // Gems make a chosen unit stronger for good. The dialog stays open while the player decides how far to go.
@@ -480,24 +469,16 @@ export class Dialogs {
 
   confirmRebirth() {
     const s = this.hooks.game().s
-    const unlocked = unlocksOnRebirth(s)
     const chests = rebirthChests(s)
     const action = s.summit ? `第${s.tower + 1}塔へ` : '転生する'
     this.show(`${icon(3)}魔王の転生`, `<h3 id="rebirth-preview">第${s.tower}塔　${fmt(cleared(s))}階突破</h3>
-      ${s.summit ? `<p>次は第${s.tower + 1}塔。上層の敵が強くなり、転生の星は第1塔の${s.tower + 1}倍になります。</p>` : ''}
+      ${s.summit ? `<p>次は第${s.tower + 1}塔へ進みます。</p>` : ''}
       ${line('転生の星', `★ ${fmt(s.stars)} → ${fmt(s.stars + rebirthStars(s))}（+${fmt(rebirthStars(s))}）`)}
       ${line('全員の攻撃力', `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)}
       ${line('魔晶石', '+' + rebirthGems(s).toLocaleString('en-US') + ' 個')}
       ${chests ? line('宝箱', '+' + chests + ' 個') : ''}
-      <p class="fine">次の周は上限のない秘宝1つの効果が2倍に。</p>
-      ${unlocked.length ? `<h3>今回の転生で解放</h3><div class="new-allies">
-        ${unlocked.map(u => {
-          const hidden = u.type === '仲間'
-          return `<div class="${hidden ? 'mystery-unlock' : ''}">${portrait(u.sprite)}<span><small>${u.type}</small>${hidden ? '？？？' : u.name}</span></div>`
-        }).join('')}</div>` : ''}
-      ${!s.rebirths ? '<p>角ウサギが同行し、魔王軍の自動強化も使えるようになります。</p>' : ''}
       <p>1階から<em>${fmt(startingGold(s.rebirths + 1))} G</em>で再出発。仲間の雇用、軍のレベル、魔法はリセットされます。</p>
-      <p class="fine">星・相棒・進化・秘宝・宝箱・契約・魔晶石・戦績は残ります。元の階には戻れません。</p>
+      <p class="fine">星・相棒・進化・秘宝・宝箱・契約・魔晶石・戦績は残ります。</p>
       ${confirmButtons(action)}`)
     el('cancel').onclick = () => this.sheet.close()
     el('accept').onclick = () => {

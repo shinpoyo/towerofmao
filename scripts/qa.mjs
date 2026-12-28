@@ -32,11 +32,12 @@ async function layout(page, label) {
     const viewport = window.innerWidth
     const arrangement = getComputedStyle(document.documentElement).getPropertyValue('--layout').trim()
     const folded = arrangement === 'sheet' && document.body.classList.contains('folded')
+    const visibleRow = q('.row:not([hidden])')
     const results = {
       arrangement, folded,
       width: viewport, height: window.innerHeight, scrollWidth: document.documentElement.scrollWidth,
       scrollHeight: document.documentElement.scrollHeight,
-      errors: [], visibleRows: Math.round(rect('#rows').height / rect('.row').height * 100) / 100,
+      errors: [], visibleRows: visibleRow ? Math.round(rect('#rows').height / visibleRow.getBoundingClientRect().height * 100) / 100 : 0,
     }
     if (results.scrollWidth > viewport) results.errors.push('horizontal overflow')
     const parts = ['.wallet','.utilities','#summon','#spell-0','#spell-1','.tabs']
@@ -189,11 +190,13 @@ async function exercise(browser, tag, touch) {
     assert.equal(await page.locator('h1').evaluate(n=>n.checkVisibility({visibilityProperty:true})), !touch, 'the title makes way for the tower on phones')
     await hit('#summon')
     assert.equal(await text('#summoned'), '2')
+    assert.equal(await page.locator('[data-train]:visible').count(), 4, 'only known allies plus one mystery silhouette are shown')
     assert.equal(await page.locator('[data-unit-index="16"]').getAttribute('data-known'), '0', 'allies past the next one stay hidden silhouettes')
     assert.equal(await text('[data-unit-index="16"] .title'), '？？？')
     await hit('[data-train="2"]')
     assert.equal((await stored(page)).s.levels[2], 1)
     assert.equal(await page.locator('[data-unit-index="16"]').getAttribute('data-known'), '1', 'hiring reveals the next ally immediately')
+    assert.equal(await page.locator('[data-train]:visible').count(), 5)
     assert.ok((await text('[data-unit-index="16"] .title')).includes('マタンゴ'))
     await hit('[data-train="0"]')
     const after = (await stored(page)).s
@@ -243,7 +246,7 @@ async function exercise(browser, tag, touch) {
     await hit('#tab-1')
     assert.equal(await page.locator('[data-learn]').count(), MAGIC.length)
     assert.equal(await page.locator('.row:nth-child(4) .now').textContent(),'+0%')
-    assert.equal(await page.locator('.row:nth-child(4) .next').textContent(),'+2%')
+    assert.equal(await page.locator('.row:nth-child(4) .next').textContent(),'+1%')
     await capture(page,name+'-magic')
     await hit('#tab-2')
     assert.equal(await page.locator('[data-relic]').count(), RELICS.length)
@@ -278,11 +281,11 @@ async function exercise(browser, tag, touch) {
     await hit('#gem-info')
     assert.ok(await page.locator('#tab-3[aria-selected=true]').isVisible())
     await hit('#tab-0')
-    assert.ok(await page.locator('#more').isVisible(), 'the list shows that it goes on')
     await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:300,behavior:'instant'}))
+    const scrolled = await page.evaluate(()=>document.querySelector('#rows').scrollTop)
     await hit('#tab-1')
     await hit('#tab-0')
-    assert.equal(await page.evaluate(()=>document.querySelector('#rows').scrollTop),300,'a tab remembers where it was')
+    assert.equal(await page.evaluate(()=>document.querySelector('#rows').scrollTop),scrolled,'a tab remembers where it was')
     await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:1e5,behavior:'instant'}))
     await page.locator('#more').waitFor({state:'hidden'})
     if (touch) await sheet(page, name)
@@ -334,11 +337,12 @@ async function sheet(page, name) {
   await page.tap('#tab-0')
   assert.equal(await expanded(),'tab-0','only the tab in view counts as expanded')
   await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:140,behavior:'instant'}))
+  const savedScroll = await page.evaluate(()=>document.querySelector('#rows').scrollTop)
   await page.tap('#fold')
   await settled(page)
   await page.tap('#tab-0')
   await settled(page)
-  assert.equal(await page.evaluate(()=>document.querySelector('#rows').scrollTop),140,'the list opens where it was left')
+  assert.equal(await page.evaluate(()=>document.querySelector('#rows').scrollTop),savedScroll,'the list opens where it was left')
   await page.tap('#tab-0')
   await settled(page)
   assert.equal(await folded(page),true,'the open tab closes the sheet')
@@ -446,7 +450,7 @@ async function progression(browser,tag) {
     assert.equal(data.floor,101)
     data.gems=10
     // Enough for every spell, so that no victory during the check brings another one within reach.
-    data.gold=1e15
+    data.gold=1e200
     await seed(page,data)
     assert.ok(await page.locator('#tab-1 i').isVisible(),'a dot marks the spells that the gold can buy')
     await page.tap('#tab-1')
@@ -576,23 +580,20 @@ async function companions(browser,tag,touch) {
   try {
     await press('#tab-3')
     await capture(page,name+'before-rebirth')
-    await press('[data-road]')
-    assert.ok((await label('#familiar-card')).includes('角ウサギ'))
-    assert.equal(await page.locator('[data-pick]').count(),FAMILIARS.length)
-    await press('[data-pick="7"]')
-    assert.equal(await page.locator('#take').isDisabled(),true)
-    assert.ok((await label('#take')).includes('4,800'))
-    assert.ok((await label('#familiar-card')).includes('太陽獅子'))
+    await press('#companions')
+    assert.ok((await label('#dialog-body')).includes('まだ相棒はいません'))
+    assert.equal(await page.locator('[data-pick]').count(),0,'locked companions are not spoiled')
     await press('#close')
     const s=level(320,{tower:2,best:2319,rebirths:10,hp:enemyLife(320,0,2),stars:1740,
       familiar:3, gold:1.25e10,gems:110})
     s.levels=UNITS.map((u,i)=>canHire(s,i) ? 3 : 0)
     await seed(page,s)
     assert.ok((await page.getAttribute('#tower','aria-label')).includes('第2塔'))
-    assert.equal(await page.locator('.sealed').count(),2)
+    assert.equal(await page.locator('.sealed:visible').count(),1,'at most one sealed silhouette is shown')
     assert.ok(await page.isVisible('#expedition'))
     await capture(page,name+'companion-battle')
     await press('#expedition')
+    assert.equal(await page.locator('[data-pick]').count(),6,'only unlocked companions appear')
     await press('[data-pick="2"]')
     assert.ok((await label('#familiar-card')).includes('ボスへのダメージ +35%'))
     await capture(page,name+'companions')
@@ -603,15 +604,12 @@ async function companions(browser,tag,touch) {
     assert.equal((await stored(page)).s.familiar,2)
     assert.equal(await page.getAttribute('#expedition img','data-unit'),'50')
     await press('[data-inspect="30"].detail')
-    assert.ok((await label('#toast')).includes('460'))
+    assert.ok((await label('#toast')).includes('転生を重ねると解放されます'))
     await press('#tab-3')
     await capture(page,name+'rebirth')
-    assert.equal(await label('#star-gain'),'+126')
-    await press('[data-road]')
-    assert.ok((await label('#dialog-title')).includes('相棒図鑑'))
-    await capture(page,name+'unlock-list')
-    await press('#close')
+    assert.equal(await label('#star-gain'),'1,740 (+126)')
     await press('#companions')
+    assert.ok((await label('#dialog-title')).includes('相棒図鑑'))
     assert.ok((await label('#familiar-card')).includes('不死鳥'))
     await press('#close')
     await press('[data-contract="3"]')
@@ -943,7 +941,7 @@ async function hints(browser,tag,touch) {
   const ask = sel => touch ? finger(sel,600) : page.hover(sel)
   const leave = () => touch ? page.tap('#tab-1') : page.mouse.move(3,3)
   try {
-    const s = level(52,{summons:49,rebirths:1,stars:24,familiar:0,magic:[4,3,3,0,0,0,0,0,0,0],relics:RELICS.map((_,i)=>i === 7 ? 2 : i === 8 ? 6 : 0),
+    const s = level(52,{summons:49,rebirths:1,stars:24,familiar:0,magic:[8,6,3,0,0,0,0,0,0,0],relics:RELICS.map((_,i)=>i === 7 ? 2 : i === 8 ? 6 : 0),
       levels:UNITS.map((_,i)=>i < 8 ? 9 : 0),met:UNITS.map((_,i)=>Number(i < 8))})
     const facts = [0,1].map(i => spellFacts(s,i))
     const tells = async i => {
@@ -1159,10 +1157,11 @@ async function treasures(browser,tag,touch) {
       relics:RELICS.map((_,i)=> i < DEEP.flag ? 2 : i === DEEP.flag || i === DEEP.map ? 1 : 0)})
     await seed(page,s)
     await press('#tab-2')
+    assert.equal(await page.innerText('#found'),'18種','shows owned relic count without spoiling total')
     assert.match(await page.innerText('.glowing'), /全員の攻撃力 \+20%/)
     assert.match(await page.innerText('[data-relic="16"]'),/移動時間 -20%/)
     assert.match(await page.innerText('[data-relic="23"]'),/宝箱の出現率 \+4%/)
-    assert.match(await page.innerText('[data-relic="18"]'),/200階突破/)
+    assert.equal(await page.locator('[data-index="18"]').isVisible(),false,'undiscovered relics stay hidden without spoilers')
     const sky = page.locator('#sky-chest')
     await sky.waitFor()
     await capture(page,name+'flight')

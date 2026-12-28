@@ -1,9 +1,9 @@
 import {
   BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
-  UNLOCKS, batchName, canEvolve, canHire, cleared, clearedBefore, contractQuote, crossedMilestones, familiarCount, fmt,
-  isKnownUnit, magicStep, milestoneAt, nextChestFloor, nextHireable, nextMilestone, quote, rankProgress, rebirthBonus,
-  rebirthGems, rebirthStars, rebirthChests, relicFloor, relicStatText, repeatChestChance, shopOrder, spawnPeriod,
-  spellCost, spellFacts, starsNeeded, unitName, unitPower,
+  batchName, canEvolve, canHire, contractQuote, crossedMilestones, familiarCount, fmt,
+  isKnownUnit, magicStep, milestoneAt, nextHireable, nextMilestone, quote, rankProgress, rebirthBonus,
+  rebirthGems, rebirthStars, rebirthChests, relicFloor, relicStatText, shopOrder, spawnPeriod,
+  spellCost, spellFacts, unitName, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -273,7 +273,7 @@ export class Menu {
     const game = this.game(), s = game.s
     const i = Number(train ?? learn)
     if (train !== undefined && !canHire(s, i)) {
-      if (!quiet) this.hooks.notify(`転生の星をあと ${starsNeeded(i) - s.stars} 個集めると雇えます`)
+      if (!quiet) this.hooks.notify('転生を重ねると解放されます')
       return false
     }
     if (train !== undefined && !isKnownUnit(s, i)) return false
@@ -320,7 +320,7 @@ export class Menu {
       if (!isKnownUnit(s, i)) {
         if (!canHire(s, i)) {
           this.hooks.click()
-          this.hooks.notify(`転生の星をあと ${fmt(starsNeeded(i) - s.stars)} 個集めると解放されます`)
+          this.hooks.notify('転生を重ねると解放されます')
         }
       } else {
         this.hooks.click()
@@ -331,13 +331,6 @@ export class Menu {
     } else if (d.contract !== undefined) {
       this.hooks.click()
       this.contractBatch = BATCHES[Number(d.contract)]
-    } else if (d.road !== undefined) {
-      this.hooks.click()
-      const sprite = Number(d.road)
-      const companion = FAMILIARS.findIndex(f => f.sprite === sprite)
-      const unit = UNITS.findIndex(u => u.sprite === sprite)
-      if (unit >= 0 && isKnownUnit(s, unit)) this.hooks.inspect(unit)
-      else this.hooks.companions(companion >= 0 ? companion : undefined)
     } else if (d.bless !== undefined) {
       const i = Number(d.bless)
       const { price } = contractQuote(s, i, this.contractBatch)
@@ -390,9 +383,7 @@ export class Menu {
           <div class="detail">${title(m.name)}<span class="summary">${step}${i < 2 ? '<span class="timing"></span>' : ''}</span></div>
           ${buy('learn', i)}
         </div>`
-      }).join('') +
-        `<p class="tip">「魔王の怒り」と「黄金の雨」は、召喚ボタンの両側から発動します。長押しするか、マウスを乗せると説明が出ます。ほかの魔法は常に有効です。</p>
-        <p class="tip">「スライム変異」で色違いスライムが出現：レッド（速攻）、シルバー（長持ち）、ゴールド（金貨）、パープル（確定会心）。</p>`
+      }).join('')
       set(this.rows, 'aria-label', '魔法の強化')
     }
     if (index === 2) {
@@ -401,12 +392,12 @@ export class Menu {
       const order = [...RELICS.keys()]
       const priority = (i: number) => i === s.glow ? Infinity : relicFloor(i) <= s.best ? relicFloor(i) : -relicFloor(i)
       order.sort((a,b) => priority(b) - priority(a))
-      this.tools.innerHTML = '<span>秘宝 <em id="found"></em></span><span id="next-drop"></span>'
+      this.tools.innerHTML = '<span>秘宝 <em id="found"></em></span>'
       this.rows.innerHTML = `<div id="chest-banner" class="chest-banner" hidden>
           <figure class="face">${icon(2)}</figure>
           <div class="detail">
             <span class="title">未開封の宝箱 <span class="chest-qty">×<b id="chest-banner-count">0</b></span></span>
-            <span class="summary">タップして中の秘宝を手に入れよう</span>
+            <span class="summary">タップして開ける</span>
           </div>
           <button class="buy chest-cta" data-open-chest="1"><span class="verb">開ける</span></button>
         </div>` + order.map(i => `
@@ -415,33 +406,20 @@ export class Menu {
           <div class="detail"><span class="title"><span class="relic-name"></span><span class="level">Lv.<b></b></span><span class="glow-tag">この周 ×2</span></span>
           <span class="summary" data-relic="${i}"></span></div>
         </div>`).join('') +
-        '<p class="tip">初到達は10階ごとに確定、突破済みの階は10階ごとに確率で宝箱を獲得。秘宝は重ねると強くなり、宝箱と一緒に転生後も残ります。光る秘宝はこの周だけ効果が2倍です。表示は強化後の値です。</p>'
+        '<p id="relic-empty" class="tip" hidden>まだ秘宝を持っていません。</p>'
       set(this.rows, 'aria-label', '収集した秘宝')
     }
     if (index === 3) {
       const s = this.game().s
       this.tools.innerHTML = `<button id="evolution" aria-label="仲間を進化させる">${icon(GEM)}進化 <em id="gem-count"></em>${svg('chevron')}</button>
         <button id="companions" aria-label="相棒図鑑を開く"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}体</em>${svg('chevron')}</button>`
-      const upcoming = UNLOCKS.filter(u => u.stars > s.stars)
-      const next = upcoming[0]
-      const count = upcoming.filter(u => u.stars === next.stars).length
-      const nextHidden = !!next && next.type === '仲間'
       this.rows.innerHTML = `<div class="rebirth">
-        <button data-road="${next?.sprite ?? -1}" class="milestone${nextHidden ? ' unknown' : ''}">
-          <span class="goal-art">${next ? portrait(next.sprite) : icon(8)}</span>
-          <span class="goal-main">
-            <span class="goal-text">${next ? `<span>次は <b>${nextHidden ? '？？？' : next.name}</b>${count > 1 ? ' ほか' + (count - 1) + '体' : ''}</span>
-              <span class="stars">★ ${fmt(s.stars)} / ${fmt(next.stars)}</span>` : '<b>仲間と相棒をすべて解放！</b>'}</span>
-            <span class="goal-track"><i id="future"></i><i style="width:${next ? 100 * s.stars / next.stars : 100}%"></i></span>
-          </span>${svg('chevron')}
-        </button>
-        <div class="forecast" data-threshold="${next?.stars ?? 0}">
-          <span id="forecast-label"></span><span class="gain" title="転生の星">★<b id="star-gain"></b></span>
+        <div class="forecast">
+          <span class="gain" title="転生の星">★<b id="star-gain"></b></span>
           <span class="gain" id="chest-gain-wrap" title="宝箱">${icon(2)}<b id="chest-gain"></b></span>
           <span>攻撃力 <b id="bonus-gain"></b></span>
         </div>
         <button class="raised wide" data-reset="1"></button>
-        ${s.rebirths ? '' : '<p class="first-perk">初回は自動強化も解放</p>'}
         </div>
         <div class="contracts"><span>永久契約</span><div class="batches" aria-label="まとめて契約">
         ${BATCHES.map((n, i) => `<button data-contract="${i}">${batchName(n)}</button>`).join('')}</div></div>`
@@ -449,8 +427,7 @@ export class Menu {
           <figure class="face">${icon(b.art)}</figure>
           <div class="detail">${title(b.name)}<span class="summary">${step}</span></div>
           ${buy('bless', i, true)}
-        </div>`).join('') +
-        '<p class="tip">ボス撃破・目標・転生で得た魔晶石は、仲間の進化と永久契約に使えます。秘宝、契約、魔晶石、星、相棒、進化は次の冒険に引き継げます。</p>'
+        </div>`).join('')
       set(this.rows, 'aria-label', '転生と相棒と永久契約')
     }
     this.roster = [...this.rows.querySelectorAll<HTMLElement>('.row')]
@@ -474,14 +451,13 @@ export class Menu {
     const stage = s.evolved[i], name = unitName(s, i)
     const kind = i === 0 ? 'starter' : u.sprite === 0 ? 'lord' : ''
     if (!known) {
-      const badge = sealed ? `${svg('lock')}<span>★ ${fmt(starsNeeded(i))}</span>` : svg('lock')
-      const aria = sealed ? `未解放の仲間 解放に転生の星 ${starsNeeded(i)} 個が必要` : '未発見の仲間'
+      const aria = sealed ? '未解放の仲間' : '未発見の仲間'
       return `<div data-unit-index="${i}" data-known="0" data-stage="0" class="row ${kind} unknown mystery${sealed ? ' sealed' : ''}">
         <button class="face" data-inspect="${i}" tabindex="-1" aria-label="正体不明の仲間">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
         <button class="detail" data-inspect="${i}" aria-label="${aria}">
           <span class="title">？？？</span>
         </button>
-        <button class="buy" data-train="${i}" aria-disabled="true" aria-label="${aria}">${badge}</button>
+        <button class="buy" data-train="${i}" aria-disabled="true" aria-label="${aria}">${svg('lock')}</button>
       </div>`
     }
     return `<div data-unit-index="${i}" data-known="1" data-stage="${stage}" class="row ${kind}">
@@ -523,6 +499,7 @@ export class Menu {
     for (const node of this.tools.querySelectorAll<HTMLButtonElement>('[data-batch]')) {
       set(node, 'aria-pressed', this.batch === BATCHES[Number(node.dataset.batch)])
     }
+    let mysteryShown = false
     this.roster.forEach((row, idx) => {
       const i = Number(row.dataset.unitIndex)
       const known = isKnownUnit(s, i)
@@ -536,7 +513,12 @@ export class Menu {
         hydrateImages(nextRow, this.art)
         this.roster[idx] = row = nextRow
       }
-      if (!known) return
+      if (!known) {
+        row.hidden = mysteryShown
+        mysteryShown = true
+        return
+      }
+      row.hidden = false
       const current = s.levels[i]
       const { price, amount } = quote(s, i, this.batch)
       const power = unitPower(s, i, current || 1)
@@ -580,30 +562,32 @@ export class Menu {
           showStep(row, effect, now, next)
           if (i < 2) {
             const { lasts, rests } = spellFacts(s, i)
-            setText(row.querySelector('.timing')!, `持続 ${lasts}　再使用待ち ${rests}`)
+            const timing = row.querySelector('.timing')!
+            const key = lasts + '|' + rests
+            if (timing.getAttribute('data-t') !== key) {
+              timing.setAttribute('data-t', key)
+              timing.innerHTML = `<span>持続 ${lasts}</span><span>再使用待ち ${rests}</span>`
+            }
           }
           cost(row.querySelector('.buy')!, next ? '強化' : 'MAX', next ? spellCost(s, i) : 0, s.gold, MAGIC[i].name)
         })
         break
       case 2: {
-        setText(el('found'), `${s.relics.filter(Boolean).length}/${RELICS.length}`)
-        const drop = nextChestFloor(s)
-        setText(el('next-drop'), s.summit ? '登頂達成' : clearedBefore(s, drop)
-          ? `宝箱 ${repeatChestChance(s)}%　${drop}階` : `次の宝箱　${drop}階`)
+        const found = s.relics.filter(Boolean).length
+        setText(el('found'), `${found}種`)
         const banner = el('chest-banner')
         banner.hidden = s.chests <= 0
         if (!banner.hidden) setText(el('chest-banner-count'), fmt(s.chests))
+        el('relic-empty').hidden = found > 0
         this.roster.forEach(row => {
           const i = Number(row.dataset.index)
           const r = RELICS[i], level = s.relics[i]
-          const floor = relicFloor(i)
+          row.hidden = !level
+          if (!level) return
           row.classList.toggle('glowing', s.glow === i)
-          row.classList.toggle('unknown', !level)
-          setText(row.querySelector('.relic-name')!, level ? r.name : '？？？')
+          setText(row.querySelector('.relic-name')!, r.name)
           setText(row.querySelector('.level b')!, level)
-          row.querySelector<HTMLElement>('.level')!.hidden = !level
-          setText(row.querySelector('.summary')!, level ? relicStatText(i, level, s.glow)
-            : floor > s.best ? `${floor}階突破で宝箱に追加` : floor ? '解放済み・宝箱から発見' : '未発見')
+          setText(row.querySelector('.summary')!, relicStatText(i, level, s.glow))
         })
         break
       }
@@ -633,21 +617,15 @@ export class Menu {
     }
     const gems = rebirthGems(s)
     const stars = rebirthStars(s, true)
-    const threshold = Number(this.rows.querySelector<HTMLElement>('.forecast')!.dataset.threshold)
-    const future = el('future')
-    const pending = Math.floor(cleared(s) / 5) * s.tower
-    future.style.width = (threshold ? Math.min(100, 100 * (s.stars + pending) / threshold) : 100) + '%'
-    future.classList.toggle('ready', !!gems && s.stars + stars >= threshold)
     const chests = rebirthChests(s, true)
-    setText(el('forecast-label'), gems ? '転生後' : PRESTIGE_FLOOR + '階で')
     setText(el('gem-count'), fmt(s.gems))
-    setText(el('star-gain'), '+' + fmt(stars))
+    setText(el('star-gain'), `${fmt(s.stars)} (+${fmt(stars)})`)
     el('chest-gain-wrap').hidden = !chests
     setText(el('chest-gain'), '+' + chests)
     setText(el('bonus-gain'), `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)
     const reset = this.rows.querySelector('[data-reset]')!
     set(reset, 'aria-disabled', !gems)
     const action = s.summit ? `第${s.tower + 1}塔へ` : '転生する'
-    setText(reset, gems ? `${action}　魔晶石 +${gems.toLocaleString('en-US')}` : `${PRESTIGE_FLOOR}階突破で転生（あと${PRESTIGE_FLOOR - cleared(s)}階）`)
+    setText(reset, gems ? `${action}　魔晶石 +${gems.toLocaleString('en-US')}` : `${PRESTIGE_FLOOR}階突破で転生`)
   }
 }

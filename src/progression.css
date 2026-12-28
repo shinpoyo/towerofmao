@@ -7,8 +7,8 @@
 #expedition img { width: 34px; height: 34px; }
 #companions img { width: 27px; height: 27px; }
 #evolution img { width: 23px; height: 23px; }
-#companions svg, #evolution svg, #next-ally svg, .milestone svg { color: var(--sun); width: 11px; height: 9px; }
-#companions svg, #evolution svg, .milestone svg { transform: rotate(-90deg); }
+#companions svg, #evolution svg, #next-ally svg { color: var(--sun); width: 11px; height: 9px; }
+#companions svg, #evolution svg { transform: rotate(-90deg); }
 #travel-face[data-show="-1"] { filter: grayscale(.85); opacity: .76; }
 #next-ally { font-size: 14px; }
 #next-ally em, #evolution em { font: 21px/1 var(--num); }
@@ -24,7 +24,7 @@
   .mystery:not(.sealed) .face:hover, .mystery:not(.sealed) .detail:hover { filter: none; }
 }
 .mystery .face img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
-.mystery-unlock img, .milestone.unknown .goal-art img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
+.mystery-unlock img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
 .revealed-ally { animation: chest-fade 220ms var(--ease) both; }
 .breakthrough .buy:not([aria-disabled=true]) {
   background: linear-gradient(#d1862e 0 47%, #b56122 47%); text-shadow: 1px 2px #5e2c18;
@@ -34,31 +34,13 @@
 .summary .interval .num { font-size: 18px; }
 .summary .interval .num .magnitude { font-size: 12px; }
 
-/* The coloured bar shows stars already kept, the stripes show this run's projected gain. */
 .rebirth {
-  padding: 17px 15px 15px; background: radial-gradient(ellipse at 20% 0%,#493067,#2d2246 58%,#231c36);
+  padding: 13px 15px 14px; background: radial-gradient(ellipse at 20% 0%,#493067,#2d2246 58%,#231c36);
   border-bottom: 2px solid #130f21; box-shadow: inset 0 2px #554168;
 }
-.milestone {
-  width: 100%; min-height: 72px; display: grid; grid-template-columns: 64px minmax(0, 1fr) 12px;
-  align-items: center; text-align: left; gap: 12px;
-}
-.goal-art {
-  display: grid; place-items: center; width: 64px; height: 64px;
-  background: radial-gradient(ellipse at bottom,#8852a0,#372654 75%); border: 2px solid #181023;
-  box-shadow: inset 0 0 0 2px #d49366,0 1px #ba8a65; border-radius: 5px;
-}
-.goal-art img { width: 52px; height: 52px; filter: drop-shadow(0 2px #181222); }
-.goal-text { display: flex; gap: 2px 6px; align-items: baseline; flex-wrap: wrap; justify-content: space-between; font-size: 14px; color: #e6daf4; }
-.goal-text b { font-size: 17px; font-weight: bold; color: #fff3dc; }
-.stars { color: var(--sun); font: 22px/1 var(--num); letter-spacing: .01em; white-space: nowrap; }
-.goal-track { display: block; position: relative; margin-top: 9px; height: 11px; background: #151028; border: 2px solid #100d1c; box-shadow: 0 1px #695678; }
-.goal-track i { position: absolute; inset: 0 auto 0 0; background: #ffc764; box-shadow: inset 0 2px #ffefab; transition: width 180ms var(--ease); }
-#future { background: repeating-linear-gradient(120deg,#9671c1 0 5px,#644692 5px 9px); box-shadow: inset 0 2px #bf9be2; }
-#future.ready { background: repeating-linear-gradient(120deg,#49bfa0 0 5px,#3a957e 5px 9px); box-shadow: inset 0 2px #a6f9c5; }
 .forecast {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px;
-  color: #e5d7f8; font-size: 14px; margin-top: 10px;
+  color: #e5d7f8; font-size: 14px;
 }
 .forecast span { white-space: nowrap; }
 .forecast b { font: 21px/1 var(--num); color: #a4f6c3; vertical-align: middle; }
@@ -134,7 +116,7 @@
 }
 .companion img { width: 54px; height: 54px; filter: drop-shadow(0 2px #100b1d); }
 .companion.waiting { color: #d3c1e6; background: #272039; border-color: #50415e; }
-.companion.waiting img { filter: grayscale(.85) brightness(.62); }
+.companion.waiting img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
 .companion[aria-pressed=true] { border-color: var(--sun); background: linear-gradient(#77487a,#493152); color: #ffedb4; box-shadow: inset 0 0 0 1px #af784e; }
 .familiar-card {
   display: flex; align-items: center; gap: 13px; padding: 12px 14px;
@@ -173,14 +155,6 @@
 .evolve-look .chest-flash { left: calc(50% - 60px); top: calc(50% - 60px); }
 #evolve img, #to-evolve img { width: 24px; height: 24px; }
 
-.new-allies, .unlock-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
-.new-allies > div, .unlock-list > div {
-  display: flex; align-items: center; gap: 7px; padding: 6px 7px; background: #372b50; line-height: 1.25;
-}
-.new-allies img, .unlock-list img { width: 38px; height: 38px; }
-.new-allies small, .unlock-list small { display: block; font-size: 12px; color: var(--sun); margin-block: 2px; }
-.unlock-list div:not(.earned) img { filter: grayscale(.7) brightness(.7); }
-.unlock-list .earned small { color: #95eabe; }
 #dialog-body:has(#rebirth-preview) .button-pair {
   position: sticky; bottom: -20px; padding-block: 10px 12px; margin: 0 0 -12px;
   background: #211a35; border-top: 1px solid #635379;
@@ -209,16 +183,8 @@
   #companions img { width: 25px; height: 25px; }
   #expedition:after, #companions:after, #evolution:after, #next-ally:after { content: ''; position: absolute; inset: -7px 0; }
   .rebirth { padding: 8px 12px 10px; }
-  .milestone { grid-template-columns: 49px minmax(0,1fr) 12px; gap: 8px; min-height: 48px; }
-  .goal-art { width: 49px; height: 49px; }
-  .goal-art img { width: 40px; height: 40px; }
-  .goal-text { font-size: 13px; }
-  .goal-text b { font-size: 15px; }
-  .stars { font-size: 19px; }
-  .goal-track { height: 9px; margin-top: 6px; }
-  .forecast { margin-top: 6px; font-size: 13px; }
+  .forecast { font-size: 13px; }
   .forecast b { font-size: 19px; }
-  .first-perk { margin-top: 7px; font-size: 12px; }
   .rebirth .raised { margin-top: 7px; min-height: 44px; font-size: 15px; }
   .contracts { padding: 6px 11px; font-size: 14px; }
   .contracts .batches button { height: 34px; }
@@ -268,27 +234,17 @@
 @media (max-width: 374px), (max-height: 530px) and (max-width: 700px) {
   #next-ally, #companions, #evolution { font-size: 12px; padding-inline: 4px; gap: 3px; }
   #next-ally em, #evolution em { font-size: 17px; }
-  .goal-text { font-size: 12px; }
   .forecast { gap: 3px; font-size: 12px; }
-  .forecast b, .stars { font-size: 17px; }
+  .forecast b { font-size: 17px; }
   .companion img { width: 40px; height: 40px; }
   .companions { gap: 4px; }
   .companion { font-size: 12px; }
-  .new-allies > div, .unlock-list > div { font-size: 13px; gap: 4px; padding-inline: 4px; }
-  .new-allies img, .unlock-list img { width: 30px; height: 30px; }
   #dialog-body { padding-inline: 12px; }
   .dialog-head h2 { font-size: 17px; gap: 6px; }
 }
-@media (max-width: 359px) {
-  .forecast:has(+ [aria-disabled=false]) #forecast-label { display: none; }
-}
 @media (max-height: 625px) {
-  .milestone { min-height: 42px; grid-template-columns: 42px minmax(0,1fr) 12px; }
-  .goal-art { width: 42px; height: 42px; }
-  .goal-art img { width: 36px; height: 36px; }
-  .rebirth { padding: 5px 10px 9px; }
+  .rebirth { padding: 7px 10px 9px; }
   .rebirth .raised { margin-top: 5px; }
-  .forecast { margin-top: 4px; }
 }
 
 /* The way down and up the tower, on its upper-left corner. */
