@@ -2,16 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty,
-  cleared, enemyLife, fmt, formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, magicStep, maxDemons, nextHireable, nextRank, pace, quote,
-  rankProgress, rebirthGems, spawnPeriod, spellPower, swings, unitCost, unitPower,
+  BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS,
+  SLIME_VARIANTS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty, cleared, costDiscount, critChance, enemyLife, fmt,
+  formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, magicStep, maxDemons, nextHireable, nextRank,
+  pace, quote, rankProgress, rebirthGems, relicStatText, spawnPeriod, spellDuration, spellPower, swings, unitCost,
+  unitPower, variantChance,
 } from '../src/rules.ts'
 import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
 import { play } from '../scripts/balance.mjs'
 
 function at(floor, more = {}) {
   return new Game({
-    ...freshGame(41), started: true, floor, best: floor - 1, hp: enemyLife(floor), ...more,
+    ...freshGame(41), started: true, floor, reached: floor, best: floor - 1, hp: enemyLife(floor), ...more,
   })
 }
 
@@ -210,9 +212,9 @@ test('regular, chest and boss floors award different loot; chests wait for the p
   }
 })
 
-test('relic draw keeps working after the speed cap and bulk opening grants all stored chests', () => {
-  const relics = RELICS.map(() => 60)
-  relics[4] = SPEED_RELIC_CAP
+test('relic draw keeps working after capped relics fill and bulk opening grants all stored chests', () => {
+  const relics = RELICS.map(r => r.cap ? r.cap : 60)
+  const beforeSum = relics.reduce((a, b) => a + b, 0)
   const g = almostCleared(500, { relics, chests: 2 })
   g.summon()
   g.advance(1)
@@ -220,9 +222,93 @@ test('relic draw keeps working after the speed cap and bulk opening grants all s
   const opened = g.openAllChests()
   assert.equal(opened.length, 3)
   assert.equal(g.s.chests, 0)
-  assert.equal(g.s.relics[4], SPEED_RELIC_CAP)
-  assert.equal(g.s.relics.reduce((a,b) => a + b), 60 * 7 + SPEED_RELIC_CAP + 3)
+  for (let i = 0; i < RELICS.length; i++) {
+    if (RELICS[i].cap) assert.equal(g.s.relics[i], RELICS[i].cap)
+  }
+  assert.equal(g.s.relics.reduce((a,b) => a + b), beforeSum + 3)
   assert.deepEqual(g.openAllChests(), [])
+})
+
+test('variant slimes spawn from 1% base up to 21% with magic and apply distinct traits', () => {
+  const base = freshGame(77)
+  assert.equal(variantChance(base), 0.01)
+  base.magic[6] = 10
+  assert.equal(variantChance(base), 0.21)
+  assert.ok(pace(base, 0, 1) < pace(base, 0, 0) * 0.6, 'red slime attacks much faster')
+  assert.ok(swings(base, 0, 2) >= swings(base, 0, 0) * 2.5, 'silver slime stays much longer')
+  assert.ok(SLIME_VARIANTS[2].ageCap > SLIME_VARIANTS[0].ageCap)
+  // Sample 400 summons at Lv.10 mutation to verify all 4 variants appear and behave properly.
+  const g = at(10, { hp: 1e15 })
+  g.s.magic[6] = 10
+  const seen = new Set()
+  for (let n = 0; n < 400; n++) {
+    g.army.length = 0
+    g.summon()
+    seen.add(g.army[0].variant)
+  }
+  assert.deepEqual([...seen].sort((a,b)=>a-b), [0, 1, 2, 3, 4])
+  // Gold slime earns bonus gold per hit; Purple slime always crits.
+  const goldRun = at(10, { hp: 1e15 })
+  goldRun.army.push({ id: 99, kind: 0, variant: 3, x: 0.6, age: 0.5, attacks: 5, wait: 0, swing: 0 })
+  const goldBefore = goldRun.s.gold
+  goldRun.advance(0.1)
+  assert.ok(goldRun.s.gold > goldBefore, 'gold slime drops bonus gold on hit')
+  const purpleRun = at(10, { hp: 1e15 })
+  const hits = []
+  purpleRun.emit = e => { if (e.type === 'hit') hits.push(e) }
+  purpleRun.army.push({ id: 100, kind: 0, variant: 4, x: 0.6, age: 0.5, attacks: 5, wait: 0, swing: 0 })
+  purpleRun.advance(0.1)
+  assert.equal(hits[0]?.critical, true, 'purple slime guarantees critical strikes')
+})
+
+test('new spells and relics expand build options cleanly with caps and discounts', () => {
+  const s = freshGame(5)
+  assert.equal(MAGIC.length, 10)
+  assert.equal(RELICS.length, 16)
+  s.relics[8] = 25
+  assert.equal(spellDuration(s, 0), DURATION[0] * 2)
+  assert.equal(spellDuration(s, 1), DURATION[1] * 2)
+  s.magic[7] = 10
+  s.relics[14] = 30
+  assert.ok(Math.abs(critChance(s) - 0.4) < 1e-9)
+  assert.equal(relicStatText(14, 3), '会心率 +1.5%')
+  assert.equal(relicStatText(13, 25), '強化コスト軽減 -25%（最大）')
+  const fullCost = unitCost(0, 9)
+  s.magic[9] = 10
+  s.relics[13] = 25
+  assert.ok(Math.abs(costDiscount(s) - 0.6) < 1e-9)
+  assert.ok(Math.abs(unitCost(0, 9, s) - fullCost * 0.6) <= 1)
+  s.floor = 101; s.reached = 101; s.relics[15] = 5
+  assert.equal(rebirthGems(s), 140)
+})
+
+test('floor retreat lets players farm cleared floors for gold without duplicating chests or boss gems', () => {
+  const g = at(50, { gold: 0 })
+  assert.equal(g.moveFloor(51), false)
+  assert.equal(g.moveFloor(49), true)
+  assert.equal(g.s.floor, 49)
+  assert.equal(g.s.reached, 50)
+  assert.equal(cleared(g.s), 49)
+  // Clearing 49F while farming loops 49F, grants kill gold, and awards no chest/gem exploits.
+  g.s.target = formation(49).length - 1
+  g.s.hp = 1
+  g.summon()
+  g.advance(1)
+  assert.equal(g.s.floor, 49, 'stays looping on the farmed floor')
+  assert.equal(g.s.reached, 50)
+  assert.ok(g.s.gold > 0, 'active kill gold earned on farmed floor')
+  assert.equal(g.s.chests, 0)
+  // Farming a cleared boss floor (40F) also grants no duplicate gems or chests.
+  assert.equal(g.moveFloor(40), true)
+  g.s.hp = 1
+  g.summon()
+  g.advance(1)
+  assert.equal(g.s.floor, 40)
+  assert.equal(g.s.gems, 0)
+  assert.equal(g.s.chests, 0)
+  // Return straight to the 50F boss frontier.
+  assert.equal(g.moveFloor(50), true)
+  assert.equal(g.s.floor, 50)
 })
 
 test('prestige is optional, gated by cleared floors, and preserves permanent upgrades only', () => {
@@ -276,15 +362,15 @@ test('automatic training is opt-in, spends at most half, and never spends during
   assert.deepEqual(g.s.levels, after)
 })
 
-test('offline rewards cap at two hours at only 2%, exclude spells and reject impossible time', () => {
+test('offline rewards cap at eight hours, exclude spells and reject impossible time', () => {
   const g = at(15)
   const rate = garrisonRate(g.s)
   g.cast(1)
   assert.equal(g.offline(-5), 0)
   assert.equal(g.offline(NaN), 0)
   assert.equal(g.offline(Infinity), 0)
-  assert.equal(OFFLINE_CAP, 7200)
-  assert.equal(g.offline(OFFLINE_CAP + 7777), Math.floor(rate * 0.02 * OFFLINE_CAP))
+  assert.equal(OFFLINE_CAP, 28800)
+  assert.equal(g.offline(OFFLINE_CAP + 7777), Math.floor(Math.min(rate * 0.02, bounty(15) * 3 / OFFLINE_CAP) * OFFLINE_CAP))
   assert.deepEqual(g.s.cooldown, [0,0])
   assert.equal(g.s.floor, 15)
 })

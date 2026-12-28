@@ -4,7 +4,8 @@ import { resolve } from 'node:path'
 import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
-  FAMILIARS, MAGIC, OFFLINE_CAP, SUMMIT, UNITS, canHire, enemyLife, formation, freshGame, offlineReward,
+  FAMILIARS, MAGIC, OFFLINE_CAP, RELICS, SUMMIT, UNITS, canHire, enemyLife, formation, freshGame, offlineReward,
+  rebirthGems,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
 import { play } from './balance.mjs'
@@ -145,7 +146,7 @@ const stored = page => page.evaluate(id=>JSON.parse(localStorage.getItem(id)),SA
 
 function level(n, changes={}) {
   return {
-    ...freshGame(531), started:true, floor:n, hp:enemyLife(n), best:n-1,
+    ...freshGame(531), started:true, floor:n, reached:n, hp:enemyLife(n), best:n-1,
     ...changes,
   }
 }
@@ -216,7 +217,7 @@ async function exercise(browser, tag, touch) {
     assert.equal(await page.locator('.row:nth-child(4) .next').textContent(),'+2%')
     await capture(page,name+'-magic')
     await hit('#tab-2')
-    assert.equal(await page.locator('[data-relic]').count(),8)
+    assert.equal(await page.locator('[data-relic]').count(), RELICS.length)
     await hit('#tab-3')
     assert.equal(await page.locator('[data-reset]').getAttribute('aria-disabled'),'true')
     await hit('#tab-0')
@@ -435,7 +436,7 @@ async function progression(browser,tag) {
     const returned = await stored(page)
     assert.equal(returned.s.floor,1)
     assert.equal(returned.s.rebirths,1)
-    assert.equal(returned.s.gems,108)
+    assert.equal(returned.s.gems, 8 + rebirthGems(data))
     assert.equal(returned.s.stars,20)
     assert.equal(returned.s.familiar,0)
     assert.equal(returned.s.best,100)
@@ -499,6 +500,16 @@ async function progression(browser,tag) {
     await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.floor===11,SAVE_ID)
     assert.equal((await stored(page)).s.gems,2)
     assert.equal((await stored(page)).s.chests,1)
+    await seed(page,level(50,{bossSeconds:20}))
+    await page.locator('#floor-down').waitFor({state:'visible'})
+    await capture(page,tag+'boss-retreat')
+    await page.tap('#floor-down')
+    assert.equal((await stored(page)).s.floor,49,'retreat moves down one floor to farm')
+    assert.equal((await stored(page)).s.reached,50,'frontier floor is preserved while farming')
+    await page.locator('#floor-up').waitFor({state:'visible'})
+    await capture(page,tag+'farming')
+    await page.tap('#floor-up')
+    assert.equal((await stored(page)).s.floor,50,'frontier button returns directly to the boss floor')
     await seed(page,level(SUMMIT,{hp:1}))
     await page.tap('#tower')
     await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.summit,SAVE_ID)
@@ -581,8 +592,7 @@ async function companions(browser,tag,touch) {
     await press('[data-train="20"]')
     assert.equal((await stored(page)).s.levels[20],1)
     await press('#gold-info')
-    assert.ok((await label('#dialog-body')).includes('2%'))
-    assert.ok((await label('#dialog-body')).includes('2時間'))
+    assert.ok((await label('#dialog-body')).includes('8時間'))
     await press('#close')
     console.log('✓', name, 'unlock conditions, companion selection and save, MAX contracts, higher tower')
   } catch (error) {

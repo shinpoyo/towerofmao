@@ -1,8 +1,8 @@
 import {
-  BATCHES, BLESSINGS, DURATION, FAMILIARS, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, RELICS, UNITS, UNLOCKS, batchName,
+  BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PRESTIGE_FLOOR, RELICS, UNITS, UNLOCKS, batchName,
   canHire, cleared, contractQuote, crossedMilestones, familiarCount, fmt, isKnownUnit, magicStep, milestoneAt,
-  nextHireable, nextMilestone, quote, rankProgress, rebirthBonus, rebirthGems, rebirthStars, shopOrder, spawnPeriod,
-  spellCost, starsNeeded, unitPower,
+  nextHireable, nextMilestone, quote, rankProgress, rebirthBonus, rebirthGems, rebirthStars, relicStatText,
+  shopOrder, spawnPeriod, spellCost, spellDuration, starsNeeded, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -256,10 +256,7 @@ export class Menu {
       if (!quiet) this.hooks.notify(`転生の星をあと ${starsNeeded(i) - s.stars} 個集めると雇えます`)
       return false
     }
-    if (train !== undefined && !isKnownUnit(s, i)) {
-      if (!quiet) this.hooks.notify('先に前の仲間を雇ってください')
-      return false
-    }
+    if (train !== undefined && !isKnownUnit(s, i)) return false
     const joining = train !== undefined && !s.levels[i]
     if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) return !joining
     const price = train !== undefined ? quote(s, i, this.batch).price : s.magic[i] < MAGIC[i].cap ? spellCost(s, i) : 0
@@ -300,12 +297,13 @@ export class Menu {
     const s = game.s
     if (d.inspect !== undefined) {
       const i = Number(d.inspect)
-      this.hooks.click()
       if (!isKnownUnit(s, i)) {
-        this.hooks.notify(canHire(s, i)
-          ? '前の仲間を雇うと正体がわかります'
-          : `転生の星をあと ${fmt(starsNeeded(i) - s.stars)} 個集めると解放されます`)
+        if (!canHire(s, i)) {
+          this.hooks.click()
+          this.hooks.notify(`転生の星をあと ${fmt(starsNeeded(i) - s.stars)} 個集めると解放されます`)
+        }
       } else {
+        this.hooks.click()
         this.hooks.inspect(i)
       }
     } else if (d.train !== undefined || d.learn !== undefined) {
@@ -364,15 +362,18 @@ export class Menu {
       set(this.rows, 'aria-label', 'スライムと仲間の強化')
     }
     if (index === 1) {
+      const s = this.game().s
       this.tools.innerHTML = '<span>魔法の強化</span><em>今回の冒険で有効</em>'
-      this.rows.innerHTML = MAGIC.map((m, i) => `
-        <div class="row talent">
+      this.rows.innerHTML = MAGIC_ORDER.map(i => {
+        const m = MAGIC[i]
+        return `<div class="row talent" data-magic-index="${i}">
           <figure class="face">${icon(m.art)}</figure>
           <div class="detail">${title(m.name)}<span class="summary">${step}</span></div>
           ${buy('learn', i)}
-        </div>`).join('') +
-        `<p class="tip">「魔王の怒り」は${DURATION[0]}秒、「黄金の雨」は${DURATION[1]}秒。召喚ボタンの両側から発動します。ほかの魔法は常に有効です。</p>
-        <p class="tip">「群れの絆」は雇った仲間の攻撃力を各種1体分ずつ合計し、表示された割合をスライムの攻撃力に加えます。</p>`
+        </div>`
+      }).join('') +
+        `<p class="tip">「魔王の怒り」は${Math.round(spellDuration(s, 0))}秒、「黄金の雨」は${Math.round(spellDuration(s, 1))}秒。召喚ボタンの両側から発動します。ほかの魔法は常に有効です。</p>
+        <p class="tip">「スライム変異」で色違いスライムが出現：レッド（速攻）、シルバー（長持ち）、ゴールド（金貨）、パープル（確定会心）。</p>`
       set(this.rows, 'aria-label', '魔法の強化')
     }
     if (index === 2) {
@@ -446,14 +447,12 @@ export class Menu {
     const sealed = !canHire(s, i)
     const kind = i === 0 ? 'starter' : u.sprite === 0 ? 'lord' : ''
     if (!known) {
-      const hint = sealed ? '転生の星で解放' : '前の仲間を雇うと判明'
-      const badge = sealed ? `${svg('lock')}<span>★ ${fmt(starsNeeded(i))}</span>` : `${svg('lock')}<span>？？？</span>`
-      const aria = sealed ? `未解放の仲間 解放に転生の星 ${starsNeeded(i)} 個が必要` : '未発見の仲間 前の仲間を雇うと判明'
+      const badge = sealed ? `${svg('lock')}<span>★ ${fmt(starsNeeded(i))}</span>` : svg('lock')
+      const aria = sealed ? `未解放の仲間 解放に転生の星 ${starsNeeded(i)} 個が必要` : '未発見の仲間'
       return `<div data-unit-index="${i}" data-known="0" class="row ${kind} unknown mystery${sealed ? ' sealed' : ''}">
         <button class="face" data-inspect="${i}" tabindex="-1" aria-label="正体不明の仲間">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
         <button class="detail" data-inspect="${i}" aria-label="${aria}">
           <span class="title">？？？</span>
-          <span class="summary">${hint}</span>
         </button>
         <button class="buy" data-train="${i}" aria-disabled="true" aria-label="${aria}">${badge}</button>
       </div>`
@@ -542,7 +541,8 @@ export class Menu {
     switch (this.tab) {
       case 0: this.updateArmy(s); break
       case 1:
-        this.roster.forEach((row, i) => {
+        this.roster.forEach(row => {
+          const i = Number(row.dataset.magicIndex)
           setText(row.querySelector('.level b')!, s.magic[i])
           const { effect, now, next } = magicStep(s, i)
           showStep(row, effect, now, next)
@@ -551,7 +551,7 @@ export class Menu {
         break
       case 2: {
         setText(el('found'), `${s.relics.filter(Boolean).length} / ${RELICS.length}`)
-        setText(el('next-drop'), s.summit ? '登頂達成' : `次の宝箱　${Math.ceil(s.floor / 5) * 5}階`)
+        setText(el('next-drop'), s.summit ? '登頂達成' : `次の宝箱　${Math.ceil(s.reached / 5) * 5}階`)
         const banner = el('chest-banner')
         banner.hidden = s.chests <= 0
         if (!banner.hidden) setText(el('chest-banner-count'), fmt(s.chests))
@@ -561,7 +561,7 @@ export class Menu {
           setText(row.querySelector('.relic-name')!, level ? r.name : '？？？')
           setText(row.querySelector('.level b')!, level)
           row.querySelector<HTMLElement>('.level')!.hidden = !level
-          setText(row.querySelector('.summary')!, level ? `${r.effect} +${r.pct * level}%` : '未発見')
+          setText(row.querySelector('.summary')!, level ? relicStatText(i, level) : '未発見')
         })
         break
       }

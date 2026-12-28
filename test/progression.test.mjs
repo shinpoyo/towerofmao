@@ -11,7 +11,7 @@ import { decode, encode, newOptions } from '../src/save.ts'
 
 function progress(floor, patch = {}) {
   return {
-    ...freshGame(701), started: true, floor, best: floor - 1, hp: enemyLife(floor), ...patch,
+    ...freshGame(701), started: true, floor, reached: floor, best: floor - 1, hp: enemyLife(floor), ...patch,
   }
 }
 
@@ -41,7 +41,7 @@ test('the 100th boss must fall before an optional rebirth, and the projected rew
   assert.deepEqual(save(g.s), g.s)
   assert.equal(g.train(20), true)
   assert.equal(g.train(21), false)
-  Object.assign(g.s, { floor: 151, hp: enemyLife(151), best: 150 })
+  Object.assign(g.s, { floor: 151, reached: 151, hp: enemyLife(151), best: 150 })
   assert.deepEqual(unlocksOnRebirth(g.s).map(u => u.name), ['忍びガエル','星ネコ'])
   assert.ok(g.rebirth())
   assert.equal(g.s.stars, 50)
@@ -107,7 +107,7 @@ test('summit rebirth changes towers, keeps the record and multiplies stars only 
   g.advance(12)
   assert.ok(g.s.best > SUMMIT)
   assert.match(recordName(g.s.best), /^第2塔 /)
-  Object.assign(g.s,{floor:101,best:SUMMIT+100,hp:enemyLife(101,0,2)})
+  Object.assign(g.s,{floor:101,reached:101,best:SUMMIT+100,hp:enemyLife(101,0,2)})
   assert.equal(rebirthStars(g.s),40)
   assert.equal(rebirthGems(g.s),100)
   assert.ok(g.rebirth())
@@ -139,19 +139,21 @@ test('version 1 saves migrate once, credit only past runs and preserve indices, 
         magic:[8,11,2,5], active:[5,6], cooldown:[40,51], gold:345123.125,
         relics:[4,5,2,3,1,1,1,2+rebirths*60], blessings:[9,7,22], autoTrain:true,
       })
-      for (const key of ['tower','familiar','stars','chests']) delete legacy[key]
+      for (const key of ['tower','familiar','stars','chests','reached']) delete legacy[key]
       const options = {...newOptions(), panel:false, sound:false}
       const decoded = decode(encode(legacy,options,1234))
       const s = decoded.s
       assert.equal(s.version,2)
       assert.equal(s.tower,1)
       assert.equal(s.chests,0)
+      assert.equal(s.reached,legacy.floor)
       assert.equal(s.stars,rebirths*60)
       assert.equal(s.familiar,rebirths ? 0 : -1)
       assert.equal(s.autoTrain,rebirths>0)
       assert.deepEqual(s.levels,[...legacy.levels,...Array(UNITS.length-slots).fill(0)])
-      assert.deepEqual(s.magic,[...legacy.magic,0,0])
-      for (const key of ['gold','floor','hp','best','active','cooldown','relics','blessings']) assert.deepEqual(s[key],legacy[key])
+      assert.deepEqual(s.magic,[...legacy.magic,...Array(MAGIC.length-legacy.magic.length).fill(0)])
+      assert.deepEqual(s.relics,[...legacy.relics,...Array(16-legacy.relics.length).fill(0)])
+      for (const key of ['gold','floor','hp','best','active','cooldown','blessings']) assert.deepEqual(s[key],legacy[key])
       assert.deepEqual(decoded.options,options)
       assert.equal(decoded.saved,1234)
       assert.deepEqual(save(s),s)
@@ -159,9 +161,14 @@ test('version 1 saves migrate once, credit only past runs and preserve indices, 
   }
   const early = progress(1,{version:1,rebirths:1,levels:[1,1,0,0,0,0,0,0],magic:[0,0,0,0],relics:[2,2,1,1,0,0,0,0]})
   assert.equal(save(early).stars,20, 'a pre-update 30-floor run earns the first pair of unlocks too')
-  const v2WithoutChests = progress(20)
-  delete v2WithoutChests.chests
-  assert.equal(save(v2WithoutChests).chests, 0, 'version 2 saves from before chests default to zero')
+  const v2Legacy = progress(20, { magic: [1, 2, 3, 4, 5, 6], relics: [1, 2, 3, 4, 5, 6, 7, 8] })
+  delete v2Legacy.chests
+  delete v2Legacy.reached
+  const migratedV2 = save(v2Legacy)
+  assert.equal(migratedV2.chests, 0, 'version 2 saves from before chests default to zero')
+  assert.equal(migratedV2.reached, 20, 'version 2 saves from before floor farming default reached to floor')
+  assert.deepEqual(migratedV2.magic, [1, 2, 3, 4, 5, 6, 0, 0, 0, 0])
+  assert.deepEqual(migratedV2.relics, [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0])
 })
 
 test('invalid progression, tower, companion or truncated data cannot enter the game', () => {
@@ -178,12 +185,12 @@ test('offline cash has independent time and bounty limits, with normal online in
   const g = new Game(progress(1))
   const rate = garrisonRate(g.s)
   assert.equal(Math.floor(rate * 28800),18496)
-  assert.equal(offlineReward(g.s,28800),92)
-  assert.equal(offlineReward(g.s,3600),46)
+  assert.equal(offlineReward(g.s,28800),102)
+  assert.equal(offlineReward(g.s,14400),51)
   assert.equal(offlineReward(g.s,0),0)
-  const high = repeated(1,{blessings:[40,5000,40],relics:[50,70,90,20,5,5,5,5]})
+  const high = repeated(1,{blessings:[40,5000,40],relics:[50,70,90,20,5,5,5,5,0,0,0,0,0,0,0,0]})
   assert.ok(garrisonRate(high) > bounty(1))
-  assert.equal(offlineReward(high,3600),51)
+  assert.equal(offlineReward(high,14400),51)
   assert.equal(offlineReward(high,OFFLINE_CAP),102)
   assert.equal(offlineReward(high,1e12),102)
   for (const floor of [11,101,374,1000,1999]) {
@@ -191,8 +198,8 @@ test('offline cash has independent time and bounty limits, with normal online in
     s.active=[10,10]
     const amount=offlineReward(s,86400)
     assert.ok(amount<=bounty(floor)*3 * (1+Number.EPSILON))
-    assert.ok(amount<=garrisonRate(s)*.02*7200*(1+Number.EPSILON))
-    assert.equal(amount,offlineReward({...s,active:[0,0]},7200))
+    assert.ok(amount<=garrisonRate(s)*.02*OFFLINE_CAP*(1+Number.EPSILON))
+    assert.equal(amount,offlineReward({...s,active:[0,0]},OFFLINE_CAP))
   }
   assert.equal(offlineReward({...high,summit:true},15000),0)
   const before=g.s.gold
@@ -200,7 +207,7 @@ test('offline cash has independent time and bounty limits, with normal online in
   assert.equal(g.s.gold,before+rate)
   const state=structuredClone(g.s)
   const money=g.offline(86400)
-  assert.equal(money,92)
+  assert.equal(money,102)
   assert.deepEqual(g.s,{...state,gold:state.gold+money,earned:state.earned+money})
 })
 
@@ -261,11 +268,14 @@ test('all eight familiar effects influence combat and rewards as advertised', ()
   assert.equal(hit(1,100).reward,Math.ceil(bounty(100)*5*1.2))
   assert.equal(hit(2).strike.value,Math.round(base.strike.value*1.35))
   assert.equal(hit(3,201).strike.value,Math.round(hit(5,201).strike.value*1.25))
-  // Pick a seed whose first random roll lies strictly between 10% and 16%.
+  // Pick a seed whose 1st roll avoids variant slime (>= 1%) and 2nd roll lies strictly between 10% and 16%.
   let seed = 1
   for (; seed < 50000; seed++) {
-    const r = ((Math.imul(seed, 1664525) + 1013904223) >>> 0) / 0x100000000
-    if (r >= 0.11 && r < 0.15) break
+    const s1 = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const s2 = (Math.imul(s1, 1664525) + 1013904223) >>> 0
+    const r1 = s1 / 0x100000000
+    const r2 = s2 / 0x100000000
+    if (r1 >= 0.05 && r2 >= 0.11 && r2 < 0.15) break
   }
   assert.equal(hit(1,200,seed).strike.critical,false)
   assert.equal(hit(4,200,seed).strike.critical,true)

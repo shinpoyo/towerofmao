@@ -2,7 +2,7 @@ import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_NAMES, COOLDOWN, DURATION, FAMILIARS, MAGIC, PRESTIGE_FLOOR, UNITS, UNLOCKS, WORLD_NAMES,
-  bossIndex, crossedMilestones, fmt, maxDemons, relicPower, world,
+  bossIndex, crossedMilestones, fmt, maxDemons, relicPower, spellDuration, world,
 } from './rules.ts'
 import { encode, newOptions, readSave, writeSave } from './save.ts'
 import type { Snapshot } from './save.ts'
@@ -189,6 +189,7 @@ async function boot() {
     const s = game.s
     switch (event.type) {
       case 'floor': {
+        if (event.loop) break
         if (event.chest) {
           const more = event.gems ? `　魔晶石 +${event.gems}` : ''
           notice(2, `宝箱をゲット！${more}`, 2200)
@@ -214,6 +215,10 @@ async function boot() {
         if (event.chest) save()
         break
       }
+      case 'travel':
+        toast(event.farming ? `${event.floor}階で周回中` : `${event.floor}階へ挑戦！`)
+        save()
+        break
       case 'chest':
         break
       case 'rebirth': {
@@ -313,6 +318,27 @@ async function boot() {
       setText(el('chest-count'), s.chests > 99 ? '99+' : s.chests)
       chestFab.setAttribute('aria-label', `未開封の宝箱が${s.chests}個あります。開ける`)
     }
+    const nav = el('floor-nav')
+    const showNav = !s.summit && s.reached > 1
+    nav.hidden = !showNav
+    if (showNav) {
+      const farming = s.floor < s.reached
+      const down = el<HTMLButtonElement>('floor-down')
+      const up = el<HTMLButtonElement>('floor-up')
+      down.hidden = s.floor <= 1
+      if (!down.hidden) {
+        setText(el('floor-down-label'), `${s.floor - 1}F`)
+        down.querySelector<HTMLElement>('.floor-sub')!.hidden = farming
+        down.classList.toggle('nudge', !farming && s.floor % 10 === 0 && s.bossSeconds >= 15)
+        down.setAttribute('aria-label', `${s.floor - 1}階へ降りて稼ぐ`)
+      }
+      up.hidden = !farming
+      if (farming) {
+        const label = s.reached % 10 === 0 ? `${s.reached}Fボスへ` : `${s.reached}Fへ`
+        setText(el('floor-up-label'), label)
+        up.setAttribute('aria-label', `最前線の${s.reached}階へ挑戦する`)
+      }
+    }
     for (let i = 0; i < 2; i++) {
       const b = el('spell-' + i)
       const active = s.active[i] > 0
@@ -323,8 +349,9 @@ async function boot() {
       const timer = Math.ceil(active ? s.active[i] : s.cooldown[i])
       setText(b.querySelector('.quick-time')!, timer ? timer + 's' : '')
       // The shade drains with the magic itself first, then with the time it needs to recharge.
+      const duration = spellDuration(s, i)
       const recharge = (COOLDOWN[i] - DURATION[i]) / relicPower(s, 7)
-      const rest = active ? s.active[i] / DURATION[i] : s.cooldown[i] / recharge
+      const rest = active ? s.active[i] / duration : s.cooldown[i] / recharge
       b.querySelector<HTMLElement>('.quick-gauge')!.style.transform = `scaleY(${Math.min(1, rest).toFixed(3)})`
       const info = active ? `発動中 あと${timer}秒` : cd ? `再使用まで${timer}秒` : '発動'
       b.setAttribute('aria-label', MAGIC[i].name + ' ' + info)
@@ -379,6 +406,8 @@ async function boot() {
   el('gem-info').onclick = () => { menu.show(3); sound.click() }
   el('expedition').onclick = () => { sheet.companions(); sound.click() }
   el('chest-fab').onclick = () => { sound.unlock(); sound.click(); sheet.chest() }
+  el('floor-down').onclick = () => { sound.unlock(); sound.click(); if (game.moveFloor(game.s.floor - 1)) renderHud() }
+  el('floor-up').onclick = () => { sound.unlock(); sound.click(); if (game.moveFloor(game.s.reached)) renderHud() }
   const full = el('full')
   full.hidden = !document.fullscreenEnabled || !matchMedia('(pointer: coarse)').matches
   full.onclick = () => {

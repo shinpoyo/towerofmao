@@ -1,14 +1,16 @@
 import {
-  BATCHES, BLESSINGS, BOSS_BONUS_TIME, COOLDOWN, DURATION, FAMILIARS, FAMILIAR_PERIOD, LEVEL_CAP, MAGIC, RELICS, SPEED_RELIC_CAP, SUMMIT,
-  TICK, UNITS, bounty, canHire, contractQuote, enemyLife, formation, freshGame, garrisonRate, goldMultiplier,
-  isRanged, maxDemons, movement, offlineReward, pace, quote, rebirthGems, rebirthStars, relicPower, spawnPeriod, spellCost,
-  startingGold, swings, unitCost, unitPower,
+  BATCHES, BLESSINGS, BOSS_BONUS_TIME, COOLDOWN, DURATION, FAMILIARS, FAMILIAR_PERIOD, LEVEL_CAP, MAGIC, RELICS,
+  SLIME_VARIANTS, SUMMIT, TICK, UNITS, bossMagicMult, bounty, canHire, contractQuote, critChance, enemyLife,
+  formation, freshGame, garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, pace,
+  pickSlimeVariant, quote, rebirthGems, rebirthStars, relicPower, spawnPeriod, spellCost, spellDuration,
+  startingGold, swings, unitCost, unitPower, variantChance,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 
 export interface Fighter {
   id: number
   kind: number
+  variant: number
   x: number
   age: number
   attacks: number
@@ -24,12 +26,13 @@ export interface ChestReward {
 }
 
 export type GameEvent =
-  | { type: 'hit', fighter: number, kind: number, target: number, floor: number, value: number, critical: boolean }
+  | { type: 'hit', fighter: number, kind: number, variant: number, target: number, floor: number, value: number, critical: boolean, bonusGold?: number }
   | { type: 'defeat', target: number, floor: number, value: number }
-  | { type: 'spawn', kind: number, x: number }
+  | { type: 'spawn', kind: number, variant: number, x: number }
   | { type: 'blocked' }
   | { type: 'retire', fighter: Fighter }
-  | { type: 'floor', floor: number, chest: boolean, gems: number }
+  | { type: 'floor', floor: number, chest: boolean, gems: number, loop?: boolean }
+  | { type: 'travel', floor: number, farming: boolean }
   | { type: 'chest', relic: number, level: number, first: boolean, remaining: number }
   | { type: 'recruit' | 'spell' | 'blessing' | 'familiar', index: number }
   | { type: 'upgrade', index: number, from: number }
@@ -78,12 +81,12 @@ export class Game {
     this.s.earned += amount
   }
 
-  private spawn(kind: number) {
+  private spawn(kind: number, variant = 0) {
     const u: Fighter = {
-      id: ++this.serial, kind, x: 0.15, age: 0, attacks: swings(this.s, kind), wait: 0, swing: 0,
+      id: ++this.serial, kind, variant, x: 0.15, age: 0, attacks: swings(this.s, kind, variant), wait: 0, swing: 0,
     }
     this.army.push(u)
-    this.emit({ type: 'spawn', kind, x: u.x })
+    this.emit({ type: 'spawn', kind, variant, x: u.x })
     return u
   }
 
@@ -105,7 +108,8 @@ export class Game {
     }
     this.start()
     this.s.summons++
-    this.spawn(0)
+    const variant = this.random() < variantChance(this.s) ? pickSlimeVariant(this.random()) : 0
+    this.spawn(0, variant)
     return true
   }
 
@@ -134,7 +138,7 @@ export class Game {
   private reinforce() {
     const s = this.s
     let budget = s.gold * 0.5
-    const costs = s.levels.map((level, i) => level < LEVEL_CAP && canHire(s, i) ? unitCost(i, level) : Infinity)
+    const costs = s.levels.map((level, i) => level < LEVEL_CAP && canHire(s, i) ? unitCost(i, level, s) : Infinity)
     // Manual buying remains useful: only half of the wallet is available to the quartermaster.
     for (;;) {
       let chosen = -1
@@ -152,7 +156,7 @@ export class Game {
       s.gold -= costs[chosen]
       budget -= costs[chosen]
       const level = ++s.levels[chosen]
-      costs[chosen] = level < LEVEL_CAP ? unitCost(chosen, level) : Infinity
+      costs[chosen] = level < LEVEL_CAP ? unitCost(chosen, level, s) : Infinity
     }
     this.refresh()
   }
@@ -172,8 +176,9 @@ export class Game {
   cast(index: number) {
     if ((index !== 0 && index !== 1) || this.s.cooldown[index] > 0 || this.s.summit) return false
     this.start()
-    this.s.active[index] = DURATION[index]
-    this.s.cooldown[index] = DURATION[index] + (COOLDOWN[index] - DURATION[index]) / relicPower(this.s, 7)
+    const duration = spellDuration(this.s, index)
+    this.s.active[index] = duration
+    this.s.cooldown[index] = duration + (COOLDOWN[index] - DURATION[index]) / relicPower(this.s, 7)
     this.emit({ type: 'spell', index })
     return true
   }
@@ -202,7 +207,7 @@ export class Game {
   private drawRelic() {
     const s = this.s
     // Start with an immediately useful crown, then favor items the player has seen less.
-    const choices = RELICS.map((_, i) => i).filter(i => i !== 4 || s.relics[4] < SPEED_RELIC_CAP)
+    const choices = RELICS.map((_, i) => i).filter(i => !RELICS[i].cap || s.relics[i] < RELICS[i].cap)
     const least = Math.min(...choices.map(i => s.relics[i]))
     const pool = choices.filter(i => s.relics[i] <= least + 1)
     return s.relics[0] === 0 ? 0 : pool[Math.floor(this.random() * pool.length)]
@@ -254,22 +259,51 @@ export class Game {
     return true
   }
 
-  private hit(kind: number, fighter: number) {
+  moveFloor(target: number) {
+    const s = this.s
+    if (s.summit || !Number.isInteger(target) || target < 1 || target > s.reached || target === s.floor) return false
+    this.start()
+    s.floor = target
+    s.target = 0
+    s.hp = enemyLife(target, 0, s.tower)
+    s.bossSeconds = 0
+    this.freeze = 0.2
+    for (const ally of this.army) {
+      ally.x = 0.15 + (ally.id % 5) * 0.026
+      ally.wait = Math.min(0.2, ally.wait)
+      ally.swing = 0
+    }
+    this.refresh()
+    this.emit({ type: 'travel', floor: target, farming: target < s.reached })
+    return true
+  }
+
+  private hit(kind: number, fighter: number, variant = 0) {
     const s = this.s
     const { floor, target } = s
-    const critical = this.random() < (s.familiar === 4 ? 0.16 : 0.1)
+    const v = kind === 0 ? SLIME_VARIANTS[variant] : null
+    const critical = (v?.critAlways ?? false) || this.random() < critChance(s)
     const boss = floor % 10 === 0
     // A single familiar travels with the army and mirrors its strongest fighter's strike.
-    const power = kind < 0 ? s.levels.reduce((best, lv, i) => lv ? Math.max(best, unitPower(s, i)) : best, 0)
+    const basePower = kind < 0 ? s.levels.reduce((best, lv, i) => lv ? Math.max(best, unitPower(s, i)) : best, 0)
       : unitPower(s, kind)
-    const matchup = boss ? (s.familiar === 2 ? 1.35 : 1) * relicPower(s, 5) : s.familiar === 3 ? 1.25 : 1
+    const variantMult = v && variant > 0 ? v.powerMult * relicPower(s, 10) : 1
+    const power = basePower * variantMult
+    const matchup = boss
+      ? (s.familiar === 2 ? 1.35 : 1) * relicPower(s, 5) * bossMagicMult(s)
+      : (s.familiar === 3 ? 1.25 : 1) * relicPower(s, 11)
     const value = Math.round(power * (critical ? 2 + (RELICS[6].pct / 100) * s.relics[6] : 1) * matchup)
     s.hp = Math.max(0, s.hp - value)
-    this.emit({ type: 'hit', floor, target, kind, fighter, value, critical })
+    let bonusGold = 0
+    if (v && v.hitGoldPct > 0) {
+      bonusGold = Math.max(1, Math.ceil(bounty(floor) * v.hitGoldPct * goldMultiplier(s) * relicPower(s, 10)))
+      this.earn(bonusGold)
+    }
+    this.emit({ type: 'hit', floor, target, kind, variant, fighter, value, critical, bonusGold })
     if (s.hp > 0) return
     const squad = formation(floor)
     const fast = boss && s.bossSeconds <= BOSS_BONUS_TIME
-    const loot = s.familiar === 1 || s.familiar === 7 ? 1.2 : 1
+    const loot = (s.familiar === 1 || s.familiar === 7 ? 1.2 : 1) * (boss ? relicPower(s, 12) : 1)
     const reward = Math.ceil(bounty(floor) * goldMultiplier(s) * loot / squad.length
       * (boss ? fast ? 5 : 3 : floor % 5 === 0 ? 2 : 1))
     this.earn(reward)
@@ -278,6 +312,22 @@ export class Game {
     if (target + 1 < squad.length) {
       s.target++
       s.hp = enemyLife(floor, s.target, s.tower)
+      return
+    }
+
+    const farming = floor < s.reached
+    if (farming) {
+      s.target = 0
+      s.hp = enemyLife(floor, 0, s.tower)
+      s.bossSeconds = 0
+      this.freeze = 0.25
+      for (const ally of this.army) {
+        ally.x = 0.15 + (ally.id % 5) * 0.026
+        ally.wait = Math.min(0.25, ally.wait)
+        ally.swing = 0
+      }
+      this.refresh()
+      this.emit({ type: 'floor', floor, chest: false, gems: 0, loop: true })
       return
     }
 
@@ -291,6 +341,7 @@ export class Game {
       this.army = []
     } else {
       s.floor++
+      s.reached = Math.max(s.reached, s.floor)
       s.target = 0
       s.hp = enemyLife(s.floor, 0, s.tower)
       s.bossSeconds = 0
@@ -356,7 +407,8 @@ export class Game {
       u.wait -= TICK
       u.age += TICK
       u.swing = Math.max(0, u.swing - TICK)
-      if (u.attacks <= 0 || u.age > 12) {
+      const ageCap = u.kind === 0 ? SLIME_VARIANTS[u.variant].ageCap : 12
+      if (u.attacks <= 0 || u.age > ageCap) {
         if (u.swing === 0) {
           this.army.splice(j--, 1)
           this.emit({ type: 'retire', fighter: u })
@@ -366,13 +418,13 @@ export class Game {
       const sprite = UNITS[u.kind].sprite
       const ranged = isRanged(sprite)
       const goal = enemyX(s.floor, s.target) - (ranged ? 0.31 : 0.12) - (u.id % 5) * 0.026
-      const speed = movement(u.kind)
+      const speed = movement(u.kind, u.variant)
       u.x = Math.min(goal, u.x + TICK * speed)
       if (u.x >= goal && u.wait <= 0 && u.age >= 0.23) {
-        u.wait = pace(s, u.kind)
+        u.wait = pace(s, u.kind, u.variant)
         u.attacks--
         u.swing = 0.19
-        this.hit(u.kind, u.id)
+        this.hit(u.kind, u.id, u.variant)
         if (this.freeze > 0 || s.summit) return
       }
     }

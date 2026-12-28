@@ -5,17 +5,17 @@ import type { ChestReward, Game } from './game.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  FAMILIARS, FAMILIAR_PERIOD, LEVEL_CAP, LEVEL_SPEED_CAP, LEVEL_SPEED_PCT, MARCH_PCT, OFFLINE_CAP, OFFLINE_FLOORS, OFFLINE_PCT,
+  FAMILIARS, FAMILIAR_PERIOD, LEVEL_CAP, OFFLINE_CAP,
   PRESTIGE_FLOOR, REBIRTH_PCT, RELICS, SUMMIT, UNITS, UNLOCKS, WORLD_NAMES, bondPower, canHire, cleared, deploymentBonus,
-  familiarCount, fmt, garrisonRate, isKnownUnit, maxDemons, milestoneAt, movement, nextMilestone, offlineReward, pace,
-  rebirthBonus, rebirthGems, rebirthStars, recordName, spawnPeriod, starsNeeded, startingGold, swings, timeText, unitPower,
-  unitCost, unlocksOnRebirth, world,
+  familiarCount, fmt, garrisonRate, isKnownUnit, maxDemons, milestoneAt, movement, nextMilestone, pace,
+  rebirthBonus, rebirthGems, rebirthStars, recordName, relicStatText, spawnPeriod, starsNeeded, startingGold, swings,
+  timeText, unitPower, unitCost, unlocksOnRebirth, world,
 } from './rules.ts'
 
 const line = (label: string, detail: string | number) =>
   `<div class="data"><span>${label}</span><b>${detail}</b></div>`
 const wide = (id: string, name: string) => `<button class="raised wide" id="${id}">${name}</button>`
-const absence = `閉じている間は通常の放置収入の${OFFLINE_PCT}%以下。最大${OFFLINE_CAP / 3600}時間、合計で現在の階の基本報酬${OFFLINE_FLOORS}階分までです。発動中の魔法の一時効果は含みません。`
+const absence = `閉じている間も最大${OFFLINE_CAP / 3600}時間までゴールドが貯まります。`
 const confirmButtons = (action: string) =>
   `<div class="button-pair"><button class="raised secondary" id="cancel">キャンセル</button>
     <button class="raised gold" id="accept">${action}</button></div>`
@@ -90,12 +90,12 @@ export class Dialogs {
       <p>塔か「スライムを召喚」をタップ。長押しで連続召喚できます。同時召喚数の上限に達するとロックされ、戦場のスライムが退場するまで新たに召喚できません。魔法タブの「召喚レベル」を上げると上限が増えます。</p>
       <h3>仲間が自動で戦う</h3>
       <p>ゴールドでスライムを強化し、魔物たちを雇いましょう。仲間は全${UNITS.length - 1}種。退場しても何度でも現れます。「強化」は長押しで連続購入、名前を押すと能力を確認できます。</p>
-      <p>Lv.10・25・50・100・250・500・1000…のキリの良いレベルは突破コストが高くなる代わりに、攻撃力が大きく跳ね上がります。顔の下のゲージが次の節目までの進み具合です。魔王軍は次に仲間になる1体だけが姿を見せ、その先はシルエットで隠れています。</p>
+      <p>Lv.10・25・50・100・500・1000…のキリの良いレベルは突破コストが高い代わりに、攻撃力が大きく上がります。</p>
       <h3 class="sheet-only">塔を広く見る</h3>
       <p class="sheet-only">開いているタブをもう一度押すか、メニューの上端を下へ引っ張ると、塔が画面いっぱいに広がります。どのタブを押してもメニューは戻ります。</p>
-      <h3>ボスには魔法を</h3>
-      <p>召喚ボタンの左で攻撃力、右で獲得ゴールドが一時的に上がります。5階ごとに宝箱、10階ごとにボスが出現。手に入れた宝箱をタップして開けると秘宝が手に入ります。ボスを30秒以内に倒すと魔晶石とゴールドが増えます。時間を過ぎても戦いは続きます。</p>
-      <p>仲間の出現速度は「魔物の行進」1レベルごとに+${MARCH_PCT}%。仲間自身も10レベルごとに+${LEVEL_SPEED_PCT}%（最大+${LEVEL_SPEED_CAP}%）されます。「群れの絆」は仲間の攻撃力の一部をスライムに加えます。</p>
+      <h3>ボスには魔法と下階周回を</h3>
+      <p>召喚ボタンの左で攻撃力、右で獲得ゴールドが一時的に上がります。5階ごとに宝箱、10階ごとにボスが出現。倒せないときは塔左上のボタンから下の階へ降りてゴールドを稼ぎ、強くなって再挑戦できます。</p>
+      <p>魔法「スライム変異」でレッド（速攻）・シルバー（長持ち）・ゴールド（金貨）・パープル（確定会心）の色違いスライムが出やすくなります。</p>
       <h3>${PRESTIGE_FLOOR}階のボスを倒したら</h3>
       <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると5階突破ごとに星を1個獲得。全員の攻撃力に転生1回につき${REBIRTH_PCT}%、星1個につき1%が加算されます。</p>
       <p>星を集めると新たな仲間を雇えるようになり、相棒が加わります。相棒は「転生」の相棒図鑑から1体を選んで交代できます。解放や交代で星は減りません。</p>
@@ -128,7 +128,7 @@ export class Dialogs {
       ${line('移動速度', (movement(index) / movement(3)).toFixed(2) + '倍')}
       ${level && level < LEVEL_CAP ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
       ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
-      ${locked ? wide('see-unlocks', '星で解放する仲間を見る') : level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level)) + ' G') : ''}
+      ${locked ? wide('see-unlocks', '星で解放する仲間を見る') : level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
       <p id="buy-help" class="fine"></p>`)
     if (locked) {
       el('see-unlocks').onclick = () => {
@@ -161,9 +161,8 @@ export class Dialogs {
     const s = this.hooks.game().s
     this.show(`${icon(6)}ゴールドと戦績`, `
       ${line('所持ゴールド', fmt(s.gold) + ' G')}
-      ${line('放置収入（戦闘中）', fmt(garrisonRate(s) * 60) + ' G / 分')}
-      ${line('留守中の上限', fmt(offlineReward(s, OFFLINE_CAP)) + ' G')}
-      <p class="fine">戦闘中は撃破報酬に加えて毎秒ゴールドが入ります。${absence}</p>
+      ${line('放置収入', fmt(garrisonRate(s) * 60) + ' G / 分')}
+      <p class="fine">${absence}</p>
       <h3>戦績</h3>${this.statBlock()}`)
   }
 
@@ -325,8 +324,8 @@ export class Dialogs {
   private showChestReward(reward: ChestReward) {
     const game = this.hooks.game()
     const relic = RELICS[reward.relic]
-    const beforePct = relic.pct * (reward.level - 1)
-    const afterPct = relic.pct * reward.level
+    const beforePct = Math.round(relic.pct * (reward.level - 1) * 10) / 10
+    const afterPct = Math.round(relic.pct * reward.level * 10) / 10
     const left = game.s.chests
     const badge = reward.first
       ? '<span class="chest-tag new">NEW!</span>'
@@ -340,7 +339,7 @@ export class Dialogs {
           <span class="relic-drop">${icon(relic.art, 'relic-img')}</span>
           ${badge}
           <strong class="chest-name">${relic.name}</strong>
-          <span class="chest-effect">${relic.effect} <b>+${fmt(beforePct)}% → +${fmt(afterPct)}%</b></span>
+          <span class="chest-effect">${relic.effect} <b>${relic.sign}${beforePct}% → ${relic.sign}${afterPct}%</b></span>
         </div>
         ${left > 0
           ? `<button id="chest-next" class="raised gold wide">次の宝箱を開ける（残り ${fmt(left)}個）</button>
@@ -392,7 +391,7 @@ export class Dialogs {
               <span>
                 <b>${relic.name}</b>
                 <small>${item.first ? '<em class="new-mark">NEW!</em> ' : ''}+${item.added}（Lv.${item.level}）</small>
-                <small class="loot-eff">${relic.effect} +${fmt(relic.pct * item.level)}%</small>
+                <small class="loot-eff">${relicStatText(item.relic, item.level)}</small>
               </span>
             </div>`
           }).join('')}
@@ -432,7 +431,6 @@ export class Dialogs {
       <p>留守の間、魔物たちがゴールドを集めてくれました。</p>
       ${line('放置時間', timeText(Math.min(OFFLINE_CAP, seconds)) + (seconds > OFFLINE_CAP ? '（上限）' : ''))}
       ${line('ゴールド獲得', '＋' + fmt(amount) + ' G')}
-      <p class="fine">${absence}</p>
       ${wide('continue', '塔へ戻る')}`)
     el('continue').onclick = () => this.sheet.close()
   }

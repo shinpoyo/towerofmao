@@ -32,6 +32,12 @@ const items = [
   [10, 657, 301, 249], [333, 637, 280, 291], [660, 632, 249, 302], [941, 637, 299, 295],
   [12, 945, 299, 287], [317, 958, 301, 250], [653, 944, 254, 282], [978, 934, 234, 303],
 ]
+const relics = [
+  [43, 36, 174, 185], [295, 27, 178, 206], [539, 27, 202, 206], [812, 25, 168, 208],
+  [55, 283, 146, 206], [279, 280, 209, 209], [556, 283, 186, 206], [816, 279, 161, 210],
+  [55, 536, 146, 209], [275, 531, 218, 218], [532, 532, 216, 217], [795, 543, 202, 198],
+  [27, 792, 201, 208], [291, 807, 186, 178], [539, 795, 202, 202], [795, 792, 202, 208],
+]
 
 // Prepare the 100px sprites once. The browser decodes a single sheet and only copies pixels.
 export async function prepareAtlas() {
@@ -40,7 +46,7 @@ export async function prepareAtlas() {
   const parts = []
   const rects = []
   for (const [file, regions] of [
-    ['army', units], ['legion', legion], ['monsters', monsters], ['familiars', familiars], ['items', items],
+    ['army', units], ['legion', legion], ['monsters', monsters], ['familiars', familiars], ['items', items], ['relics', relics],
   ]) {
     const { data, info } = await sharp(await readFile(`art/${file}.png`)).ensureAlpha().raw()
       .toBuffer({ resolveWithObject: true })

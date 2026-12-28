@@ -25,14 +25,14 @@ export function spend(game, mode) {
     return
   }
   for (let i = 0; i < MAGIC.length; i++) {
-    if (s.gold > 4 * spellCost(s, i) && (i === 3 || i === 4 || hold)) game.learn(i)
+    if (s.gold > 4 * spellCost(s, i) && (i === 3 || i === 4 || i === 7 || i === 8 || i === 9 || hold)) game.learn(i)
   }
   for (let n = 0; n < 80; n++) {
     let best = 0, unit = -1
     for (const i of byPrice) {
       const lvl = s.levels[i]
       if ((!hold && i === 0) || !canHire(s, i) || lvl >= LEVEL_CAP) continue
-      const price = unitCost(i, lvl)
+      const price = unitCost(i, lvl, s)
       if (price > s.gold) continue
       const score = (weight(s, i, lvl + 1, hold) - weight(s, i, lvl, hold)) / price
       if (score > best) {

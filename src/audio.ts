@@ -82,6 +82,11 @@ export class Sound {
     this.effect(880, 1108, 0.28, 0.058, 'sine', 0.14)
   }
 
+  variant() {
+    this.effect(660, 880, 0.09, 0.048, 'triangle', 0)
+    this.effect(990, 1320, 0.16, 0.052, 'sine', 0.055)
+  }
+
   chestOpen(first: boolean) {
     this.effect(523, 523, 0.26, 0.05, 'triangle', 0)
     this.effect(659, 659, 0.28, 0.048, 'triangle', 0.04)
@@ -97,7 +102,10 @@ export class Sound {
     const t = performance.now()
     switch (e.type) {
       case 'spawn':
-        if (e.kind === 0 && t - this.lastSpawn > 90) {
+        if (e.kind === 0 && e.variant > 0) {
+          this.variant()
+          this.lastSpawn = t
+        } else if (e.kind === 0 && t - this.lastSpawn > 90) {
           this.effect(180, 560, 0.19, 0.056, 'triangle')
           this.lastSpawn = t
         }

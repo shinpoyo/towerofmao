@@ -3,7 +3,7 @@ import {
 } from './castle.ts'
 import { Game, enemyX } from './game.ts'
 import type { GameEvent } from './game.ts'
-import { BOSS_BONUS_TIME, FAMILIARS, SUMMIT, UNITS, enemyLife, fmt, formation, isRanged } from './rules.ts'
+import { BOSS_BONUS_TIME, FAMILIARS, SLIME_VARIANTS, SUMMIT, UNITS, enemyLife, fmt, formation, isRanged } from './rules.ts'
 import type { Options } from './save.ts'
 import type { Art } from './sprites.ts'
 
@@ -186,10 +186,17 @@ export class Scene {
         this.emit('star', floor, start, WALK - 32, (x - start) / 0.2, 95, 0.25, ally.color, 3)
         this.scatter(floor, start, WALK - 32, [ally.color, '#ffeda7'], 5)
       }
+      if (event.bonusGold && this.options.motion) {
+        this.emit('coin', floor, x, WALK - 12, (Math.random() - 0.5) * 20, -32, 0.55, '', 5)
+        this.emit('reward', floor, x + 8, WALK - 18, 0, -14, 0.72, '#ffe579', 8, '+' + fmt(event.bonusGold))
+      }
       if (this.time - this.lastHit > 0.105) {
         this.flash.set(`${floor}-${target}`, 0.06)
         if (this.options.motion) {
-          this.scatter(floor, x - 5, WALK - 11, critical ? blood : purple, critical ? 9 : 4)
+          const hitColors = event.kind === 0 && event.variant > 0
+            ? [SLIME_VARIANTS[event.variant].color, '#fff7d4']
+            : critical ? blood : purple
+          this.scatter(floor, x - 5, WALK - 11, hitColors, critical ? 9 : 4)
           this.emit('cut', floor, x - 4, WALK - 12, 0, 0, 0.15, critical ? '#fff193' : '#ffeefc', critical ? 14 : 9)
         }
         this.lastHit = this.time
@@ -217,7 +224,13 @@ export class Scene {
     }
     if (event.type === 'spawn') {
       this.flare = event.kind === 0 ? 0.28 : 0.14
-      this.scatter(s.floor, xAt(event.x), WALK - 8, purple, 6)
+      if (event.kind === 0 && event.variant > 0) {
+        const v = SLIME_VARIANTS[event.variant]
+        this.scatter(s.floor, xAt(event.x), WALK - 10, [v.color, '#fffbe0', '#ffffff'], 12)
+        this.emit('reward', s.floor, xAt(event.x) + 4, WALK - 24, 0, -13, 0.95, v.color, 9, v.tag)
+      } else {
+        this.scatter(s.floor, xAt(event.x), WALK - 8, purple, 6)
+      }
     }
     if (event.type === 'retire') {
       const u = event.fighter
@@ -243,7 +256,12 @@ export class Scene {
         this.shake = Math.max(this.shake, 0.14)
       }
       if (event.gems) this.shake = 0.25
-      this.pulse = 0.45
+      this.pulse = event.loop ? 0.14 : 0.45
+    }
+    if (event.type === 'travel') {
+      this.effects = []
+      this.flash.clear()
+      this.pulse = 0.2
     }
     if (event.type === 'rebirth') this.clear()
     if (event.type === 'familiar') this.scatter(s.floor, xAt(0.17), WALK - 32, [FAMILIARS[event.index].color, '#fff'], 16)
@@ -282,14 +300,15 @@ export class Scene {
     }
   }
 
-  private figure(id: number, x: number, y: number, height: number, bob: number, flash = 0, flip = false) {
+  private figure(id: number, x: number, y: number, height: number, bob: number, flash = 0, flip = false, variant = 0) {
     const c = this.ctx
     const floating = id === 2 || id === 15 || id === 16 || id === 31 || id === 33 || id === 41
     this.rect(Math.round(x - height * 0.44), Math.round(y - 1), Math.round(height * 0.88), 2, '#08071382')
     const lift = floating ? 5 + bob * 1.6 : bob
     const by = y - lift
     const cy = id === 1 ? height - Math.max(0, 2 - lift) * 0.5 : height
-    this.sprite(this.art.units[id], x, by, cy, flip)
+    const sprite = id === 1 && variant > 0 ? this.art.slimes[variant] : this.art.units[id]
+    this.sprite(sprite, x, by, cy, flip)
     if (flash > 0) {
       c.save()
       c.globalAlpha *= Math.min(0.84, flash * 14)
@@ -365,7 +384,7 @@ export class Scene {
       const pct = active && i === first ? s.hp / enemyLife(floor, i, s.tower) : 1
       this.bar(x, boss ? 4 : WALK - h - 6, boss ? 45 : 22, pct, boss)
     }
-    if (floor % 5 === 0) this.sprite(this.art.items[2], boss ? 201 : 212, WALK, 12)
+    if (floor % 5 === 0 && floor >= s.reached) this.sprite(this.art.items[2], boss ? 201 : 212, WALK, 12)
     if (active && boss) {
       const left = Math.max(0, Math.ceil(BOSS_BONUS_TIME - s.bossSeconds))
       this.text(left ? `${left}s` : 'BOSS', 132, 10, 10, '#ffdc85')
@@ -402,16 +421,26 @@ export class Scene {
           : goal - 0.108 - rank * spacing
         const pos = bound(Math.min(position, u.x + 0.045) + (lane - 1) * 0.009, 0.12, goal - 0.095)
         const x = xAt(pos) + Math.sin(Math.PI * Math.min(1, swing * 0.8)) * 5
-        const stride = this.options.motion ? Math.abs(Math.sin(9.5 * t + u.id * 2)) : 0
+        const strideRate = id === 1 && u.variant === 1 ? 14 : 9.5
+        const stride = this.options.motion ? Math.abs(Math.sin(strideRate * t + u.id * 2)) : 0
         const y = packed ? WALK - 12 + lane * 6 : WALK - 5 + lane * 2.7
         const rise = this.options.motion ? Math.max(0, 1 - u.age / 0.2) : 0
         this.ctx.save()
         this.ctx.globalAlpha = 1 - rise * 0.6
-        this.figure(id, x, y - rise * 4, h, stride * (id === 1 ? 4 : 1.6))
+        this.figure(id, x, y - rise * 4, h, stride * (id === 1 ? 4 : 1.6), 0, false, u.variant)
+        if (id === 1 && u.variant > 0 && this.options.motion) {
+          const glint = Math.sin(t * 7 + u.id * 1.9)
+          if (glint > 0.65) {
+            const gx = Math.round(x + 3), gy = Math.round(y - h + 1)
+            this.rect(gx - 1, gy, 3, 1, SLIME_VARIANTS[u.variant].color)
+            this.rect(gx, gy - 1, 1, 3, '#ffffff')
+          }
+        }
         if (swing && (isRanged(id) || (pos < goal - 0.26 && (id === 0 || id === 1)))) {
           const fx = this.snap(x + (xAt(goal) - x) * (1 - swing))
           const fy = this.snap(y - 13 - 7 * Math.sin(swing * Math.PI))
-          this.rect(fx, fy, 6, 2, id === 5 ? '#ff8048' : id === 0 ? '#cd6dff' : id === 1 ? '#64e5ff' : '#58f4ff')
+          const shot = id === 1 ? SLIME_VARIANTS[u.variant].color : id === 5 ? '#ff8048' : id === 0 ? '#cd6dff' : '#58f4ff'
+          this.rect(fx, fy, 6, 2, shot)
           this.rect(fx + 3, fy, 3, 1, '#fff6ed')
         }
         this.ctx.restore()
@@ -600,8 +629,10 @@ export class Scene {
       this.rect(x - 1, 15, 2, 6, '#c46b43')
       this.rect(x - 2, 17, 4, 2, top)
     }
-    const floor = this.getGame().s.floor
-    this.text(`${floor}F`, 132, 19, floor >= 1000 ? 18 : 21, '#ffdf88', 1.2)
+    const s = this.getGame().s
+    const floor = s.floor
+    const farming = floor < s.reached
+    this.text(`${floor}F`, 132, 19, floor >= 1000 ? 18 : 21, farming ? '#9ef0ff' : '#ffdf88', 1.2)
   }
 
   // Top edge of a storey on the canvas.

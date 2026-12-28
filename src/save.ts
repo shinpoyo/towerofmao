@@ -1,5 +1,5 @@
 import {
-  CONTRACT_CAP, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, SUMMIT, UNITS,
+  CONTRACT_CAP, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, RELICS, SUMMIT, UNITS,
   canHire, cleared, enemyLife, familiarCount, formation, freshGame,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -49,17 +49,21 @@ export function decode(raw: string | null): Snapshot | null {
     if (!s || (s.version !== 1 && s.version !== 2) || !valid(data.saved, Number.MAX_SAFE_INTEGER)) return null
     if (typeof s.summit !== 'boolean' || typeof s.started !== 'boolean') return null
     if (!valid(s.floor, SUMMIT, true, 1) || !valid(s.target, formation(s.floor).length - 1)) return null
-    if (s.summit && (s.floor !== SUMMIT || s.hp !== 0)) return null
+    if (s.reached === undefined) s.reached = s.floor
+    if (!valid(s.reached, SUMMIT, true, s.floor)) return null
+    if (s.summit && (s.floor !== SUMMIT || s.reached !== SUMMIT || s.hp !== 0)) return null
     if (!valid(s.bossSeconds, 1e12, false) || !valid(s.seconds, 1e12, false)) return null
     if (!valid(s.gold, 1e280, false) || !valid(s.earned, 1e280, false)) return null
     if (![s.gems, s.kills, s.summons, s.rebirths].every(v => valid(v, Number.MAX_SAFE_INTEGER))) return null
     s.autoTrain = s.autoTrain === true && s.rebirths > 0
     if (!valid(s.seed, 0xffffffff)) return null
-    if (!vector(s.relics, Array(8).fill(1e9))) return null
+    if (!Array.isArray(s.relics) || (s.relics.length !== 8 && s.relics.length !== RELICS.length)) return null
+    if (s.relics.length < RELICS.length) s.relics = [...s.relics, ...Array(RELICS.length - s.relics.length).fill(0)]
+    if (!vector(s.relics, Array(RELICS.length).fill(1e9))) return null
     if (s.chests === undefined) s.chests = 0
     if (!valid(s.chests, 1e9)) return null
     if (!vector(s.blessings, Array(3).fill(CONTRACT_CAP))) return null
-    if (!vector(s.active, DURATION, false) || !vector(s.cooldown, COOLDOWN, false)) return null
+    if (!vector(s.active, DURATION.map(d => d * 2), false) || !vector(s.cooldown, COOLDOWN.map(c => c * 2), false)) return null
     const minimumStars = s.rebirths * (PRESTIGE_FLOOR / 5)
     if (s.version === 1) {
       if (!Array.isArray(s.levels) || ![8, 16].includes(s.levels.length)) return null
@@ -72,6 +76,8 @@ export function decode(raw: string | null): Snapshot | null {
       s.tower = 1
       s.familiar = s.rebirths ? 0 : -1
       s.version = 2
+    } else if (Array.isArray(s.magic) && s.magic.length === 6) {
+      s.magic = [...s.magic, ...Array(MAGIC.length - s.magic.length).fill(0)]
     }
     if (!vector(s.magic, MAGIC.map(m => m.cap))) return null
     if (!valid(s.stars, s.rebirths ? Number.MAX_SAFE_INTEGER : 0, true, minimumStars)) return null

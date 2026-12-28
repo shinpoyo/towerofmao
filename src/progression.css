@@ -16,7 +16,12 @@
 .sealed .buy, .mystery .buy { gap: 3px; }
 .sealed .buy svg, .mystery .buy svg { width: 16px; height: 16px; color: #b3a6cc; }
 .sealed .buy span, .mystery .buy span { color: #ffdf93; font: 19px/1 var(--num); }
-.mystery:not(.sealed) .buy span { color: #b8aed0; font-size: 15px; font-family: var(--font); }
+.mystery:not(.sealed) .buy svg { width: 22px; height: 22px; }
+.mystery:not(.sealed) .face, .mystery:not(.sealed) .detail { cursor: default; }
+.mystery:not(.sealed) .face:active, .mystery:not(.sealed) .detail:active { transform: none; }
+@media (hover: hover) and (pointer: fine) {
+  .mystery:not(.sealed) .face:hover, .mystery:not(.sealed) .detail:hover { filter: none; }
+}
 .mystery .face img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
 .mystery-unlock img, .milestone.unknown .goal-art img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
 .revealed-ally { animation: chest-fade 220ms var(--ease) both; }
@@ -185,6 +190,46 @@
   .rebirth { padding: 5px 10px 9px; }
   .rebirth .raised { margin-top: 5px; }
   .forecast { margin-top: 4px; }
+}
+
+/* Floor retreat / farming buttons on the upper-left corner of the tower. */
+.floor-nav {
+  position: absolute; z-index: 6; top: 8px; left: 14px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  pointer-events: none;
+}
+.floor-btn {
+  pointer-events: auto; min-height: 38px; padding: 5px 11px;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  font-size: 13px; font-weight: 700; color: #ece2ff; letter-spacing: .03em;
+  --rim: #8e74a8; --shadow: #3d2c54;
+  background: linear-gradient(160deg, #32264de8, #201835e8);
+  border-width: 2px; border-radius: 7px;
+  box-shadow: inset 0 2px var(--rim), inset 0 -2px var(--shadow), 0 3px 0 #0e081a;
+  text-shadow: 0 1px #12091f;
+}
+.floor-btn .floor-arrow { font-size: 11px; color: #ffdc82; }
+.floor-btn.nudge {
+  --rim: #ffd97d; color: #fff4d2;
+  background: linear-gradient(160deg, #5c3252f0, #341d3ef0);
+  box-shadow: inset 0 2px #ffdf8c, inset 0 -2px #6b313a, 0 3px 0 #0e081a, 0 0 12px #ffc85866;
+}
+.floor-front {
+  --rim: #ffe28c; --shadow: #7a3e22; color: #fff8de;
+  background: linear-gradient(160deg, #c7742cf2, #9b4b22f2);
+  box-shadow: inset 0 2px #ffe28c, inset 0 -3px #6b3019, 0 3px 0 #10081c, 0 0 12px #ffae4255;
+}
+.floor-front .floor-arrow { color: #fff3b8; }
+@media (max-width: 820px), (orientation: landscape) and (max-height: 530px) {
+  .floor-nav {
+    top: calc(var(--head) + env(safe-area-inset-top) + 8px); left: 8px;
+    flex-direction: row; align-items: center; gap: 5px;
+  }
+  .floor-btn { min-height: 36px; padding: 4px 9px; font-size: 12px; gap: 4px; }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .floor-nav { top: calc(var(--head) + env(safe-area-inset-top) + 6px); left: 8px; }
+  .floor-btn { min-height: 32px; padding: 3px 8px; font-size: 11px; }
 }
 
 /* Unopened treasure chest button floating cleanly over the upper-right corner of the tower. */

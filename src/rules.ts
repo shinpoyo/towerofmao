@@ -91,28 +91,67 @@ export const UNLOCKS = [
   ...UNITS.map((u, i) => ({ stars: starsNeeded(i), name: u.name, sprite: u.sprite, type: '仲間' })).filter(u => u.stars),
 ].sort((a, b) => a.stars - b.stars)
 
-export const MAGIC = [
-  { name: '魔王の怒り', art: 4, cost: 180, scale: 4.2, cap: 20 },
-  { name: '黄金の雨',   art: 5, cost: 260, scale: 4.2, cap: 20 },
-  { name: '召喚レベル', art: 8, cost: 600, scale: 6.8, cap: 10 },
-  { name: '魔物の行進', art: 12, cost: 900, scale: 5.2, cap: 12 },
-  { name: '魔軍の紋章', art: 9,  cost: 42000,  scale: 6.5, cap: 10 },
-  { name: '群れの絆',   art: 11, cost: 640000, scale: 9,   cap: 10 },
+export const SLIME_VARIANTS = [
+  { id: 0, name: 'スライム',         tag: '',         color: '#64e5ff', paceMult: 1,    swingsMult: 1,   swingsAdd: 0, powerMult: 1,    moveMult: 1,    ageCap: 12, critAlways: false, hitGoldPct: 0,    weight: 0 },
+  { id: 1, name: 'レッドスライム',   tag: 'レッド!',   color: '#ff6959', paceMult: 0.55, swingsMult: 1,   swingsAdd: 2, powerMult: 1.05, moveMult: 1.25, ageCap: 12, critAlways: false, hitGoldPct: 0,    weight: 35 },
+  { id: 2, name: 'シルバースライム', tag: 'シルバー!', color: '#dce8ff', paceMult: 1,    swingsMult: 2.5, swingsAdd: 0, powerMult: 1.15, moveMult: 0.95, ageCap: 26, critAlways: false, hitGoldPct: 0,    weight: 35 },
+  { id: 3, name: 'ゴールドスライム', tag: 'ゴールド!', color: '#ffe266', paceMult: 0.9,  swingsMult: 1.2, swingsAdd: 0, powerMult: 1.1,  moveMult: 1.1,  ageCap: 14, critAlways: false, hitGoldPct: 0.05, weight: 18 },
+  { id: 4, name: 'パープルスライム', tag: 'パープル!', color: '#d58cff', paceMult: 0.95, swingsMult: 1,   swingsAdd: 0, powerMult: 1.35, moveMult: 1.05, ageCap: 12, critAlways: true,  hitGoldPct: 0,    weight: 12 },
 ] as const
+
+export function pickSlimeVariant(roll: number) {
+  let cursor = roll * 100
+  for (let i = 1; i < SLIME_VARIANTS.length; i++) {
+    cursor -= SLIME_VARIANTS[i].weight
+    if (cursor < 0) return i
+  }
+  return 1
+}
+
+// Keep indices 0..5 stable for existing saves. MAGIC_ORDER controls shop presentation order.
+export const MAGIC = [
+  { name: '魔王の怒り',   art: 4,  cost: 180,    scale: 4.2, cap: 20 },
+  { name: '黄金の雨',     art: 5,  cost: 260,    scale: 4.2, cap: 20 },
+  { name: '召喚レベル',   art: 30, cost: 600,    scale: 6.8, cap: 10 },
+  { name: '魔物の行進',   art: 31, cost: 900,    scale: 5.2, cap: 12 },
+  { name: '魔軍の紋章',   art: 28, cost: 42000,  scale: 6.5, cap: 10 },
+  { name: '群れの絆',     art: 29, cost: 640000, scale: 9,   cap: 10 },
+  { name: 'スライム変異', art: 24, cost: 1400,   scale: 4.5, cap: 10 },
+  { name: '会心の秘術',   art: 25, cost: 4800,   scale: 5.0, cap: 10 },
+  { name: '討伐の印',     art: 26, cost: 18000,  scale: 5.5, cap: 10 },
+  { name: '練成の術',     art: 27, cost: 160000, scale: 6.5, cap: 10 },
+] as const
+
+export const MAGIC_ORDER = [0, 1, 2, 3, 6, 7, 8, 4, 9, 5] as const
 
 export const RELICS = [
-  { name: '覇王の冠',     art: 8,  effect: '全員の攻撃力',     pct: 5 },
-  { name: '紅蓮の短剣',   art: 9,  effect: 'スライムの攻撃力', pct: 10 },
-  { name: '翠玉の首飾り', art: 10, effect: '獲得ゴールド',     pct: 6 },
-  { name: '戦鬼の小手',   art: 11, effect: '仲間の攻撃力',     pct: 10 },
-  { name: '天翔ける靴',   art: 12, effect: '攻撃速度',         pct: 3 },
-  { name: '征服の角笛',   art: 13, effect: 'ボスへのダメージ', pct: 12 },
-  { name: '星読みの珠',   art: 14, effect: '会心ダメージ',     pct: 15 },
-  { name: '宵の砂時計',   art: 15, effect: '魔法の再使用速度', pct: 5 },
+  { name: '覇王の冠',         art: 8,  effect: '全員の攻撃力',         pct: 5,   cap: 0,  sign: '+' },
+  { name: '紅蓮の短剣',       art: 9,  effect: 'スライムの攻撃力',     pct: 10,  cap: 0,  sign: '+' },
+  { name: '翠玉の首飾り',     art: 10, effect: '獲得ゴールド',         pct: 6,   cap: 0,  sign: '+' },
+  { name: '戦鬼の小手',       art: 11, effect: '仲間の攻撃力',         pct: 10,  cap: 0,  sign: '+' },
+  { name: '天翔ける靴',       art: 12, effect: '攻撃速度',             pct: 3,   cap: 50, sign: '+' },
+  { name: '征服の角笛',       art: 13, effect: 'ボスへのダメージ',     pct: 12,  cap: 0,  sign: '+' },
+  { name: '星読みの珠',       art: 14, effect: '会心ダメージ',         pct: 15,  cap: 0,  sign: '+' },
+  { name: '宵の砂時計',       art: 15, effect: '魔法の再使用速度',     pct: 5,   cap: 0,  sign: '+' },
+  { name: '魔導の指輪',       art: 16, effect: '魔法の持続時間',       pct: 4,   cap: 25, sign: '+' },
+  { name: '疾風の羽根',       art: 17, effect: '仲間の出現速度',       pct: 2,   cap: 30, sign: '+' },
+  { name: '紅玉のブローチ',   art: 18, effect: '色違いスライム効果',   pct: 15,  cap: 0,  sign: '+' },
+  { name: '白銀の徽章',       art: 19, effect: '通常の敵へのダメージ', pct: 10,  cap: 0,  sign: '+' },
+  { name: '黄金の杯',         art: 20, effect: 'ボス撃破ゴールド',     pct: 15,  cap: 0,  sign: '+' },
+  { name: '賢者の天秤',       art: 21, effect: '強化コスト軽減',       pct: 1,   cap: 25, sign: '-' },
+  { name: '幸運のクローバー', art: 22, effect: '会心率',               pct: 0.5, cap: 30, sign: '+' },
+  { name: '星屑の羅針盤',     art: 23, effect: '転生時の魔晶石',       pct: 8,   cap: 0,  sign: '+' },
 ] as const
 
-export const SPEED_RELIC_CAP = 50
+export const SPEED_RELIC_CAP = RELICS[4].cap
 export const SPEED_MULT_CAP = 2.5
+
+export function relicStatText(i: number, level: number) {
+  const r = RELICS[i]
+  const effective = r.cap ? Math.min(r.cap, level) : level
+  const amount = Math.round(r.pct * effective * 10) / 10
+  return `${r.effect} ${r.sign}${amount}%${r.cap && level >= r.cap ? '（最大）' : ''}`
+}
 
 export const BLESSINGS = [
   { name: '闇の契約',   art: 8,  effect: '全員の攻撃力', pct: 8 },
@@ -165,7 +204,12 @@ export const LEVEL_SPEED_PCT = 2
 export const LEVEL_SPEED_CAP = 60
 export const EMBLEM_PCT = 4
 export const BOND_PCT = 0.5
-export const OFFLINE_CAP = 2 * 3600
+export const VARIANT_BASE_PCT = 1
+export const VARIANT_STEP_PCT = 2
+export const CRIT_MAGIC_PCT = 1.5
+export const BOSS_MAGIC_PCT = 5
+export const DISCOUNT_MAGIC_PCT = 2
+export const OFFLINE_CAP = 8 * 3600
 export const OFFLINE_PCT = 2
 export const OFFLINE_FLOORS = 3
 export const TICK = 1 / 30
@@ -179,6 +223,7 @@ export interface Progress {
   started: boolean
   autoTrain: boolean
   floor: number
+  reached: number
   target: number
   hp: number
   bossSeconds: number
@@ -249,7 +294,7 @@ export function bounty(floor: number) {
 
 export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Progress {
   return {
-    version: 2, started: false, autoTrain: false, floor: 1, target: 0, hp: enemyLife(1), bossSeconds: 0, summit: false,
+    version: 2, started: false, autoTrain: false, floor: 1, reached: 1, target: 0, hp: enemyLife(1), bossSeconds: 0, summit: false,
     levels: UNITS.map((_, i) => Number(i < 2)), magic: MAGIC.map(() => 0), relics: Array(RELICS.length).fill(0), chests: 0,
     blessings: [0, 0, 0], active: [0, 0], cooldown: [0, 0],
     gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, familiar: -1, tower: 1,
@@ -258,7 +303,7 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
 }
 
 export function relicPower(s: Progress, i: number) {
-  return 1 + s.relics[i] * RELICS[i].pct / 100
+  return 1 + (s.relics[i] ?? 0) * RELICS[i].pct / 100
 }
 
 export function blessingPower(s: Progress, i: number) {
@@ -270,6 +315,31 @@ export function spellPower(s: Progress, i: number) {
   return Math.round(base * (s.familiar === 6 ? 125 : 100)) / 100
 }
 
+export function spellDuration(s: Progress, i: number) {
+  return DURATION[i] * Math.min(2, relicPower(s, 8))
+}
+
+export function variantChance(s: Progress) {
+  return (VARIANT_BASE_PCT + s.magic[6] * VARIANT_STEP_PCT) / 100
+}
+
+export function critChance(s: Progress) {
+  const base = s.familiar === 4 ? 0.16 : 0.1
+  const magic = (s.magic[7] ?? 0) * CRIT_MAGIC_PCT / 100
+  const relic = Math.min(RELICS[14].cap, s.relics[14] ?? 0) * RELICS[14].pct / 100
+  return Math.min(0.85, base + magic + relic)
+}
+
+export function bossMagicMult(s: Progress) {
+  return 1 + (s.magic[8] ?? 0) * BOSS_MAGIC_PCT / 100
+}
+
+export function costDiscount(s: Progress) {
+  const relicOff = Math.min(RELICS[13].cap, s.relics[13] ?? 0) * RELICS[13].pct / 100
+  const magicOff = (s.magic[9] ?? 0) * DISCOUNT_MAGIC_PCT / 100
+  return (1 - relicOff) * (1 - magicOff)
+}
+
 export function goldMultiplier(s: Progress, withMagic = true) {
   return relicPower(s, 2) * blessingPower(s, 1)
     * (withMagic && s.active[1] > 0 ? spellPower(s, 1) : 1)
@@ -279,25 +349,30 @@ export function maxDemons(s: Progress) {
   return 5 + s.magic[2]
 }
 
-export function pace(s: Progress, i: number) {
-  return UNITS[i].interval / Math.min(SPEED_MULT_CAP, relicPower(s, 4))
+export function pace(s: Progress, i: number, variant = 0) {
+  const mult = i === 0 ? SLIME_VARIANTS[variant].paceMult : 1
+  return UNITS[i].interval * mult / Math.min(SPEED_MULT_CAP, relicPower(s, 4))
 }
 
 // Faster attacks grant more strikes per visit, keeping each ally on screen for a useful time.
-export function swings(s: Progress, i: number) {
-  return Math.round(UNITS[i].swings * Math.min(SPEED_MULT_CAP, relicPower(s, 4)))
+export function swings(s: Progress, i: number, variant = 0) {
+  const base = Math.round(UNITS[i].swings * Math.min(SPEED_MULT_CAP, relicPower(s, 4)))
+  if (i !== 0 || !variant) return base
+  const v = SLIME_VARIANTS[variant]
+  return Math.round(base * v.swingsMult) + v.swingsAdd
 }
 
 export function deploymentBonus(s: Progress, i: number) {
-  return Math.min(LEVEL_SPEED_CAP, Math.floor(s.levels[i] / 10) * LEVEL_SPEED_PCT) + s.magic[3] * MARCH_PCT
+  const relic = Math.min(RELICS[9].cap, s.relics[9] ?? 0) * RELICS[9].pct
+  return Math.min(LEVEL_SPEED_CAP, Math.floor(s.levels[i] / 10) * LEVEL_SPEED_PCT) + s.magic[3] * MARCH_PCT + relic
 }
 
 export function spawnPeriod(s: Progress, i: number) {
   return UNITS[i].cycle / (1 + deploymentBonus(s, i) / 100)
 }
 
-export function movement(i: number) {
-  if (!i) return 0.89
+export function movement(i: number, variant = 0) {
+  if (!i) return 0.89 * SLIME_VARIANTS[variant].moveMult
   const sprite = UNITS[i].sprite
   if ([2, 17, 22, 33, 37, 45].includes(sprite)) return 0.65
   if ([7, 19, 35, 39, 42, 43].includes(sprite)) return 0.43
@@ -342,11 +417,12 @@ export function rankProgress(level: number) {
   return Math.max(0, Math.min(1, (level - from) / (next.level - from)))
 }
 
-export function unitCost(i: number, level: number) {
-  if (level === 0) return UNITS[i].hire
+export function unitCost(i: number, level: number, s?: Progress) {
+  const discount = s ? costDiscount(s) : 1
+  if (level === 0) return Math.max(1, Math.ceil(UNITS[i].hire * discount))
   const milestone = milestoneAt(level + 1)
   const factor = milestone ? milestone.costMult : 1
-  return Math.ceil(UNITS[i].baseCost * CYCLE_COST ** (level - 1) * factor)
+  return Math.max(1, Math.ceil(UNITS[i].baseCost * CYCLE_COST ** (level - 1) * factor * discount))
 }
 
 export function quote(s: Progress, i: number, batch: number) {
@@ -355,9 +431,9 @@ export function quote(s: Progress, i: number, batch: number) {
   // Recruiting and upgrading are distinct. MAX always shows at least the next price.
   const limit = level ? Math.min(batch, LEVEL_CAP - level) : 1
   let amount = 1
-  let price = unitCost(i, level)
+  let price = unitCost(i, level, s)
   while (amount < limit) {
-    const next = unitCost(i, level + amount)
+    const next = unitCost(i, level + amount, s)
     if (batch === Infinity && price + next > s.gold) break
     price += next
     amount++
@@ -371,11 +447,17 @@ export function spellCost(s: Progress, i: number) {
 
 // What the shop says about a spell: the effect, its strength now, and its strength one level later.
 export function magicStep(s: Progress, i: number) {
-  const effect = ['全員の攻撃力', '獲得ゴールド', '同時召喚数', '仲間の出現速度', '全員の攻撃力', '仲間からスライムへ'][i]
+  const effect = [
+    '全員の攻撃力', '獲得ゴールド', '同時召喚数', '仲間の出現速度',
+    '全員の攻撃力', '仲間からスライムへ', '色違い出現率', '会心率', 'ボスへのダメージ', '強化コスト軽減',
+  ][i]
   const strength = (p: Progress) => {
     if (i < 2) return `×${spellPower(p, i)}`
     if (i === 2) return maxDemons(p) + '体'
-    const pct = Math.round(p.magic[i] * (i === 3 ? MARCH_PCT : i === 4 ? EMBLEM_PCT : BOND_PCT) * 10) / 10
+    if (i === 6) return `${VARIANT_BASE_PCT + p.magic[6] * VARIANT_STEP_PCT}%`
+    if (i === 9) return `-${p.magic[9] * DISCOUNT_MAGIC_PCT}%`
+    const per = i === 3 ? MARCH_PCT : i === 4 ? EMBLEM_PCT : i === 5 ? BOND_PCT : i === 7 ? CRIT_MAGIC_PCT : BOSS_MAGIC_PCT
+    const pct = Math.round(p.magic[i] * per * 10) / 10
     return `+${pct}%`
   }
   const next = { ...s, magic: s.magic.map((level, j) => i === j ? level + 1 : level) }
@@ -399,12 +481,12 @@ export function contractQuote(s: Progress, i: number, batch: number) {
 }
 
 export function cleared(s: Progress) {
-  return s.summit ? SUMMIT : s.floor - 1
+  return s.summit ? SUMMIT : Math.max(s.floor, s.reached) - 1
 }
 
 export function rebirthGems(s: Progress) {
   const n = Math.floor(cleared(s) / 10)
-  return cleared(s) >= PRESTIGE_FLOOR ? n * n : 0
+  return cleared(s) >= PRESTIGE_FLOOR ? Math.round(n * n * relicPower(s, 15)) : 0
 }
 
 export function rebirthStars(s: Progress, preview = false) {
