@@ -4,14 +4,13 @@ import type { Place, Prize } from './goals.ts'
 import { el, setText } from './menu.ts'
 import { fmt } from './rules.ts'
 import type { Options } from './save.ts'
-import { STONE, hydrateImages, icon } from './sprites.ts'
+import { GEM, hydrateImages, icon } from './sprites.ts'
 import type { Art } from './sprites.ts'
 
 const PRIZES: Record<Prize, { art: number, name: string }> = {
   gold: { art: 6, name: 'ゴールド' },
-  gem: { art: 7, name: '魔晶石' },
+  gem: { art: GEM, name: '魔晶石' },
   chest: { art: 2, name: '宝箱' },
-  stone: { art: STONE, name: '進化の石' },
 }
 const EASE = 'cubic-bezier(.23,1,.32,1)'
 

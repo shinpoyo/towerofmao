@@ -151,7 +151,7 @@
 #dialog-body:has(.evolvers) { display: flex; flex-direction: column; }
 #dialog-body:has(.evolvers) > * { flex: none; }
 #dialog-body > .evolvers:has(:nth-child(13)) { flex: 0 1 auto; min-height: 118px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-#stones { white-space: nowrap; }
+#evolve-gems { white-space: nowrap; }
 .evolvers .companion { position: relative; padding: 3px 0; min-height: 58px; justify-content: center; }
 .evolvers .companion img { width: 44px; height: 44px; }
 .evolvers .companion img[data-stage] { width: 50px; height: 50px; }

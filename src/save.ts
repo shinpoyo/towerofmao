@@ -1,7 +1,7 @@
 import {
   CONTRACT_CAP, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS, STAGE_CAP,
-  SUMMIT, UNITS, canHire, cleared, enemyLife, familiarCount, formation, freshGame, frontierLife, opponentLife, opponents,
-  skyTime, starsNeeded,
+  STONE_TO_GEMS, SUMMIT, UNITS, canHire, cleared, enemyLife, familiarCount, formation, freshGame, frontierLife, opponentLife,
+  opponents, skyTime, starsNeeded,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import { RETURNING, goalAt } from './goals.ts'
@@ -42,11 +42,12 @@ function vector(value: unknown, limits: readonly number[], integer = true): valu
     && limits.every((limit, i) => valid(value[i], limit, integer))
 }
 
-// Saves from before evolution receive the stones that their past rebirths would have brought, and remember the
-// allies that such a fortune must have hired.
+// Saves from before evolution receive gems in place of the stones their past rebirths would have brought,
+// and remember the allies that such a fortune must have hired.
 function addEvolution(s: Progress) {
   const minimum = PRESTIGE_FLOOR / 5 * s.rebirths
-  s.stones = 4 * s.rebirths + Math.floor((s.stars - minimum) / 10)
+  const legacyStones = 4 * s.rebirths + Math.floor((s.stars - minimum) / 10)
+  s.gems = Math.min(Number.MAX_SAFE_INTEGER, s.gems + legacyStones * STONE_TO_GEMS)
   s.evolved = UNITS.map(() => 0)
   s.met = UNITS.map((u, i) => Number(s.levels[i] > 0 || s.rebirths > 0 && !starsNeeded(i) && u.hire * 20 <= s.earned))
   s.goal = s.rebirths || s.reached > 10 ? RETURNING : 0
@@ -80,7 +81,7 @@ export function decode(raw: string | null): Snapshot | null {
     if (![s.gems, s.kills, s.summons, s.rebirths].every(v => valid(v, Number.MAX_SAFE_INTEGER))) return null
     s.autoTrain = s.autoTrain === true && s.rebirths > 0
     if (!valid(s.seed, 0xffffffff)) return null
-    if (!Array.isArray(s.relics) || ![8, 16, RELICS.length].includes(s.relics.length)) return null
+    if (!Array.isArray(s.relics) || ![8, 16, 23, RELICS.length].includes(s.relics.length)) return null
     if (s.relics.length < RELICS.length) s.relics = [...s.relics, ...Array(RELICS.length - s.relics.length).fill(0)]
     if (!vector(s.relics, Array(RELICS.length).fill(1e9))) return null
     if (s.glow === undefined) s.glow = -1
@@ -117,8 +118,11 @@ export function decode(raw: string | null): Snapshot | null {
       addEvolution(s)
       // An unpublished version could stop in front of an enemy that does not exist here.
       if (s.tactics) s.hp = Math.min(s.hp, enemyLife(s.floor, s.target, s.tower))
+    } else if (s.stones !== undefined) {
+      if (!valid(s.stones, Number.MAX_SAFE_INTEGER)) return null
+      s.gems = Math.min(Number.MAX_SAFE_INTEGER, s.gems + s.stones * STONE_TO_GEMS)
     }
-    if (!valid(s.stones, Number.MAX_SAFE_INTEGER) || !vector(s.met, UNITS.map(() => 1))) return null
+    if (!vector(s.met, UNITS.map(() => 1))) return null
     if (!vector(s.evolved, UNITS.map(() => STAGE_CAP))) return null
     if (!valid(s.goal, 1e9) || !valid(s.tally, goalAt(s.goal).need) || !validClimb(s)) return null
     if (!valid(s.hp, opponentLife(s), false, s.summit ? 0 : Number.MIN_VALUE)) return null

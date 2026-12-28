@@ -11,7 +11,7 @@ import type { Snapshot } from './save.ts'
 import { Sound } from './audio.ts'
 import { Scene } from './scene.ts'
 import type { Cover } from './scene.ts'
-import { STONE, hydrateImages, loadArt, icon, portrait } from './sprites.ts'
+import { hydrateImages, loadArt, icon, portrait } from './sprites.ts'
 import { Menu, el, setAmount, setText } from './menu.ts'
 import { Dialogs } from './dialog.ts'
 import { Hint } from './hint.ts'
@@ -150,7 +150,7 @@ async function boot() {
       case 'evolve': sheet.evolve(); break
       case 'chest':
         if (s.chests) sheet.chest()
-        else toast('宝箱は5階ごとに手に入ります')
+        else toast('宝箱は10階ごとに手に入ります')
         break
       case 'spells': {
         const ready = [0, 1].filter(i => !s.cooldown[i])
@@ -295,7 +295,7 @@ async function boot() {
           menu.badge(3)
         }
         save()
-        // The new stones are for an old friend, before the next climb begins.
+        // Offer to spend the new gems on an evolution before the next climb begins.
         sheet.evolve(undefined, event.chests)
         break
       }
@@ -303,7 +303,6 @@ async function boot() {
       case 'goal':
         quest.celebrate(event.prize, event.amount)
         if (event.prize === 'chest') popChest()
-        if (event.prize === 'stone') notice(STONE, `進化の石 +${event.amount}`, 2200)
         save()
         break
       case 'raid':

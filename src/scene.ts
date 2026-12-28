@@ -4,8 +4,8 @@ import {
 import { Game, enemyX } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
-  BOSS_BONUS_TIME, FAMILIARS, GIANT, MORALE_PCT, RAID_LAPS, SLIME_VARIANTS, STAGES, STAGE_COLORS, SUMMIT, UNITS, fmt,
-  frontierLife, isRanged, opponentLife, opponents, raidFloor,
+  BOSS_BONUS_TIME, CHEST_EVERY, FAMILIARS, GIANT, MORALE_PCT, RAID_LAPS, SLIME_VARIANTS, STAGES, STAGE_COLORS, SUMMIT,
+  UNITS, clearedBefore, fmt, frontierLife, isRanged, opponentLife, opponents, raidFloor,
 } from './rules.ts'
 import type { Options } from './save.ts'
 import { RIM, surface } from './sprites.ts'
@@ -497,7 +497,7 @@ export class Scene {
     if (active && !boss) this.slots(ids.length, s.target, s.hp / opponentLife(s))
     else if (active) this.gauge(strong ? '強敵' : 'BOSS', s.hp / opponentLife(s), true)
     else if (floor === s.reached && s.woundHp) this.gauge('BOSS', s.woundHp / frontierLife(s), false)
-    if (floor % 5 === 0 && floor >= s.reached) this.sprite(this.art.items[2], boss ? 201 : 212, WALK, 12)
+    if (floor % CHEST_EVERY === 0 && floor >= s.reached && !clearedBefore(s, floor)) this.sprite(this.art.items[2], 201, WALK, 12)
     if (strong && !active) this.text('強敵', 131, 9, 9, '#ff9682')
     if (!active || strong) return
     if (boss) {

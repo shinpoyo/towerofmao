@@ -4,8 +4,9 @@ import { resolve } from 'node:path'
 import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
-  DEEP, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, RAID_LAPS, RELICS, SKY_PERIOD, SUMMIT, UNITS, canHire, enemyLife, fmt, formation, freshGame,
-  maxDemons, offlineReward, opponentLife, rebirthGems, rebirthStones, spellFacts, unitPower,
+  DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, RAID_LAPS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
+  canHire, enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, spellFacts,
+  unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
 import { play } from './balance.mjs'
@@ -458,34 +459,37 @@ async function progression(browser,tag) {
     assert.equal((await stored(page)).s.blessings[0], 1)
     await page.tap('[data-reset]')
     await capture(page,tag+'prestige')
-    assert.match(await page.innerText('#dialog-body'),/宝箱\s*\+1 個/)
+    assert.match(await page.innerText('#dialog-body'),/魔晶石\s*\+\d+ 個/)
     await page.tap('#cancel')
     assert.equal((await stored(page)).s.rebirths,0)
     await page.tap('[data-reset]')
     await page.tap('#accept')
-    assert.equal((await stored(page)).s.stones,rebirthStones(data))
+    const afterRebirthGems = 8 + rebirthGems(data)
+    assert.equal((await stored(page)).s.gems,afterRebirthGems)
     await capture(page,tag+'evolve')
     await page.tap('#evolve')
-    assert.equal((await stored(page)).s.evolved[1],1,'a rebirth offers its stones to the bat')
+    assert.equal((await stored(page)).s.evolved[1],1,'a rebirth offers its gems to evolve the bat')
     await capture(page,tag+'evolved')
+    await page.tap('#evolve')
     await page.tap('[data-evolve="0"]')
     await page.tap('#evolve')
-    assert.deepEqual((await stored(page)).s.evolved.slice(0,3),[1,1,0],'the slime costs twice as much')
-    assert.equal((await stored(page)).s.stones,rebirthStones(data)-3)
+    const spent = EVOLVE_COSTS[0] + EVOLVE_COSTS[1] + EVOLVE_COSTS[0] * 2
+    assert.deepEqual((await stored(page)).s.evolved.slice(0,3),[1,2,0],'the slime costs twice as much')
+    assert.equal((await stored(page)).s.gems,afterRebirthGems-spent)
     assert.equal(await page.getAttribute('#evolve','aria-disabled'),'true')
-    assert.ok((await page.textContent('#evolve')).includes('あと3個'))
+    assert.ok((await page.textContent('#evolve')).includes(`魔晶石があと${fmt(EVOLVE_COSTS[1] * 2 - (afterRebirthGems - spent))}個`))
     await page.tap('#evolve',{force:true})
-    assert.equal((await stored(page)).s.evolved[0],1,'nothing evolves without enough stones')
+    assert.equal((await stored(page)).s.evolved[0],1,'nothing evolves without enough gems')
     await page.tap('#close')
-    assert.equal(await page.textContent('[data-unit-index="1"] .stage'),'+1')
+    assert.equal(await page.textContent('[data-unit-index="1"] .stage'),'+2')
     const returned = await stored(page)
     assert.equal(returned.s.floor,1)
     assert.equal(returned.s.rebirths,1)
-    assert.equal(returned.s.gems, 8 + rebirthGems(data))
+    assert.equal(returned.s.gems, afterRebirthGems - spent)
     assert.equal(returned.s.stars,20)
     assert.equal(returned.s.familiar,0)
     assert.equal(returned.s.best,100)
-    assert.equal(returned.s.chests,data.chests+1)
+    assert.equal(returned.s.chests,data.chests)
     assert.ok(returned.s.glow>=0 && returned.s.relics[returned.s.glow]>0)
     assert.deepEqual(returned.s.relics,data.relics)
     assert.equal(returned.s.levels[2],0)
@@ -513,10 +517,11 @@ async function progression(browser,tag) {
     await page.reload()
     await ready(page)
     assert.equal(await page.isVisible('#continue'),false,'offline award cannot be claimed again')
-    await seed(page,level(5,{hp:1,target:formation(5).length-1}))
+    await seed(page,level(10,{hp:1,target:formation(10).length-1}))
     await page.tap('#tower')
-    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.floor===6,SAVE_ID)
-    assert.equal((await stored(page)).s.chests,1,'clearing a 5th floor stores a chest without auto-opening')
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.floor===11,SAVE_ID)
+    assert.equal((await stored(page)).s.gems,2,'first-clear boss grants gems')
+    assert.equal((await stored(page)).s.chests,1,'clearing a 10th floor stores a chest without auto-opening')
     assert.equal((await stored(page)).s.relics[0],0)
     await page.locator('#chest-fab').waitFor({state:'visible'})
     assert.equal(await page.textContent('#chest-count'),'1')
@@ -542,11 +547,6 @@ async function progression(browser,tag) {
     assert.equal((await stored(page)).s.chests,0)
     assert.equal((await stored(page)).s.relics.reduce((a,b)=>a+b,0),4,'bulk open grants all stored chests')
     await page.tap('#chest-done')
-    await seed(page,level(10,{hp:1,target:formation(10).length-1}))
-    await page.tap('#tower')
-    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.floor===11,SAVE_ID)
-    assert.equal((await stored(page)).s.gems,2)
-    assert.equal((await stored(page)).s.chests,1)
     await seed(page,level(50,{bossSeconds:20}))
     await page.locator('#floor-down').waitFor({state:'visible'})
     await capture(page,tag+'boss-retreat')
@@ -785,7 +785,7 @@ async function growth(browser,tag,touch) {
     assert.equal(s.floor,50,'the army is back at the boss, with its bonus')
     await capture(page,name+'morale')
 
-    await seed(page,level(30,{goal:10,stones:1}))
+    await seed(page,level(30,{goal:10,gems:EVOLVE_COSTS[0]}))
     await press('#quest')
     await press('#evolve')
     await capture(page,name+'evolution')
@@ -793,11 +793,11 @@ async function growth(browser,tag,touch) {
     await ready()
     await press('#quest')
     s = (await stored(page)).s
-    assert.deepEqual([s.evolved[1],s.stones,s.chests,s.goal],[1,0,1,11])
+    assert.deepEqual([s.evolved[1],s.gems,s.chests,s.goal],[1,0,1,11])
     await page.locator('#chest-fab').waitFor()
     await press('#tab-3')
     await press('#evolution')
-    assert.ok((await label('#evolve')).includes('あと2個'))
+    assert.ok((await label('#evolve')).includes(`魔晶石があと${EVOLVE_COSTS[1]}個`))
     await press('#close')
     await press('#tab-0')
     await press('[data-inspect="1"].detail')
@@ -811,7 +811,7 @@ async function growth(browser,tag,touch) {
     await press('#summon')
     await page.waitForFunction(()=>document.querySelector('#gold').textContent !== '0')
     await capture(page,name+'golden')
-    const places = [[2,'#tab-0[aria-selected=true]'],[7,'#tab-1[aria-selected=true]'],[8,'#tab-3[aria-selected=true]'],[4,'#chest-open']]
+    const places = [[2,'#tab-0[aria-selected=true]'],[7,'#tab-1[aria-selected=true]'],[8,'#tab-3[aria-selected=true]'],[6,'#chest-open']]
     for (const [goal,target] of places) {
       await seed(page,level(12,{goal,chests:1}))
       if (goal === 2) await press('#tab-2')
@@ -1055,7 +1055,7 @@ async function hints(browser,tag,touch) {
     await card.waitFor()
     assert.ok(/再使用まで あと\d+秒/.test(await tells(0)),'or when it is ready')
     assert.equal((await active())[0],false)
-    await seed(page,level(12,{goal:5}))
+    await seed(page,level(12,{goal:4}))
     await press('#quest')
     await card.waitFor()
     assert.ok((await card.innerText()).includes('×1.6'),'the goal to use magic says what magic there is')
@@ -1156,11 +1156,12 @@ async function treasures(browser,tag,touch) {
   const press = sel => touch ? page.tap(sel) : page.click(sel)
   try {
     const s = level(200,{best:199,rebirths:2,stars:50,familiar:1,seconds:SKY_PERIOD+6,chests:1,glow:0,
-      relics:RELICS.map((_,i)=> i < DEEP.flag ? 2 : i === DEEP.flag ? 1 : 0)})
+      relics:RELICS.map((_,i)=> i < DEEP.flag ? 2 : i === DEEP.flag || i === DEEP.map ? 1 : 0)})
     await seed(page,s)
     await press('#tab-2')
     assert.match(await page.innerText('.glowing'), /全員の攻撃力 \+20%/)
     assert.match(await page.innerText('[data-relic="16"]'),/移動時間 -20%/)
+    assert.match(await page.innerText('[data-relic="23"]'),/宝箱の出現率 \+4%/)
     assert.match(await page.innerText('[data-relic="18"]'),/200階突破/)
     const sky = page.locator('#sky-chest')
     await sky.waitFor()
@@ -1238,7 +1239,7 @@ async function sizes(browser,tag) {
   const page = await fresh(browser,1280,720)
   try {
     const high = level(1459,{summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false,
-      goal:22, tally:1, stones:48210, evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1)})
+      goal:22, tally:1, evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1)})
     await seed(page,high)
     const dimensions = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],[821,700],
       [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]

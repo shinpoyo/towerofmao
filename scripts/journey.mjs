@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
   FAMILIARS, PRESTIGE_FLOOR, SUMMIT, UNITS, blessingCost, canHire, familiarCount,
-  freshGame, maxDemons, rebirthBonus, rebirthStars, rebirthStones,
+  freshGame, maxDemons, rebirthBonus, rebirthGems, rebirthStars,
 } from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
 import { spend, tend } from './balance.mjs'
@@ -13,7 +13,10 @@ game.start()
 let peak = 0
 const report = []
 const extended = process.argv.includes('--extended')
-const goals = [PRESTIGE_FLOOR, 150, 210, 290, 390, 510, 660, 840, 1050, 1280, 1520, 1760, SUMMIT]
+const goals = [
+  PRESTIGE_FLOOR, 120, 140, 160, 185, 215, 250, 290, 340, 400, 470, 550, 640, 740,
+  860, 990, 1140, 1300, 1480, 1680, 1860, SUMMIT,
+]
 if (extended) goals.push(...Array(5).fill(SUMMIT))
 const traveled = new Set()
 const deployed = new Set()
@@ -64,7 +67,7 @@ for (const [run,target] of goals.entries()) {
     assert.equal(game.s.stars, old.stars + rebirthStars(old))
     assert.equal(rebirthBonus(game.s), rebirthBonus(old, true))
     assert.equal(game.s.familiar, Math.max(0, old.familiar))
-    assert.equal(game.s.stones, old.stones + rebirthStones(old))
+    assert.equal(game.s.gems, old.gems + rebirthGems(old))
     assert.deepEqual([game.s.evolved, game.s.met, game.s.goal, game.s.raids], [old.evolved, old.met, old.goal, old.raids])
     assert.deepEqual(decode(encode(game.s,newOptions())).s, game.s)
   }

@@ -66,26 +66,36 @@ export function isKnownUnit(s: Progress, i: number) {
   return s.levels[i] > 0 || s.evolved[i] > 0 || i === nextHireable(s)
 }
 
-// Evolution lasts through every rebirth. Each stage doubles the attack of one chosen unit and costs one stone
-// more than the stage before; the slime, at the player's side from the first second on, takes twice as many.
-// Past the fifth stage the price stays and the gain is small, so that stones always have a use, while a strong
-// new ally remains worth hiring next to a fully evolved old one.
+// Evolution lasts through every rebirth and shares gems with permanent contracts. Each of the first five stages
+// doubles one chosen unit's attack; the slime, at the player's side from the first second on, costs twice as much.
+// Past the fifth stage the gain is small while the gem price keeps climbing quadratically, so contracts stay central
+// and a strong new ally remains worth hiring next to a heavily evolved old one.
 export const STAGES = 5
+export const STAGE_MULT = 1.6
 export const LATE_STAGE_PCT = 10
 export const STAGE_CAP = 1e6
 export const STAGE_COLORS = ['', '#7dff9b', '#62d4ff', '#cf92ff', '#ff9a5c', '#ffe066'] as const
+export const EVOLVE_COSTS = [10, 20, 45, 100, 220] as const
+export const LATE_EVOLVE_STEP = 150
+// Conversion rate when migrating legacy saves that still hold evolution stones.
+export const STONE_TO_GEMS = 25
 
 export function evolveCost(s: Progress, i: number) {
-  return s.met[i] && s.evolved[i] < STAGE_CAP ? Math.min(STAGES, s.evolved[i] + 1) * (i ? 1 : 2) : 0
+  if (!s.met[i] || s.evolved[i] >= STAGE_CAP) return 0
+  const stage = s.evolved[i]
+  const base = stage < STAGES
+    ? EVOLVE_COSTS[stage]
+    : EVOLVE_COSTS[STAGES - 1] + LATE_EVOLVE_STEP * (stage - STAGES + 1) ** 2
+  return base * (i ? 1 : 2)
 }
 
 export function canEvolve(s: Progress, i: number) {
   const price = evolveCost(s, i)
-  return price > 0 && s.stones >= price
+  return price > 0 && s.gems >= price
 }
 
 export function stagePower(stage: number) {
-  return 2 ** Math.min(STAGES, stage) * (100 + LATE_STAGE_PCT * Math.max(0, stage - STAGES)) / 100
+  return STAGE_MULT ** Math.min(STAGES, stage) * (100 + LATE_STAGE_PCT * Math.max(0, stage - STAGES)) / 100
 }
 
 export function unitName(s: Progress, i: number) {
@@ -155,7 +165,9 @@ export const MAGIC = [
 export const MAGIC_ORDER = [0, 1, 2, 3, 6, 7, 8, 4, 9, 5] as const
 
 // Save indices never change. Deep relics have a larger first step, then a fixed increment.
-export const DEEP = { flag: 16, bank: 17, hammer: 18, twins: 19, bell: 20, coin: 21, key: 22 } as const
+export const DEEP = { flag: 16, bank: 17, hammer: 18, twins: 19, bell: 20, coin: 21, key: 22, map: 23 } as const
+export const CHEST_EVERY = 10
+export const REPEAT_CHEST_PCT = 10
 export const RELICS = [
   { name: '覇王の冠',         art: 8,  effect: '全員の攻撃力',         pct: 5,   cap: 0,  sign: '+' },
   { name: '紅蓮の短剣',       art: 9,  effect: 'スライムの攻撃力',     pct: 10,  cap: 0,  sign: '+' },
@@ -172,14 +184,15 @@ export const RELICS = [
   { name: '黄金の杯',         art: 20, effect: 'ボス撃破ゴールド',     pct: 15,  cap: 0,  sign: '+' },
   { name: '賢者の天秤',       art: 21, effect: '強化コスト軽減',       pct: 1,   cap: 25, sign: '-' },
   { name: '幸運のクローバー', art: 22, effect: '会心率',               pct: 0.5, cap: 30, sign: '+' },
-  { name: '星屑の羅針盤',     art: 23, effect: '転生時の魔晶石',       pct: 8,   cap: 0,  sign: '+' },
-  { name: '疾走の旗',         art: 33, effect: '突破済み階の移動時間', pct: 5, first: 20, cap: 10, sign: '-', floor: 100 },
-  { name: '月夜の貯金箱',     art: 34, effect: '留守中のゴールド',     pct: 8, first: 28, cap: 10, sign: '+', floor: 150 },
-  { name: '破城の槌',         art: 35, effect: '突破済み階の敵HP',     pct: 5, first: 15, cap: 10, sign: '-', floor: 200 },
-  { name: '双子の雫',         art: 36, effect: '2体同時召喚の確率',     pct: 8, first: 28, cap: 10, sign: '+', floor: 300 },
-  { name: '金運の鈴',         art: 37, effect: '金色の敵の出現率',     pct: 1, first: 2,  cap: 9,  sign: '+', floor: 450 },
-  { name: '宝石の金貨',       art: 38, effect: '金色の敵のゴールド',   pct: 8, first: 28, cap: 10, sign: '+', floor: 600 },
-  { name: '双葉の鍵',         art: 39, effect: '宝箱が2個になる確率',   pct: 2, first: 7,  cap: 10, sign: '+', floor: 900 },
+  { name: '星屑の羅針盤',     art: 23, effect: '転生時の魔晶石',       pct: 5,   cap: 0,  sign: '+' },
+  { name: '疾走の旗',         art: 32, effect: '突破済み階の移動時間', pct: 5, first: 20, cap: 10, sign: '-', floor: 100 },
+  { name: '月夜の貯金箱',     art: 33, effect: '留守中のゴールド',     pct: 8, first: 28, cap: 10, sign: '+', floor: 150 },
+  { name: '破城の槌',         art: 34, effect: '突破済み階の敵HP',     pct: 5, first: 15, cap: 10, sign: '-', floor: 200 },
+  { name: '双子の雫',         art: 35, effect: '2体同時召喚の確率',     pct: 8, first: 28, cap: 10, sign: '+', floor: 300 },
+  { name: '金運の鈴',         art: 36, effect: '金色の敵の出現率',     pct: 1, first: 2,  cap: 9,  sign: '+', floor: 450 },
+  { name: '宝石の金貨',       art: 37, effect: '金色の敵のゴールド',   pct: 8, first: 28, cap: 10, sign: '+', floor: 600 },
+  { name: '双葉の鍵',         art: 38, effect: '宝箱が2個になる確率',   pct: 2, first: 7,  cap: 10, sign: '+', floor: 900 },
+  { name: '財宝の地図',       art: 39, effect: '突破済み宝箱の出現率', pct: 2, first: 4,  cap: 9,  sign: '+', floor: 100 },
 ] as const
 
 export const SPEED_RELIC_CAP = RELICS[4].cap
@@ -203,10 +216,18 @@ export function relicStatText(i: number, level: number, glow = -1) {
   return `${r.effect} ${r.sign}${amount}%${r.cap && level >= r.cap ? '（最大）' : ''}`
 }
 
+export function repeatChestChance(s: Progress) {
+  return REPEAT_CHEST_PCT + relicPercent(DEEP.map, s.relics[DEEP.map])
+}
+
+export function nextChestFloor(s: Progress) {
+  return Math.min(SUMMIT, Math.ceil(s.reached / CHEST_EVERY) * CHEST_EVERY)
+}
+
 export const BLESSINGS = [
-  { name: '闇の契約',   art: 8,  effect: '全員の攻撃力', pct: 8 },
-  { name: '欲望の契約', art: 6,  effect: '獲得ゴールド', pct: 6 },
-  { name: '眷属の契約', art: 13, effect: '魔物の攻撃力', pct: 12 },
+  { name: '闇の契約',   art: 8,  effect: '全員の攻撃力', pct: 5 },
+  { name: '欲望の契約', art: 6,  effect: '獲得ゴールド', pct: 4 },
+  { name: '眷属の契約', art: 13, effect: '魔物の攻撃力', pct: 7 },
 ] as const
 
 // Round-number breakthrough levels cost more gold at once and reward a large power jump.
@@ -290,7 +311,6 @@ export interface Progress {
   glow: number // One uncapped relic doubles its bonus this run, without changing its stored level.
   skyClaim: number // Last collected flight, counted from total active play time.
   chests: number
-  stones: number
   // Per unit: its stage of evolution, and whether it was ever hired. Both outlast every run.
   evolved: number[]
   met: number[]
@@ -432,7 +452,7 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
   return {
     version: 2, started: false, autoTrain: false, floor: 1, reached: 1, target: 0, hp: enemyLife(1), bossSeconds: 0, summit: false,
     levels: UNITS.map((_, i) => Number(i < 2)), magic: MAGIC.map(() => 0), relics: Array(RELICS.length).fill(0), chests: 0,
-    glow: -1, skyClaim: 0, stones: 0, evolved: UNITS.map(() => 0), met: UNITS.map((_, i) => Number(i < 2)), goal: 0, tally: 0,
+    glow: -1, skyClaim: 0, evolved: UNITS.map(() => 0), met: UNITS.map((_, i) => Number(i < 2)), goal: 0, tally: 0,
     laps: 0, raids: 0, morale: 0, woundHp: 0, woundTime: 0, golden: -1,
     blessings: [0, 0, 0], active: [0, 0], cooldown: [0, 0],
     gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, familiar: -1, tower: 1,
@@ -643,12 +663,12 @@ export function cleared(s: Progress) {
 
 export function rebirthGems(s: Progress) {
   const n = Math.floor(cleared(s) / 10)
-  return cleared(s) >= PRESTIGE_FLOOR ? Math.round(n * n * relicPower(s, 15)) : 0
+  return cleared(s) >= PRESTIGE_FLOOR ? Math.round(n * n * 0.5 * relicPower(s, 15)) : 0
 }
 
 export function rebirthChests(s: Progress, preview = false) {
   const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
-  return Math.min(9, Math.floor(floors / PRESTIGE_FLOOR))
+  return Math.min(5, Math.floor(floors / 200))
 }
 
 export function rebirthStars(s: Progress, preview = false) {
@@ -656,15 +676,12 @@ export function rebirthStars(s: Progress, preview = false) {
   return floors >= PRESTIGE_FLOOR ? Math.floor(floors / 5) * s.tower : 0
 }
 
-// A first rebirth evolves one ally twice. Every fifty floors beyond add a stone, and later towers multiply them.
-export function rebirthStones(s: Progress, preview = false) {
-  const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
-  return floors >= PRESTIGE_FLOOR ? (4 + Math.floor((floors - PRESTIGE_FLOOR) / 50)) * s.tower : 0
-}
-
-export const REBIRTH_PCT = 10
+export const REBIRTH_PCT = 5
+export const STAR_BONUS_PCT = 0.5
 export function rebirthBonus(s: Progress, preview = false) {
-  return REBIRTH_PCT * s.rebirths + s.stars + (preview ? REBIRTH_PCT + rebirthStars(s, true) : 0)
+  const total = REBIRTH_PCT * s.rebirths + s.stars * STAR_BONUS_PCT
+    + (preview ? REBIRTH_PCT + rebirthStars(s, true) * STAR_BONUS_PCT : 0)
+  return Math.round(total * 10) / 10
 }
 
 export function unlocksOnRebirth(s: Progress) {

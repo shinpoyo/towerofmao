@@ -1,8 +1,8 @@
 import { Game } from '../src/game.ts'
 import { goalAt } from '../src/goals.ts'
 import {
-  LEVEL_CAP, MAGIC, MORALE_CAP, RAID_LAPS, STAGES, UNITS, canHire, floorBelow, fmt, unitCost, unitPower, spawnPeriod, pace, swings,
-  maxDemons, BATCHES, quote, spellCost,
+  LEVEL_CAP, MAGIC, MORALE_CAP, RAID_LAPS, STAGES, UNITS, blessingCost, canHire, evolveCost, floorBelow, fmt,
+  unitCost, unitPower, spawnPeriod, pace, swings, maxDemons, BATCHES, quote, spellCost,
 } from '../src/rules.ts'
 import { pathToFileURL } from 'node:url'
 
@@ -49,15 +49,17 @@ export function spend(game, mode) {
   }
 }
 
-// What a player does between two visits to the shop: collect rewards, evolve the oldest friend first, and go down
-// for a goal, or from a boss that will not fall until the strong enemies have paid their full bonus.
+// What a player does between two visits to the shop: collect rewards, evolve current main allies when gems beat
+// the cost of permanent contracts, and go down for a goal or from a boss until strong enemies pay their bonus.
 export function tend(game) {
   const s = game.s
   while (game.claim()) { /* one goal may already be met when it appears */ }
-  for (;;) {
-    const next = UNITS.findIndex((_, i) => i > 0 && s.met[i] && s.evolved[i] < STAGES)
-    if (!game.evolve(next < 0 ? 1 : next)) break
-  }
+  const contract = Math.min(...s.blessings.map((_, i) => blessingCost(s, i)))
+  const mains = byPrice.filter(i => i > 0 && s.levels[i] > 0).slice(0, 2)
+  const candidate = goalAt(s.goal).place === 'evolve'
+    ? (mains[0] ?? 1)
+    : mains.find(i => s.evolved[i] < STAGES && evolveCost(s, i) <= contract * 6)
+  if (candidate !== undefined) game.evolve(candidate)
   const errand = goalAt(s.goal).place === 'below' && s.reached > 2
   const blocked = s.reached % 10 === 0 && s.morale < MORALE_CAP && s.bossSeconds > 25
   if (s.floor < s.reached || !errand && !blocked) return

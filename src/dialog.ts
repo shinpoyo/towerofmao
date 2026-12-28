@@ -1,17 +1,17 @@
 import { el, setText, stagedName, svg } from './menu.ts'
-import { STONE, hydrateImages, icon, portrait } from './sprites.ts'
+import { GEM, hydrateImages, icon, portrait } from './sprites.ts'
 import type { Art } from './sprites.ts'
 import type { ChestReward, Game } from './game.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP,
-  SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests, relicPercent, travelFactor,
-  PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, UNLOCKS, WORLD_NAMES, bondPower, canEvolve, canHire,
-  cleared, deploymentBonus, evolveCost, familiarCount, fmt, garrisonRate, isKnownUnit, maxDemons, milestoneAt, movement,
-  nextMilestone, pace, rebirthBonus, rebirthGems, rebirthStars, rebirthStones, recordName, relicStatText, shopOrder,
-  spawnPeriod, spellFacts, stagePower, starsNeeded, startingGold, swings, timeText, unitName, unitPower, unitCost, unlocksOnRebirth,
-  world,
+  CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP,
+  REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, STAR_BONUS_PCT, offlinePercent, offlineReward, rebirthChests,
+  relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, UNLOCKS, WORLD_NAMES,
+  bondPower, canEvolve, canHire, cleared, deploymentBonus, evolveCost, familiarCount, fmt, garrisonRate, isKnownUnit,
+  maxDemons, milestoneAt, movement, nextMilestone, pace, rebirthBonus, rebirthGems, rebirthStars, recordName,
+  relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, starsNeeded, startingGold, swings, timeText, unitName,
+  unitPower, unitCost, unlocksOnRebirth, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 
@@ -104,19 +104,20 @@ export class Dialogs {
       <p class="sheet-only">開いているタブをもう一度押すか、メニューの上端を下へ引っ張ると、塔が画面いっぱいに広がります。どのタブを押してもメニューは戻ります。</p>
       <h3>ボスを倒せないときは</h3>
       <p>召喚ボタンの左の「魔王の怒り」は${spell(0)}、右の「黄金の雨」は${spell(1)}。ボタンを長押しするか、マウスを乗せても確かめられます。</p>
-      <p>5階ごとに宝箱、10階ごとにボスが出現。倒せないときは塔左上の▼で下の階へ。ゴールドを稼ぎながら、また1階ずつ登ります。ボスの傷は残ります。</p>
+      <p>${CHEST_EVERY}階ごとにボスが出現。初めて突破するボス階では宝箱と魔晶石が確実に手に入ります。倒せないときは塔左上の▼で下の階へ。ゴールドを稼ぎながら、また1階ずつ登ります。ボスの傷は残ります。</p>
       <p>下の階を${RAID_LAPS}つ突破すると強敵が現れます。倒すたびに、次のボスへの攻撃が${MORALE_PCT}%上がります（最大${MORALE_PCT * MORALE_CAP}%）。</p>
       <p>魔法「スライム変異」でレッド（速攻）・シルバー（長持ち）・ゴールド（金貨）・パープル（確定会心）の色違いスライムが出やすくなります。</p>
       <p>召喚した1体ごとに${GIANT_CHANCE * 100}%で、王冠をかぶった大物スライムが出ます。攻撃力は通常の${SLIME_VARIANTS[GIANT].powerMult}倍。色違いとは別で、変異の影響は受けません。</p>
       <h3>宝箱と秘宝</h3>
       <p>羽のついた宝箱はプレイ中に${SKY_PERIOD / 60}分ごとに現れます。${SKY_WINDOW}秒以内に押すと、その階の基本報酬3回分のゴールドを獲得。見送っても次はまた飛んできます。</p>
+      <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%になり、「財宝の地図」で最大30%まで上がります。</p>
       <p>100階からは最高記録が伸びると新しい秘宝が宝箱に加わります。「疾走の旗」は突破済みの階で、次の戦闘までの待ち時間と敵に駆け寄る時間を短縮。「破城の槌」は同じ階の敵のHPを減らします。</p>
-      <p>「双子の雫」があると1回の召喚で2体出ることがあります。空きが1枠なら1体だけ。「双葉の鍵」で2個になるのは5階ごとの宝箱です。</p>
+      <p>「双子の雫」があると1回の召喚で2体出ることがあります。空きが1枠なら1体だけ。「双葉の鍵」で2個になるのは${CHEST_EVERY}階ごとの宝箱です。</p>
       <h3>目標と進化</h3>
-      <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。転生と目標で手に入る「進化の石」を使うと、好きな仲間の攻撃力が大きく上がります。進化は転生しても続きます。</p>
+      <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。ボス・目標・転生で手に入る「魔晶石」は、永久契約のほか仲間の進化にも使えます。進化した仲間の攻撃力は大きく上がり、転生しても続きます。</p>
       <h3>${PRESTIGE_FLOOR}階のボスを倒したら</h3>
-      <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると5階突破ごとに星を1個獲得。全員の攻撃力に転生1回につき${REBIRTH_PCT}%、星1個につき1%が加算されます。</p>
-      <p>転生時に、この周で突破した100階ごとに宝箱を1個（最大9個）獲得。持っている秘宝のうち、レベル上限のない1つが光り、次の転生まで効果が2倍になります。</p>
+      <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると5階突破ごとに星を1個獲得。全員の攻撃力に転生1回につき${REBIRTH_PCT}%、星1個につき${STAR_BONUS_PCT}%が加算されます。</p>
+      <p>転生時に、この周で突破した200階ごとに宝箱を1個（最大5個）獲得。持っている秘宝のうち、レベル上限のない1つが光り、次の転生まで効果が2倍になります。</p>
       <p>星を集めると新たな仲間を雇えるようになり、相棒が加わります。相棒は「転生」の相棒図鑑から1体を選んで交代できます。解放や交代で星は減りません。</p>
       <p>${fmt(SUMMIT)}階を突破して転生すると次の塔へ。第2塔は星が2倍、第3塔は3倍と、塔が上がるほど報酬が増え、上層の敵も強くなります。</p>
       <p>初回の転生で「自動強化」が解放されます。オンにすると、戦闘中は10秒ごとに所持金の半分までを使って、未雇用の魔物と安い強化を優先します。</p>
@@ -150,7 +151,7 @@ export class Dialogs {
       ${level && level < LEVEL_CAP ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
       ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
       ${locked ? wide('see-unlocks', '星で解放する仲間を見る') : level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
-      ${s.met[index] && (s.stones || s.rebirths || stage) ? `<button class="raised secondary wide" id="to-evolve">${icon(STONE)}進化　${fmt(s.stones)}個</button>` : ''}
+      ${s.met[index] && (s.gems || s.rebirths || stage) ? `<button class="raised secondary wide" id="to-evolve">${icon(GEM)}進化　${fmt(s.gems)}個</button>` : ''}
       <p id="buy-help" class="fine"></p>`)
     document.getElementById('to-evolve')?.addEventListener('click', () => this.evolve(index))
     if (locked) {
@@ -174,7 +175,7 @@ export class Dialogs {
       line('出撃中の仲間', (this.hooks.game().army.length - this.hooks.game().demons) + '体'),
       line('相棒', FAMILIARS[s.familiar]?.name ?? '初回転生で解放'),
       line('転生の星', '★ ' + fmt(s.stars)), line('転生による攻撃力', '+' + fmt(rebirthBonus(s)) + '%'),
-      line('進化の石', fmt(s.stones) + '個'), line('達成した目標', fmt(s.goal)),
+      line('達成した目標', fmt(s.goal)),
       line('累計撃破数', fmt(s.kills) + '体'), line('倒した強敵', fmt(s.raids) + '体'), line('スライム召喚数', fmt(s.summons) + '体'),
       line('獲得ゴールド累計', fmt(s.earned) + ' G'), line('転生回数', s.rebirths + '回'),
       line('プレイ時間', timeText(s.seconds)),
@@ -267,25 +268,25 @@ export class Dialogs {
     preview(previewIndex ?? Math.max(0, s.familiar))
   }
 
-  // Stones make a chosen unit stronger for good. The dialog stays open, for one stone is seldom the last.
-  evolve(index?: number, chests = 0) {
+  // Gems make a chosen unit stronger for good. The dialog stays open while the player decides how far to go.
+  evolve(index?: number, chests?: number) {
     const game = this.hooks.game(), s = game.s
     const met = shopOrder(s).filter(i => s.met[i])
     // The one that has come furthest is the player's favourite. Until there is one, the bat makes the case.
     const favorite = met.reduce((best, i) => s.evolved[i] > s.evolved[best] ? i : best, 1)
     let chosen = index ?? favorite
-    this.show(`${icon(STONE)}進化の石<span id="stones"></span>`, `
-      ${chests ? `<div class="run-loot"><span>${icon(2)}宝箱 ＋${chests}個</span>
+    this.show(`${icon(GEM)}進化<span id="evolve-gems"></span>`, `
+      ${chests !== undefined ? `<div class="run-loot">${chests ? `<span>${icon(2)}宝箱 ＋${chests}個</span>` : ''}
         <span>${s.glow >= 0 ? icon(RELICS[s.glow].art) + RELICS[s.glow].name + ' がこの周だけ2倍' : '最初に開けた秘宝の効果が2倍'}</span></div>` : ''}
       <div class="companions evolvers">
         ${met.map(i => `<button data-evolve="${i}" class="companion"></button>`).join('')}
       </div>
       <div class="evolve-stage" id="evolve-stage" aria-live="polite"></div>
       <button id="evolve" class="raised gold wide"></button>
-      <p class="fine">進化は転生しても続きます。石は転生と目標で手に入ります。</p>`)
+      <p class="fine">進化は転生後も続きます。永久契約と同じ魔晶石を使います。</p>`)
     const buttons = [...this.sheet.querySelectorAll<HTMLButtonElement>('[data-evolve]')]
     const paint = (burst = false) => {
-      setText(el('stones'), fmt(s.stones) + '個')
+      setText(el('evolve-gems'), fmt(s.gems) + '個')
       for (const button of buttons) {
         const i = Number(button.dataset.evolve), stage = s.evolved[i]
         button.setAttribute('aria-pressed', String(i === chosen))
@@ -305,7 +306,7 @@ export class Dialogs {
         <b>${power(stage)}</b><span>攻撃力</span><b class="next">${power(stage + 1)}</b>`
       const price = evolveCost(s, chosen), button = el('evolve')
       button.setAttribute('aria-disabled', String(!canEvolve(s, chosen)))
-      button.innerHTML = !price ? '最大まで進化' : s.stones < price ? `石があと${price - s.stones}個必要` : `進化させる　${icon(STONE)}${price}`
+      button.innerHTML = !price ? '最大まで進化' : s.gems < price ? `魔晶石があと${fmt(price - s.gems)}個必要` : `進化させる　${icon(GEM)}${fmt(price)}`
       hydrateImages(this.sheet, this.art)
     }
     for (const button of buttons) button.onclick = () => {
@@ -480,14 +481,14 @@ export class Dialogs {
   confirmRebirth() {
     const s = this.hooks.game().s
     const unlocked = unlocksOnRebirth(s)
+    const chests = rebirthChests(s)
     const action = s.summit ? `第${s.tower + 1}塔へ` : '転生する'
     this.show(`${icon(3)}魔王の転生`, `<h3 id="rebirth-preview">第${s.tower}塔　${fmt(cleared(s))}階突破</h3>
       ${s.summit ? `<p>次は第${s.tower + 1}塔。上層の敵が強くなり、転生の星は第1塔の${s.tower + 1}倍になります。</p>` : ''}
       ${line('転生の星', `★ ${fmt(s.stars)} → ${fmt(s.stars + rebirthStars(s))}（+${fmt(rebirthStars(s))}）`)}
       ${line('全員の攻撃力', `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)}
       ${line('魔晶石', '+' + rebirthGems(s).toLocaleString('en-US') + ' 個')}
-      ${line('進化の石', '+' + fmt(rebirthStones(s)) + ' 個')}
-      ${line('宝箱', '+' + rebirthChests(s) + ' 個')}
+      ${chests ? line('宝箱', '+' + chests + ' 個') : ''}
       <p class="fine">次の周は上限のない秘宝1つの効果が2倍に。</p>
       ${unlocked.length ? `<h3>今回の転生で解放</h3><div class="new-allies">
         ${unlocked.map(u => {

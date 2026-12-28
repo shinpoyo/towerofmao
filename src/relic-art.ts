@@ -1,5 +1,5 @@
 // Draw the deep-floor relics once on a fine grid, then snap their contours to 48 pixels.
-// Each drawing uses a 32-unit square. The order follows the item indices after the evolution stone.
+// Each drawing uses a 32-unit square. The order follows the 32 icons of the atlas.
 export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
   const ink = '#160d2b', bronze = '#9e471a', gold = '#ffb329', lemon = '#ffe668', light = '#fffbd7'
   const blue = '#494790', sky = '#a3dcff', teal = '#079776', mint = '#8bffd1'
@@ -141,7 +141,25 @@ export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
     glint(8, 22, 2.2)
   }
 
-  return [flag, moon, hammer, twins, bell, coin, key].map(draw => {
+  function map() {
+    // Unrolled parchment map with a dashed trail and red X marking hidden chests.
+    paint(bronze, 'M3 7 H29 V26 H3 Z', ink, 1.5)
+    paint('#f2d79a', 'M4 8 H28 V25 H4 Z')
+    paint('#fff2cc', 'M5 9 H27 V14 H5 Z')
+    paint('#d4aa6a', 'M4 22 H28 V25 H4 Z')
+    paint(bronze, 'M2 5 H7 V28 H2 Z M25 5 H30 V28 H25 Z', ink, 1.3)
+    paint(gold, 'M3 6 H6 V27 H3 Z M26 6 H29 V27 H26 Z')
+    paint(lemon, 'M3 6 H5 V13 H3 Z M26 6 H28 V13 H26 Z')
+    // Dashed route leading to the X mark
+    paint(bronze, 'M8 21 h3 v2 h-3 z M12 19 h3 v2 h-3 z M15 16 h3 v2 h-3 z M18 14 h3 v2 h-3 z')
+    // Bold red X mark
+    paint(ruby, 'M19 10 L21 10 23 12 25 10 26 11 24 13 26 15 25 16 23 14 21 16 19 15 21 13 19 11Z', ink, 0.9)
+    // Compass star in the lower-left corner
+    paint(blue, 'M10 11 L11 13 13 14 11 15 10 17 9 15 7 14 9 13Z')
+    glint(23, 10, 2.4)
+  }
+
+  return [flag, moon, hammer, twins, bell, coin, key, map].map(draw => {
     c.clearRect(0, 0, 32, 32)
     c.save()
     c.translate(0.5, 0.5)

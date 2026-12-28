@@ -1,12 +1,13 @@
 import {
   BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
-  UNLOCKS, batchName, canEvolve, canHire, cleared, contractQuote, crossedMilestones, familiarCount, fmt, isKnownUnit,
-  magicStep, milestoneAt, nextHireable, nextMilestone, quote, rankProgress, rebirthBonus, rebirthGems, rebirthStars,
-  rebirthChests, rebirthStones, relicFloor, relicStatText, shopOrder, spawnPeriod, spellCost, spellFacts, starsNeeded, unitName, unitPower,
+  UNLOCKS, batchName, canEvolve, canHire, cleared, clearedBefore, contractQuote, crossedMilestones, familiarCount, fmt,
+  isKnownUnit, magicStep, milestoneAt, nextChestFloor, nextHireable, nextMilestone, quote, rankProgress, rebirthBonus,
+  rebirthGems, rebirthStars, rebirthChests, relicFloor, relicStatText, repeatChestChance, shopOrder, spawnPeriod,
+  spellCost, spellFacts, starsNeeded, unitName, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
-import { STONE, hydrateImages, icon, portrait } from './sprites.ts'
+import { GEM, hydrateImages, icon, portrait } from './sprites.ts'
 import type { Art } from './sprites.ts'
 
 export const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -30,7 +31,7 @@ function set(node: Element, name: string, value: string | number | boolean) {
 
 function buy(action: string, i: number, gem = false) {
   return `<button class="buy" data-${action}="${i}">
-    <span class="verb"></span><span class="price">${icon(gem ? 7 : 6)}<b></b></span>
+    <span class="verb"></span><span class="price">${icon(gem ? GEM : 6)}<b></b></span>
   </button>`
 }
 // The name of a unit with its stage of evolution, in the colour that it also wears in the tower.
@@ -414,12 +415,12 @@ export class Menu {
           <div class="detail"><span class="title"><span class="relic-name"></span><span class="level">Lv.<b></b></span><span class="glow-tag">この周 ×2</span></span>
           <span class="summary" data-relic="${i}"></span></div>
         </div>`).join('') +
-        '<p class="tip">5階ごとに宝箱を獲得。秘宝は重ねると強くなり、宝箱と一緒に転生後も残ります。光る秘宝はこの周だけ効果が2倍です。表示は強化後の値です。</p>'
+        '<p class="tip">初到達は10階ごとに確定、突破済みの階は10階ごとに確率で宝箱を獲得。秘宝は重ねると強くなり、宝箱と一緒に転生後も残ります。光る秘宝はこの周だけ効果が2倍です。表示は強化後の値です。</p>'
       set(this.rows, 'aria-label', '収集した秘宝')
     }
     if (index === 3) {
       const s = this.game().s
-      this.tools.innerHTML = `<button id="evolution" aria-label="仲間を進化させる">${icon(STONE)}進化 <em id="stone-count"></em>${svg('chevron')}</button>
+      this.tools.innerHTML = `<button id="evolution" aria-label="仲間を進化させる">${icon(GEM)}進化 <em id="gem-count"></em>${svg('chevron')}</button>
         <button id="companions" aria-label="相棒図鑑を開く"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}体</em>${svg('chevron')}</button>`
       const upcoming = UNLOCKS.filter(u => u.stars > s.stars)
       const next = upcoming[0]
@@ -436,8 +437,7 @@ export class Menu {
         </button>
         <div class="forecast" data-threshold="${next?.stars ?? 0}">
           <span id="forecast-label"></span><span class="gain" title="転生の星">★<b id="star-gain"></b></span>
-          <span class="gain" title="進化の石">${icon(STONE)}<b id="stone-gain"></b></span>
-          <span class="gain" title="宝箱">${icon(2)}<b id="chest-gain"></b></span>
+          <span class="gain" id="chest-gain-wrap" title="宝箱">${icon(2)}<b id="chest-gain"></b></span>
           <span>攻撃力 <b id="bonus-gain"></b></span>
         </div>
         <button class="raised wide" data-reset="1"></button>
@@ -450,7 +450,7 @@ export class Menu {
           <div class="detail">${title(b.name)}<span class="summary">${step}</span></div>
           ${buy('bless', i, true)}
         </div>`).join('') +
-        '<p class="tip">ボス撃破と転生で得た魔晶石で契約できます。秘宝、契約、魔晶石、星、相棒、進化は次の冒険に引き継げます。</p>'
+        '<p class="tip">ボス撃破・目標・転生で得た魔晶石は、仲間の進化と永久契約に使えます。秘宝、契約、魔晶石、星、相棒、進化は次の冒険に引き継げます。</p>'
       set(this.rows, 'aria-label', '転生と相棒と永久契約')
     }
     this.roster = [...this.rows.querySelectorAll<HTMLElement>('.row')]
@@ -508,8 +508,8 @@ export class Menu {
       this.badge(tab, names.some(name => !this.seen.has(name)))
     })
     this.badge(2, s.chests > 0)
-    // Stones ask for attention when more of them have arrived, not for as long as some are left.
-    const wealth = 'stones' + s.stones
+    // Gems ask for attention when more of them have arrived, not for as long as some are left.
+    const wealth = 'gems' + s.gems
     if (this.tab === 3 && this.shown) this.seen.add(wealth)
     else if (!this.seen.has(wealth) && UNITS.some((_, i) => canEvolve(s, i))) this.badge(3)
   }
@@ -587,7 +587,9 @@ export class Menu {
         break
       case 2: {
         setText(el('found'), `${s.relics.filter(Boolean).length}/${RELICS.length}`)
-        setText(el('next-drop'), s.summit ? '登頂達成' : `次の宝箱　${Math.ceil(s.reached / 5) * 5}階`)
+        const drop = nextChestFloor(s)
+        setText(el('next-drop'), s.summit ? '登頂達成' : clearedBefore(s, drop)
+          ? `宝箱 ${repeatChestChance(s)}%　${drop}階` : `次の宝箱　${drop}階`)
         const banner = el('chest-banner')
         banner.hidden = s.chests <= 0
         if (!banner.hidden) setText(el('chest-banner-count'), fmt(s.chests))
@@ -636,11 +638,12 @@ export class Menu {
     const pending = Math.floor(cleared(s) / 5) * s.tower
     future.style.width = (threshold ? Math.min(100, 100 * (s.stars + pending) / threshold) : 100) + '%'
     future.classList.toggle('ready', !!gems && s.stars + stars >= threshold)
+    const chests = rebirthChests(s, true)
     setText(el('forecast-label'), gems ? '転生後' : PRESTIGE_FLOOR + '階で')
-    setText(el('stone-count'), fmt(s.stones))
+    setText(el('gem-count'), fmt(s.gems))
     setText(el('star-gain'), '+' + fmt(stars))
-    setText(el('stone-gain'), '+' + fmt(rebirthStones(s, true)))
-    setText(el('chest-gain'), '+' + rebirthChests(s, true))
+    el('chest-gain-wrap').hidden = !chests
+    setText(el('chest-gain'), '+' + chests)
     setText(el('bonus-gain'), `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)
     const reset = this.rows.querySelector('[data-reset]')!
     set(reset, 'aria-disabled', !gems)

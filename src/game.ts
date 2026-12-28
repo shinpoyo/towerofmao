@@ -1,11 +1,11 @@
 import {
-  BATCHES, BLESSINGS, BOSS_BONUS_TIME, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE, GOLDEN_GOLD,
-  LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  bossMagicMult, bounty, canEvolve, canHire, contractQuote, critChance, evolveCost, floorAbove, freshGame,
+  BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
+  GOLDEN_GOLD, LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
+  bossMagicMult, bounty, canEvolve, canHire, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, freshGame,
   frontierLife, garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
-  pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, rebirthStars, rebirthStones, relicFloor, relicPercent,
-  relicPower, skyTime, spawnPeriod, spellCost, spellDuration, spellRest, stamina, startingGold, swings, travelFactor,
-  unitCost, unitPower, variantChance,
+  pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, rebirthStars, relicFloor, relicPercent,
+  relicPower, repeatChestChance, skyTime, spawnPeriod, spellCost, spellDuration, spellRest, stamina, startingGold, swings,
+  travelFactor, unitCost, unitPower, variantChance,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import { goalAmount, goalAt, goalDone } from './goals.ts'
@@ -45,7 +45,7 @@ export type GameEvent =
   | { type: 'raid', floor: number, won: boolean, gained: boolean }
   | { type: 'golden', x: number }
   | { type: 'record', floor: number }
-  | { type: 'rebirth', gems: number, stars: number, stones: number, chests: number, climbed: boolean }
+  | { type: 'rebirth', gems: number, stars: number, chests: number, climbed: boolean }
 
 export function enemyX(n: number, target: number) {
   return n === 1 ? 0.68 : n === 2 ? 0.585 + target * 0.215 : 0.506 + target * 0.166
@@ -113,8 +113,7 @@ export class Game {
     const amount = goalAmount(s)
     if (prize === 'gold') this.earn(amount)
     else if (prize === 'gem') s.gems += amount
-    else if (prize === 'chest') s.chests += amount
-    else s.stones += amount
+    else s.chests += amount
     s.goal++
     s.tally = 0
     this.emit({ type: 'goal', prize, amount })
@@ -124,7 +123,7 @@ export class Game {
   evolve(index: number) {
     const s = this.s
     if (!canEvolve(s, index)) return false
-    s.stones -= evolveCost(s, index)
+    s.gems -= evolveCost(s, index)
     const stage = ++s.evolved[index]
     this.refresh()
     this.emit({ type: 'evolve', index, stage })
@@ -340,7 +339,6 @@ export class Game {
     const gems = rebirthGems(old)
     if (!gems) return false
     const stars = rebirthStars(old)
-    const stones = rebirthStones(old)
     const chests = rebirthChests(old)
     const tower = old.tower + Number(old.summit)
     this.s = {
@@ -349,7 +347,7 @@ export class Game {
       tower, skyClaim: old.skyClaim,
       relics: old.relics.slice(), chests: old.chests + chests, blessings: old.blessings.slice(), best: old.best, earned: old.earned,
       seconds: old.seconds, summons: old.summons, kills: old.kills, raids: old.raids,
-      stones: old.stones + stones, evolved: old.evolved.slice(), met: old.met.slice(), goal: old.goal, tally: old.tally,
+      evolved: old.evolved.slice(), met: old.met.slice(), goal: old.goal, tally: old.tally,
       gold: startingGold(old.rebirths + 1),
     }
     const owned = RELICS.map((_, i) => i).filter(i => !RELICS[i].cap && old.relics[i])
@@ -363,7 +361,7 @@ export class Game {
     this.autoCountdown = 10
     this.familiarWait = FAMILIAR_PERIOD / 2
     this.refresh()
-    this.emit({ type: 'rebirth', gems, stars, stones, chests, climbed: old.summit })
+    this.emit({ type: 'rebirth', gems, stars, chests, climbed: old.summit })
     return true
   }
 
@@ -471,10 +469,11 @@ export class Game {
     }
 
     if (boss) s.morale = 0
+    const firstClear = !clearedBefore(s, floor)
     s.best = Math.max(s.best, (s.tower - 1) * SUMMIT + floor)
-    const gems = boss ? (fast ? 2 : 1) : 0
+    const gems = boss && firstClear ? (fast ? 2 : 1) : 0
     s.gems += gems
-    const chest = floor % 5 === 0
+    const chest = floor % CHEST_EVERY === 0 && (firstClear || this.random() * 100 < repeatChestChance(s))
     const double = chest && this.triggers(DEEP.key)
     if (chest) s.chests += double ? 2 : 1
     if (floor === SUMMIT) {

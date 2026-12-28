@@ -2,9 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, OFFLINE_CAP, RELICS, SKY_PERIOD, SKY_WINDOW, SUMMIT,
+  DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, OFFLINE_CAP, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT,
   bounty, enemyLife, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, maxDemons,
-  offlineReward, opponentLife, rebirthChests, relicFloor, relicPercent, relicPower, relicStatText, travelFactor, unitPower,
+  offlineReward, opponentLife, rebirthChests, relicFloor, relicPercent, relicPower, relicStatText, repeatChestChance,
+  travelFactor, unitPower,
 } from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
 
@@ -13,7 +14,7 @@ function at(floor, best = floor - 1) {
 }
 const restored = s => decode(encode(s,newOptions()))?.s
 
-test('old 16-relic saves load without losing levels, pending chests, the fight or permanent progress', () => {
+test('old 16-relic and 23-relic saves load without losing levels, pending chests, the fight or permanent progress', () => {
   const s = at(201).s
   s.relics = Array.from({length:16},(_,i)=>i+1)
   s.gems=378
@@ -22,39 +23,47 @@ test('old 16-relic saves load without losing levels, pending chests, the fight o
   delete s.glow
   delete s.skyClaim
   const migrated = restored(s)
-  assert.deepEqual(migrated,{...s,relics:[...s.relics,...Array(7).fill(0)],glow:-1,skyClaim:0})
+  assert.deepEqual(migrated,{...s,relics:[...s.relics,...Array(RELICS.length - 16).fill(0)],glow:-1,skyClaim:0})
   assert.deepEqual(restored(migrated),migrated)
+  const v23 = {...migrated, relics: Array.from({length:23},(_,i)=>i+1)}
+  const migrated23 = restored(v23)
+  assert.deepEqual(migrated23.relics, [...v23.relics, 0])
   for (const invalid of [{glow:0},{glow:-2},{skyClaim:1},{relics:Array(17).fill(1)}]) {
     assert.equal(restored({...migrated,...invalid}),undefined)
   }
 })
 
 test('deep discoveries require a clear, survive rebirth and do not take over the low-level draw pool', () => {
-  for (const i of Object.values(DEEP)) {
-    const floor = relicFloor(i)
+  const byFloor = [...new Set(Object.values(DEEP).map(relicFloor))].sort((a,b)=>a-b)
+  for (const floor of byFloor) {
+    const tier = Object.values(DEEP).filter(i => relicFloor(i) === floor)
     const g = at(floor)
     g.s.chests=100
     assert.equal(g.openChest().relic,0)
-    assert.ok(g.openAllChests().every(r=>r.relic<i))
+    assert.ok(g.openAllChests().every(r=>!tier.includes(r.relic)))
     g.s.best=floor
-    g.s.chests=1
-    assert.equal(g.openChest().relic,i)
-    assert.match(relicStatText(i,1),new RegExp(relicPercent(i,1)+'%'))
-    assert.equal(relicPercent(i,999),relicPercent(i,RELICS[i].cap))
+    g.s.chests=tier.length
+    const got = g.openAllChests().map(r=>r.relic)
+    assert.deepEqual(got, tier)
+    for (const i of tier) {
+      assert.match(relicStatText(i,1),new RegExp(relicPercent(i,1)+'%'))
+      assert.equal(relicPercent(i,999),relicPercent(i,RELICS[i].cap))
+    }
   }
   const g = at(101)
   for (let i=0; i<16; i++) g.s.relics[i]=RELICS[i].cap || 80
+  g.s.chests = 2
   g.rebirth()
-  assert.equal(g.openChest().relic,DEEP.flag)
+  assert.deepEqual([g.openChest().relic, g.openChest().relic], [DEEP.flag, DEEP.map])
   g.s.chests=50
   const draws=g.openAllChests()
   assert.ok(draws.some(r=>r.relic<16))
-  assert.ok(draws.every(r=>r.relic<=DEEP.flag))
+  assert.ok(draws.every(r=>r.relic<16 || r.relic===DEEP.flag || r.relic===DEEP.map))
   assert.equal(g.s.chests,0)
 })
 
-test('rebirth adds 1–9 chests from this run and doubles one bonus without altering levels or stacking', () => {
-  for (const [floor,count] of [[100,0],[101,1],[200,1],[201,2],[901,9],[1800,9]]) {
+test('rebirth adds 0–5 chests from this run and doubles one bonus without altering levels or stacking', () => {
+  for (const [floor,count] of [[100,0],[101,0],[200,0],[201,1],[401,2],[1001,5],[1800,5]]) {
     assert.equal(rebirthChests(at(floor,1900).s),count)
   }
   const g = at(301)
@@ -62,19 +71,19 @@ test('rebirth adds 1–9 chests from this run and doubles one bonus without alte
   g.s.relics[4]=10
   g.s.chests=2
   assert.ok(g.rebirth())
-  assert.equal(g.s.chests,5)
+  assert.equal(g.s.chests,3)
   assert.equal(g.s.glow,0)
   assert.equal(relicPower(g.s,0),1.3)
   assert.equal(relicStatText(0,3,g.s.glow),'全員の攻撃力 +30%')
   assert.deepEqual(restored(g.s),g.s)
-  for (const glow of [4,6,DEEP.bank,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
+  for (const glow of [4,6,DEEP.bank,DEEP.map,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
   Object.assign(g.s,{floor:101,reached:101,hp:enemyLife(101)})
   g.s.relics[1]=1
   assert.ok(g.rebirth())
   assert.equal(g.s.glow,1)
   assert.equal(relicPower(g.s,0),1.15)
   assert.equal(relicPower(g.s,1),1.2)
-  const first=at(101)
+  const first=at(201)
   first.rebirth()
   first.openChest()
   assert.equal(first.s.glow,0)
@@ -103,7 +112,7 @@ test('the hammer updates a live fight and a wounded boss, leaving an unbeaten bo
   g.s.hp/=2
   g.s.bossSeconds=54
   g.moveFloor(199)
-  g.s.relics[0]=g.s.relics[DEEP.flag]=g.s.relics[DEEP.bank]=1
+  g.s.relics[0]=g.s.relics[DEEP.flag]=g.s.relics[DEEP.bank]=g.s.relics[DEEP.map]=1
   g.s.chests=1
   assert.equal(g.openChest().relic,DEEP.hammer)
   assert.equal(g.s.hp,Math.ceil(enemyLife(199)*.85))
@@ -142,26 +151,58 @@ test('twin slimes count individually, never exceed capacity, and a giant hits fo
 })
 
 test('golden chance, reward and extra floor chests apply only to their respective drops', () => {
-  const g=at(5)
+  const g=at(10)
   const events=[]
   g.emit=e=>events.push(e)
-  g.s.target=g.s.golden=formation(5).length-1
   g.s.hp=1
   g.s.relics[DEEP.bell]=9
   g.s.relics[DEEP.coin]=g.s.relics[DEEP.key]=10
   g.summon()
-  // First roll is a noncritical hit, then a double chest and a 12% roll for the next floor.
+  // First roll is a noncritical hit, then a double chest and a 12% golden roll for floor 11.
   const rolls=[.9,.24,.12,.8]
   g.random=()=>rolls.shift()
   assert.ok(GOLDEN_CHANCE<.12)
   g.advance(1)
-  assert.equal(events.find(e=>e.type==='defeat').value,Math.ceil(bounty(5)*2/3*GOLDEN_GOLD*2))
   assert.equal(events.find(e=>e.type==='floor').double,true)
   assert.equal(g.s.chests,2)
   assert.ok(g.s.golden>=0)
-  assert.ok(g.moveFloor(5))
+  assert.ok(g.moveFloor(10))
   assert.equal(g.s.golden,-1)
   assert.equal(g.s.chests,2)
+  // Verify golden coin multiplier on a regular multi-enemy floor (no chest on 5F).
+  const goldFloor=at(5)
+  const gEvents=[]
+  goldFloor.emit=e=>gEvents.push(e)
+  goldFloor.s.target=goldFloor.s.golden=formation(5).length-1
+  goldFloor.s.hp=1
+  goldFloor.s.relics[DEEP.coin]=10
+  goldFloor.summon()
+  goldFloor.advance(1)
+  assert.equal(gEvents.find(e=>e.type==='defeat').value,Math.ceil(bounty(5)*2/3*GOLDEN_GOLD*2))
+  assert.equal(goldFloor.s.chests,0)
+})
+
+test('repeated 10th floors roll 10% base chest chance boosted up to 30% by the treasure map, with no repeat boss gems', () => {
+  const base=at(10,100)
+  assert.equal(repeatChestChance(base.s),REPEAT_CHEST_PCT)
+  base.s.relics[DEEP.map]=1
+  assert.equal(repeatChestChance(base.s),14)
+  base.s.relics[DEEP.map]=9
+  assert.equal(repeatChestChance(base.s),30)
+  // Miss when roll >= chance, hit when roll < chance; never pays boss gems on a cleared floor.
+  for (const [mapLv, roll, expectedChests] of [[0, 0.09, 1], [0, 0.10, 0], [9, 0.29, 1], [9, 0.30, 0]]) {
+    const g=at(10,100)
+    g.s.relics[DEEP.map]=mapLv
+    g.s.hp=1
+    g.summon()
+    // 1st roll: crit, 2nd roll: repeat chest chance, 3rd+: golden enemy on next floor.
+    const rolls=[0.9, roll, 0.9, 0.9]
+    g.random=()=>rolls.shift() ?? 0.9
+    g.advance(1)
+    assert.equal(g.s.floor, 11)
+    assert.equal(g.s.chests, expectedChests)
+    assert.equal(g.s.gems, 0, 'repeated boss never pays first-clear gems')
+  }
 })
 
 test('a sky chest expires, cannot pay twice across reloads or rebirths, and ignores time away', () => {

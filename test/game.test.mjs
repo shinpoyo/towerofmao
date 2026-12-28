@@ -240,7 +240,7 @@ test('magic upgrades stop exactly at their caps', () => {
   assert.ok(spawnPeriod(g.s, 2) < UNITS[2].cycle)
 })
 
-test('regular, chest and boss floors award different loot; chests wait for the player to open', () => {
+test('regular and boss floors award different loot; first-clear bosses guarantee a chest and gems, repeated bosses roll for a chest only', () => {
   for (const [floor, slow, gems] of [[4,false,0],[5,false,0],[10,false,2],[10,true,1]]) {
     const g = almostCleared(floor, { bossSeconds: slow ? BOSS_BONUS_TIME : 0 })
     g.summon()
@@ -248,9 +248,9 @@ test('regular, chest and boss floors award different loot; chests wait for the p
     assert.equal(g.s.floor, floor + 1)
     assert.equal(g.s.gems, gems)
     assert.equal(g.s.best, floor)
-    assert.equal(g.s.chests, floor === 4 ? 0 : 1)
+    assert.equal(g.s.chests, floor === 10 ? 1 : 0)
     assert.equal(g.s.relics[0], 0, 'chests never open automatically')
-    if (floor !== 4) {
+    if (floor === 10) {
       const reward = g.openChest()
       assert.deepEqual(reward, { relic: 0, level: 1, first: true, remaining: 0 })
       assert.equal(g.s.chests, 0)
@@ -313,7 +313,7 @@ test('variant slimes spawn from 1% base up to 21% with magic and apply distinct 
 test('new spells and relics expand build options cleanly with caps and discounts', () => {
   const s = freshGame(5)
   assert.equal(MAGIC.length, 10)
-  assert.equal(RELICS.length, 23)
+  assert.equal(RELICS.length, 24)
   s.relics[8] = 25
   assert.equal(spellDuration(s, 0), DURATION[0] * 2)
   assert.equal(spellDuration(s, 1), DURATION[1] * 2)
@@ -328,7 +328,7 @@ test('new spells and relics expand build options cleanly with caps and discounts
   assert.ok(Math.abs(costDiscount(s) - 0.6) < 1e-9)
   assert.ok(Math.abs(unitCost(0, 9, s) - fullCost * 0.6) <= 1)
   s.floor = 101; s.reached = 101; s.relics[15] = 5
-  assert.equal(rebirthGems(s), 140)
+  assert.equal(rebirthGems(s), 63)
 })
 
 test('the silver shield lets allies, not slimes, land exactly a tenth more strikes per level', () => {
@@ -406,16 +406,16 @@ test('prestige is optional, gated by cleared floors, and preserves permanent upg
   g.advance(1)
   const before = structuredClone(g.s)
   assert.equal(before.chests, 3)
-  assert.equal(rebirthGems(g.s), 100)
+  assert.equal(rebirthGems(g.s), 50)
   assert.equal(g.rebirth(), true)
   assert.equal(g.s.floor, 1)
-  assert.equal(g.s.gems, before.gems + 100)
+  assert.equal(g.s.gems, before.gems + 50)
   assert.equal(g.s.best, 100)
   assert.equal(g.s.stars, 20)
   assert.equal(g.s.familiar, 0)
   assert.equal(g.s.gold, 180)
   assert.deepEqual(g.s.relics, before.relics)
-  assert.equal(g.s.chests, before.chests + 1, 'unopened chests survive on top of the 100F reward')
+  assert.equal(g.s.chests, before.chests, 'unopened chests survive rebirth; bonus chests start at 200F')
   assert.deepEqual(g.s.blessings, before.blessings)
   assert.deepEqual(g.s.levels, freshGame().levels)
   assert.deepEqual(g.s.magic, MAGIC.map(()=>0))

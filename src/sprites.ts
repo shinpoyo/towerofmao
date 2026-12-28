@@ -12,8 +12,9 @@ export function surface(width: number, height: number) {
 
 // Pixels by which an evolved or golden figure is larger on every side, for its outline.
 export const RIM = 7
-// The stone of evolution follows the 32 icons of the atlas.
-export const STONE = 32
+// The gem icon on the atlas, shared by contracts and evolution.
+export const GEM = 7
+const ATLAS_ICONS = 32
 
 export interface Art {
   // The sheet that all sprites were cut from, and their places on it. The graphics card draws many figures from one picture
@@ -135,37 +136,6 @@ function outlined(base: HTMLCanvasElement, color: string) {
   return canvas
 }
 
-// A round-cut gem whose facets carry the colours of the stages.
-function evolutionStone() {
-  const n = 32, scale = 3
-  const small = surface(n, n)
-  const c = small.getContext('2d')!
-  const dot = (x: number, y: number, color: string) => {
-    c.fillStyle = color
-    c.fillRect(x, y, 1, 1)
-  }
-  const facets = ['#2fae7c', '#2a8ed6', '#8a4fd8', '#e0567c', '#ff9a5c', '#ffe066', '#c8ff8e', '#62e6b4']
-  const table = ['#f4fff2', '#c9ffe0', '#8ff5c6']
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const dx = x - 15.5, dy = y - 15.5
-      const angle = Math.atan2(dy, dx) + Math.PI * 2 + Math.PI / 8
-      const facet = Math.floor(angle / (Math.PI / 4)) % 8
-      const r = Math.hypot(dx, dy) * Math.cos(angle % (Math.PI / 4) - Math.PI / 8)
-      if (r > 14.6) continue
-      if (r > 13.1) dot(x, y, '#141027')
-      else if (r > 7.6) dot(x, y, facets[facet])
-      else if (r > 6.8) dot(x, y, '#ffffff')
-      else dot(x, y, table[dx + dy < -4 ? 0 : dx + dy < 4 ? 1 : 2])
-    }
-  }
-  const canvas = surface(n * scale, n * scale)
-  const ctx = canvas.getContext('2d')!
-  ctx.imageSmoothingEnabled = false
-  ctx.drawImage(small, 0, 0, canvas.width, canvas.height)
-  return canvas
-}
-
 export async function loadArt(): Promise<Art> {
   const atlas = document.getElementById('atlas') as HTMLImageElement
   await atlas.decode()
@@ -175,7 +145,7 @@ export async function loadArt(): Promise<Art> {
     return canvas
   })
   // The two equipment/relic sheets (32 icons) are always last, after the characters and their opponents.
-  const units = frames.slice(0, -STONE)
+  const units = frames.slice(0, -ATLAS_ICONS)
   const slimes = [units[1], ...SLIME_PALETTES.map(ramp => recolor(units[1], ramp, slimeShade)), kingSlime(units[1])]
   const looks = new Map<string, HTMLCanvasElement>()
   const once = (key: string, draw: () => HTMLCanvasElement) => {
@@ -185,7 +155,7 @@ export async function loadArt(): Promise<Art> {
   return {
     atlas, places: new Map(frames.map((canvas, i) => [canvas, SPRITE_RECTS[i]])),
     units, slimes,
-    items: [...frames.slice(-STONE), evolutionStone(), ...deepRelicIcons(slimes)],
+    items: [...frames.slice(-ATLAS_ICONS), ...deepRelicIcons(slimes)],
     bright: units.map(sprite => silhouette(sprite, '#fff4dc')),
     evolved: (id, stage, variant = 0) => {
       const step = Math.min(STAGES, stage)
