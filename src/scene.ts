@@ -17,6 +17,8 @@ const FRAMED = 3
 const PILLARS = 228
 // Ground left in view between the first storey and the controls.
 const LAWN = 12
+// The plate with the health of a boss: its place on the ledge, and where in it the bar begins and how long it is.
+const GAUGE = { x: 83, w: 145, from: 21, bar: 100 }
 // How many finished texts and signs are kept.
 const PRINTS = 96
 const tau = Math.PI * 2
@@ -420,14 +422,33 @@ export class Scene {
     c.restore()
   }
 
-  private bar(x: number, y: number, w: number, pct: number, boss = false) {
+  private bar(x: number, y: number, w: number, pct: number) {
     const px = Math.round(x - w / 2)
     const py = Math.round(y)
     this.rect(px - 1, py - 1, w + 2, 4, '#0b0917')
     this.rect(px, py, w, 2, '#3f192a')
     const width = Math.ceil(pct * w)
-    this.rect(px, py, width, 2, boss ? '#d82b5c' : '#cf2841')
-    this.rect(px, py, width, 1, boss ? '#fcad57' : '#ff6a61')
+    this.rect(px, py, width, 2, '#cf2841')
+    this.rect(px, py, width, 1, '#ff6a61')
+  }
+
+  // The health of a lone opponent hangs on the ledge below the fight, where no figure and no number can cover it.
+  private gauge(label: string, pct: number, active: boolean) {
+    const { x, w, from, bar } = GAUGE
+    this.stamp(this.print('gauge' + label + active, w, 9, () => {
+      const rim = active ? '#ffcf66' : '#8a7e9d'
+      this.rect(1, 1, w - 2, 7, ink)
+      this.rect(from, 2, bar, 5, '#43182b')
+      this.letter(label, from / 2 + 0.5, 4.8, label === 'BOSS' ? 9 : 7, active ? '#ffe178' : '#c9bfdd', 1)
+      for (const y of [0, 8]) this.rect(1, y, w - 2, 1, rim)
+      for (const x of [0, w - 1]) this.rect(x, 1, 1, 7, rim)
+    }), x, 47)
+    const left = x + from, width = Math.max(1, this.snap(pct * bar))
+    this.rect(left, 49, width, 5, '#e2305a')
+    this.rect(left, 49, width, 1, '#ffb066')
+    this.rect(left, 53, width, 1, '#9a1d49')
+    for (let i = 1; i < 4; i++) this.rect(left + i * bar / 4, 49, 1, 5, '#110b2199')
+    this.text(Math.max(1, Math.ceil(pct * 100)) + '%', (left + bar + x + w) / 2 + 0.5, 51.7, 9.5, active ? '#fff4d6' : '#c9bfdd', 0.6)
   }
 
   private defenders(floor: number, active: boolean, t: number) {
@@ -448,14 +469,15 @@ export class Scene {
       // The boss at the frontier keeps its wounds while the army is on the floors below.
       const pct = active && i === first ? s.hp / opponentLife(s)
         : floor === s.reached && s.woundHp ? s.woundHp / enemyLife(floor, 0, s.tower) : 1
-      this.bar(x, boss ? 4 : WALK - h - 6, boss ? 45 : 22, pct, boss)
+      if (boss && (active || pct < 1)) this.gauge(strong ? '強敵' : 'BOSS', pct, active)
+      else this.bar(x, WALK - h - 6, boss ? 45 : 22, pct)
     }
     if (floor % 5 === 0 && floor >= s.reached) this.sprite(this.art.items[2], boss ? 201 : 212, WALK, 12)
-    if (strong) this.text('強敵', 131, 9, 9, '#ff9682')
+    if (strong && !active) this.text('強敵', 131, 9, 9, '#ff9682')
     if (!active || strong) return
     if (boss) {
       const left = Math.max(0, Math.ceil(BOSS_BONUS_TIME - s.bossSeconds))
-      this.text(left ? `${left}s` : 'BOSS', 132, 10, 10, '#ffdc85')
+      if (left) this.text(left + 's', 132, 10, 10, '#ffdc85')
       if (s.morale && floor === s.reached) this.text(`攻撃+${s.morale * MORALE_PCT}%`, 212, 7, 8, '#9cffc7')
     } else if (floor < s.reached) {
       // One lamp for every floor cleared on the way up. The last one brings the strong enemy.

@@ -631,6 +631,27 @@ async function companions(browser,tag,touch) {
   } finally { await page.close() }
 }
 
+// The health bar of a boss as it can be seen on the tower: how much of it is lit, and its length that nothing covers.
+const health = page => page.evaluate(() => {
+  const tower = document.querySelector('#tower'), copy = document.createElement('canvas')
+  copy.width = tower.width
+  copy.height = tower.height
+  const c = copy.getContext('2d',{willReadFrequently:true})
+  c.drawImage(tower,0,0)
+  const {data} = c.getImageData(0,0,copy.width,copy.height)
+  const is = (i,color) => data[i]*65536 + data[i+1]*256 + data[i+2] === color
+  let best = {part:0,length:0}
+  for (let y = 0; y < copy.height; y++) {
+    let lit = 0, dark = 0
+    for (let i = y*copy.width*4, end = i+copy.width*4; i < end; i += 4) {
+      if (is(i,0xe2305a)) lit++
+      else if (is(i,0x43182b)) dark++
+    }
+    if (lit+dark > best.length) best = {part:lit/(lit+dark),length:lit+dark}
+  }
+  return best
+})
+
 // Up and down the tower: single steps, holds, both ends, the shortcut to the frontier, and the climb that goes by itself.
 async function floors(browser,tag,touch) {
   const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
@@ -654,8 +675,21 @@ async function floors(browser,tag,touch) {
     await seed(page,level(60,{bossSeconds:20,hp:enemyLife(60)*0.4}))
     assert.deepEqual([await shown('#floor-down'),await shown('#floor-up'),await shown('#floor-front')],[true,false,false])
     await capture(page,name+'boss')
+    const seen = []
+    for (let i = 0; i < 6; i++) {
+      seen.push(await health(page))
+      await sleep(130)
+    }
+    const whole = Math.max(...seen.map(h => h.length))
+    assert.ok(whole > 200,'the boss has a long health bar')
+    for (const h of seen) {
+      assert.ok(Math.abs(h.part-0.4) < 0.03,'the bar shows what is left of the boss, not ' + h.part)
+      assert.ok(h.length > whole*0.96,'no figure and no number covers the bar')
+    }
     await press('#floor-down')
     assert.equal(await floor(),59)
+    await sleep(700)
+    assert.ok(Math.abs((await health(page)).part-0.4) < 0.03,'the wounds of the boss can be seen from below')
     assert.deepEqual([await label('#floor-down-label'),await label('#floor-up-label')],['58F','60F'])
     assert.equal(await shown('#floor-front'),false,'one step up is all it takes')
     await press('#floor-down')
@@ -705,6 +739,7 @@ async function floors(browser,tag,touch) {
     const climbed = (await stored(page)).s
     assert.deepEqual([climbed.floor,climbed.laps,climbed.chests,climbed.gems],[49,RAID_LAPS,0,0],'a victory leads one floor up')
     await capture(page,name+'strong')
+    assert.ok((await health(page)).part > 0.95,'a strong enemy has the same bar')
     console.log('✓',name,'one floor per press, holds, both ends, shortcut, keyboard, climbing on')
   } catch (error) {
     await page.screenshot({path:resolve(destination,name+'floors-error.png')})
