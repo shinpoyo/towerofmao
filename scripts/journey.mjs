@@ -25,7 +25,7 @@ for (const [run,target] of goals.entries()) {
   const start = game.s.seconds, metGoals = game.s.goal, raids = game.s.raids
   const events = []
   game.emit = e => {
-    if (e.type === 'floor' && !e.loop) events.push(e.floor)
+    if (e.type === 'floor' && !e.revisit) events.push(e.floor)
     if (e.type === 'spawn' && e.kind > 0) deployed.add(e.kind)
   }
   for (let tick = 0; tick < 4 * 18000 && !game.s.summit && game.s.reached <= target; tick++) {

@@ -1,7 +1,7 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, COOLDOWN, DURATION, FAMILIARS, FAMILIAR_PERIOD, GOLDEN_CHANCE, GOLDEN_GOLD,
   LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  bossMagicMult, bounty, canEvolve, canHire, contractQuote, critChance, enemyLife, evolveCost, freshGame,
+  bossMagicMult, bounty, canEvolve, canHire, contractQuote, critChance, enemyLife, evolveCost, floorAbove, freshGame,
   garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
   pickSlimeVariant, quote, raiding, rebirthGems, rebirthStars, rebirthStones, relicPower, spawnPeriod, spellCost,
   spellDuration, stamina, startingGold, swings, unitCost, unitPower, variantChance,
@@ -34,14 +34,14 @@ export type GameEvent =
   | { type: 'spawn', kind: number, variant: number, x: number }
   | { type: 'blocked' }
   | { type: 'retire', fighter: Fighter }
-  | { type: 'floor', floor: number, chest: boolean, gems: number, loop?: boolean }
-  | { type: 'travel', floor: number, farming: boolean }
+  | { type: 'floor', floor: number, chest: boolean, gems: number, revisit?: boolean }
+  | { type: 'travel', floor: number }
   | { type: 'chest', relic: number, level: number, first: boolean, remaining: number }
   | { type: 'recruit' | 'spell' | 'blessing' | 'familiar', index: number }
   | { type: 'upgrade', index: number, from: number }
   | { type: 'evolve', index: number, stage: number }
   | { type: 'goal', prize: Prize, amount: number }
-  | { type: 'raid', won: boolean, gained: boolean }
+  | { type: 'raid', floor: number, won: boolean, gained: boolean }
   | { type: 'golden', x: number }
   | { type: 'record', floor: number }
   | { type: 'rebirth', gems: number, stars: number, stones: number, climbed: boolean }
@@ -323,14 +323,21 @@ export class Game {
     return true
   }
 
-  // Lines up the opponents of a floor or of another lap. Now and then one of them is made of gold.
-  private face(lucky: boolean) {
+  // Brings the army to a floor and lines up its opponents. Now and then one of them is made of gold.
+  private enter(floor: number, lucky: boolean) {
     const s = this.s
+    s.floor = floor
     s.target = 0
     s.bossSeconds = 0
     const n = opponents(s).length
     s.golden = lucky && n > 1 && this.random() < GOLDEN_CHANCE ? Math.floor(this.random() * n) : -1
     s.hp = opponentLife(s)
+    // The boss at the frontier still has the wounds from before the army went down.
+    if (floor === s.reached && s.woundHp) {
+      s.hp = s.woundHp
+      s.bossSeconds = s.woundTime
+      s.woundHp = s.woundTime = 0
+    }
     if (s.golden >= 0) this.emit({ type: 'golden', x: enemyX(n, s.golden) })
   }
 
@@ -352,17 +359,10 @@ export class Game {
       s.woundHp = s.hp
       s.woundTime = s.bossSeconds
     }
-    s.floor = target
-    s.laps = 0
     // Walking up and down never calls up a golden enemy.
-    this.face(false)
-    if (target === s.reached && s.woundHp) {
-      s.hp = s.woundHp
-      s.bossSeconds = s.woundTime
-      s.woundHp = s.woundTime = 0
-    }
+    this.enter(target, false)
     this.regroup(0.2)
-    this.emit({ type: 'travel', floor: target, farming: target < s.reached })
+    this.emit({ type: 'travel', floor: target })
     return true
   }
 
@@ -408,8 +408,8 @@ export class Game {
       return
     }
 
-    const farming = floor < s.reached
-    if (farming) {
+    // Below the frontier the army fights its way back up, one floor after the other.
+    if (floor < s.reached) {
       const gained = raid && s.morale < MORALE_CAP
       if (raid) {
         s.raids++
@@ -417,10 +417,11 @@ export class Game {
         if (gained) s.morale++
         this.did('raid')
       } else if (!boss) s.laps++
-      this.face(true)
-      this.regroup(0.25)
-      if (raid || raiding(s)) this.emit({ type: 'raid', won: raid, gained })
-      this.emit({ type: 'floor', floor, chest: false, gems: 0, loop: true })
+      this.enter(floorAbove(s), true)
+      this.regroup(0.42)
+      this.emit({ type: 'floor', floor, chest: false, gems: 0, revisit: true })
+      if (raid) this.emit({ type: 'raid', floor, won: true, gained })
+      else if (raiding(s)) this.emit({ type: 'raid', floor: s.floor, won: false, gained: false })
       return
     }
 
@@ -434,9 +435,8 @@ export class Game {
       s.summit = true
       this.army = []
     } else {
-      s.floor++
-      s.reached = Math.max(s.reached, s.floor)
-      this.face(true)
+      s.reached++
+      this.enter(s.reached, true)
       this.regroup(0.42)
     }
     this.refresh()

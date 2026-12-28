@@ -1,7 +1,7 @@
 import { Game } from '../src/game.ts'
 import { goalAt } from '../src/goals.ts'
 import {
-  LEVEL_CAP, MAGIC, MORALE_CAP, STAGES, UNITS, canHire, farmFloor, fmt, unitCost, unitPower, spawnPeriod, pace, swings,
+  LEVEL_CAP, MAGIC, MORALE_CAP, RAID_LAPS, STAGES, UNITS, canHire, floorBelow, fmt, unitCost, unitPower, spawnPeriod, pace, swings,
   maxDemons, BATCHES, quote, spellCost,
 } from '../src/rules.ts'
 import { pathToFileURL } from 'node:url'
@@ -49,8 +49,8 @@ export function spend(game, mode) {
   }
 }
 
-// What a player does between two visits to the shop: collect rewards, evolve the oldest friend first, and farm
-// for a goal, or below a boss that will not fall until the strong enemies have paid their full bonus.
+// What a player does between two visits to the shop: collect rewards, evolve the oldest friend first, and go down
+// for a goal, or from a boss that will not fall until the strong enemies have paid their full bonus.
 export function tend(game) {
   const s = game.s
   while (game.claim()) { /* one goal may already be met when it appears */ }
@@ -59,10 +59,12 @@ export function tend(game) {
     if (!game.evolve(next < 0 ? 1 : next)) break
   }
   const errand = goalAt(s.goal).place === 'below' && s.reached > 2
-  const blocked = s.reached % 10 === 0 && s.morale < MORALE_CAP
-  if (s.floor < s.reached) {
-    if (!errand && !blocked) game.moveFloor(s.reached)
-  } else if (errand || blocked && s.bossSeconds > 25) game.moveFloor(farmFloor(s.floor))
+  const blocked = s.reached % 10 === 0 && s.morale < MORALE_CAP && s.bossSeconds > 25
+  if (s.floor < s.reached || !errand && !blocked) return
+  // Just far enough to meet a strong enemy on the way back up.
+  let floor = s.floor
+  for (let laps = s.laps; laps <= RAID_LAPS && floor > 1; laps++) floor = floorBelow(floor)
+  game.moveFloor(floor)
 }
 
 export function play({ mode = 'active', seed = 91, seconds = 3600, goal = 100, initial, interval = 5, log = false, full = false } = {}) {
@@ -72,7 +74,7 @@ export function play({ mode = 'active', seed = 91, seconds = 3600, goal = 100, i
   const times = []
   let last = 0, longest = 0, slow = 0
   game.emit = e => {
-    if (e.type !== 'floor' || e.loop) return
+    if (e.type !== 'floor' || e.revisit) return
     const s = game.s
     times[e.floor] = s.seconds
     if (s.seconds - last > longest) {

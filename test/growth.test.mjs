@@ -140,10 +140,9 @@ test('after the first goals ten more repeat for good, count from their start and
   assert.equal(cycle.filter(g => g.prize === 'stone').length, 1)
   assert.equal(cycle.filter(g => g.prize === 'chest').length, 1)
   assert.ok(goalAt(start + 10).need > goalAt(start).need)
-  // Whoever is stuck in front of a boss can finish the whole round one floor below it.
+  // Whoever is stuck in front of a boss can finish the whole round on the floors right below it.
   const g = new Game(progress(50, { goal: start, gold: 0, levels: UNITS.map(u => !u.stars && u.hire < 4e5 ? 42 : 0) }))
   const army = shopOrder(g.s).filter(i => g.s.levels[i])
-  g.moveFloor(49)
   let seconds = 0
   for (; g.s.goal < start + 10 && seconds < 3600; seconds++) {
     g.summon()
@@ -151,7 +150,10 @@ test('after the first goals ten more repeat for good, count from their start and
     g.cast(1)
     for (const i of army) g.train(i)
     g.claim()
-    g.advance(1)
+    for (let i = 0; i < 4; i++) {
+      if (g.s.floor === 50) g.moveFloor(46)
+      g.advance(0.25)
+    }
     assert.ok(goalDone(g.s) <= goalAt(g.s.goal).need)
   }
   assert.ok(seconds < 1500, `goal ${g.s.goal - start} after ${seconds} seconds`)

@@ -52,7 +52,8 @@ async function layout(page, label) {
       Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top)+1
     const menu = folded ? '.tabs' : '.menu'
     const pairs = [['h1','.wallet'],['.wallet','.utilities'],['.utilities','.tabs'],['#summon',menu],['.actions',menu],
-      ['#quest','#summon'],['#quest',menu],['#quest','#floor-nav'],['#quest','#chest-fab']]
+      ['#quest','#summon'],['#quest',menu],['#quest','#floor-nav'],['#quest','#chest-fab'],
+      ['#floor-nav','#chest-fab'],['#floor-nav','.wallet'],['#floor-nav','.utilities']]
     if (arrangement === 'wide') pairs.push(['#quest','#tower'])
     for (const [a,b] of pairs) {
       if (a === 'h1' && !parts.includes(a)) continue
@@ -67,7 +68,7 @@ async function layout(page, label) {
           if (own && shown(text) && size < 11) results.errors.push(`text ${size}px: ${text.textContent.slice(0,12)}`)
         }
       }
-      for (const node of document.querySelectorAll('.topbar button,.actions button,.tabs button,.toolbar button')) {
+      for (const node of document.querySelectorAll('.topbar button,.actions button,.tabs button,.toolbar button,.floor-nav button')) {
         if (!shown(node) || q('#sheet').open) continue
         const box = node.getBoundingClientRect(), x = box.x + box.width/2, y = box.y + box.height/2
         const reach = [[0,-20],[0,20],[-16,0],[16,0]].every(([dx,dy]) => node.contains(document.elementFromPoint(x+dx,y+dy)))
@@ -434,7 +435,8 @@ async function progression(browser,tag) {
     const data = play({mode:'auto',goal:100,seconds:10800,interval:15}).game.s
     assert.equal(data.floor,101)
     data.gems=10
-    data.gold=50000
+    // Enough for every spell, so that no victory during the check brings another one within reach.
+    data.gold=1e15
     await seed(page,data)
     assert.ok(await page.locator('#tab-1 i').isVisible(),'a dot marks the spells that the gold can buy')
     await page.tap('#tab-1')
@@ -536,13 +538,6 @@ async function progression(browser,tag) {
     await seed(page,level(50,{bossSeconds:20}))
     await page.locator('#floor-down').waitFor({state:'visible'})
     await capture(page,tag+'boss-retreat')
-    await page.tap('#floor-down')
-    assert.equal((await stored(page)).s.floor,49,'retreat moves down one floor to farm')
-    assert.equal((await stored(page)).s.reached,50,'frontier floor is preserved while farming')
-    await page.locator('#floor-up').waitFor({state:'visible'})
-    await capture(page,tag+'farming')
-    await page.tap('#floor-up')
-    assert.equal((await stored(page)).s.floor,50,'frontier button returns directly to the boss floor')
     await seed(page,level(SUMMIT,{hp:1}))
     await page.tap('#tower')
     await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.summit,SAVE_ID)
@@ -636,6 +631,87 @@ async function companions(browser,tag,touch) {
   } finally { await page.close() }
 }
 
+// Up and down the tower: single steps, holds, both ends, the shortcut to the frontier, and the climb that goes by itself.
+async function floors(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const label = sel => page.locator(sel).textContent()
+  const shown = sel => page.locator(sel).isVisible()
+  const floor = async () => (await stored(page)).s.floor
+  const hold = async (sel,until) => {
+    const box = await page.locator(sel).boundingBox()
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2)
+    await page.mouse.down()
+    await page.waitForFunction(until)
+    await page.mouse.up()
+    const reached = await floor()
+    await sleep(500)
+    assert.equal(await floor(),reached,'the army stops with the release')
+    return reached
+  }
+  try {
+    await seed(page,level(60,{bossSeconds:20,hp:enemyLife(60)*0.4}))
+    assert.deepEqual([await shown('#floor-down'),await shown('#floor-up'),await shown('#floor-front')],[true,false,false])
+    await capture(page,name+'boss')
+    await press('#floor-down')
+    assert.equal(await floor(),59)
+    assert.deepEqual([await label('#floor-down-label'),await label('#floor-up-label')],['58F','60F'])
+    assert.equal(await shown('#floor-front'),false,'one step up is all it takes')
+    await press('#floor-down')
+    assert.equal(await label('#floor-front'),'60Fボスへ')
+    await press('#floor-up')
+    assert.equal(await floor(),59)
+    await press('#floor-up')
+    assert.equal(await floor(),60)
+    assert.ok(Math.abs((await stored(page)).s.hp / enemyLife(60) - 0.4) < 0.01,'the boss keeps its wounds')
+    const low = await hold('#floor-down',()=>parseInt(document.querySelector('#floor-down-label').textContent) < 47)
+    assert.ok(low <= 47 && low > 30,'a hold goes down floor by floor, to ' + low)
+    await capture(page,name+'below')
+    assert.ok(await hold('#floor-up',()=>parseInt(document.querySelector('#floor-up-label').textContent) > 53) >= 53)
+    await press('#floor-front')
+    assert.equal(await floor(),60,'the shortcut leads straight to the boss')
+    assert.equal(await hold('#floor-down',()=>document.querySelector('#floor-down').getAttribute('aria-disabled') === 'true'),1)
+    await capture(page,name+'first-floor')
+    await page.locator('#floor-up').press('Enter')
+    assert.equal(await floor(),2,'the keyboard moves one floor')
+    assert.equal(await hold('#floor-up',()=>document.querySelector('#floor-up').hidden),60,'a hold ends at the frontier')
+    if (touch && page.context().browser().browserType() === chromium) {
+      // A real finger rests for a long time and drifts. The army keeps moving until it lifts.
+      const cdp = await page.context().newCDPSession(page)
+      const box = await page.locator('#floor-down').boundingBox()
+      const finger = (type,dx,dy) => cdp.send('Input.dispatchTouchEvent',{type,
+        touchPoints:type === 'touchEnd' ? [] : [{x:box.x+box.width/2+dx,y:box.y+box.height/2+dy}]})
+      await finger('touchStart',0,0)
+      await sleep(900)
+      await finger('touchMove',9,40)
+      const passed = await floor()
+      assert.ok(passed < 58)
+      await sleep(500)
+      const last = await floor()
+      assert.ok(last < passed,'a finger that slips off the button does not stop the army')
+      await finger('touchEnd')
+      await sleep(400)
+      assert.ok(last - await floor() <= 2,'it stops when the finger lifts')
+      await cdp.detach()
+      await press('#floor-front')
+    }
+
+    await seed(page,level(48,{reached:50,best:49,hp:1,target:formation(48).length-1,laps:RAID_LAPS-1}))
+    await capture(page,name+'strong-ahead')
+    await press('#summon')
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.floor === 49,SAVE_ID)
+    assert.equal(await label('#floor-up-label'),'50F')
+    const climbed = (await stored(page)).s
+    assert.deepEqual([climbed.floor,climbed.laps,climbed.chests,climbed.gems],[49,RAID_LAPS,0,0],'a victory leads one floor up')
+    await capture(page,name+'strong')
+    console.log('✓',name,'one floor per press, holds, both ends, shortcut, keyboard, climbing on')
+  } catch (error) {
+    await page.screenshot({path:resolve(destination,name+'floors-error.png')})
+    throw error
+  } finally { await page.close() }
+}
+
 // Goals and the places they lead to, strong and golden enemies, and the reward chain of a first evolution.
 async function growth(browser,tag,touch) {
   const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
@@ -646,12 +722,12 @@ async function growth(browser,tag,touch) {
   try {
     await seed(page,level(51,{goal:11}))
     await press('#quest')
-    assert.ok((await label('#toast')).includes(RAID_LAPS + '周'),'an unfinished goal says where to go')
-    assert.equal(await label('#floor-down-label'),'49F','a boss floor is no place to farm')
+    assert.ok((await label('#toast')).includes(RAID_LAPS + 'つ突破'),'an unfinished goal says where to go')
+    assert.equal(await label('#floor-down-label'),'49F','the way down passes the floor of a beaten boss')
     await press('#floor-down')
     await press('#quest')
-    assert.ok((await label('#toast')).includes('強敵まで あと3周'))
-    await capture(page,name+'laps')
+    assert.ok((await label('#toast')).includes(`強敵まで あと${RAID_LAPS}階`))
+    await capture(page,name+'lamps')
     await seed(page,level(49,{reached:50,laps:RAID_LAPS,best:49,hp:1,goal:11}))
     await press('#summon')
     await ready()
@@ -659,9 +735,8 @@ async function growth(browser,tag,touch) {
     await press('#quest')
     let s = (await stored(page)).s
     assert.deepEqual([s.raids,s.morale,s.goal,s.gems],[1,1,12,1])
-    await press('#floor-up')
+    assert.equal(s.floor,50,'the army is back at the boss, with its bonus')
     await capture(page,name+'morale')
-    assert.equal((await stored(page)).s.morale,1,'the bonus waits for the boss')
 
     await seed(page,level(30,{goal:10,stones:1}))
     await press('#quest')
@@ -730,7 +805,7 @@ async function evolution(page,label) {
 async function sizes(browser,tag) {
   const page = await fresh(browser,1280,720)
   try {
-    const high = level(1459,{gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false,
+    const high = level(1459,{reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false,
       goal:22, tally:1, stones:48210, evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1)})
     await seed(page,high)
     const dimensions = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],
@@ -764,7 +839,7 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    for (const flow of [exercise,companions,growth].filter(wanted)) {
+    for (const flow of [exercise,companions,growth,floors].filter(wanted)) {
       await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
     if (engine===chromium) await Promise.all([holds,progression,sizes].filter(wanted).map(flow => flow(browser,label)))

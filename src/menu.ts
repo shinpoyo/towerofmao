@@ -374,7 +374,7 @@ export class Menu {
     if (index === 0) {
       const s = this.game().s
       const choice = s.rebirths ? '<button id="auto-train" aria-label="自動強化" title="10秒ごとに所持金の半分まで自動で強化">自動強化 <b></b></button>'
-        : `<button id="next-ally" aria-label="次に雇える仲間へ" title="未雇用の仲間へ移動">仲間 <em></em>${svg('chevron')}</button>`
+        : `<button id="next-ally" aria-label="次に雇える仲間へ" title="未雇用の仲間へ移動">仲間 <span><em></em>体</span>${svg('chevron')}</button>`
       this.tools.innerHTML = `${choice}<div class="batches" aria-label="まとめて強化">
         ${BATCHES.map((n, j) => `<button data-batch="${j}">${batchName(n)}</button>`).join('')}</div>`
       this.rows.innerHTML = shopOrder(s).map(i => this.armyRow(s, i)).join('')
@@ -416,7 +416,7 @@ export class Menu {
     if (index === 3) {
       const s = this.game().s
       this.tools.innerHTML = `<button id="evolution" aria-label="仲間を進化させる">${icon(STONE)}進化 <em id="stone-count"></em>${svg('chevron')}</button>
-        <button id="companions" aria-label="相棒図鑑を開く"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}/${FAMILIARS.length}</em>${svg('chevron')}</button>`
+        <button id="companions" aria-label="相棒図鑑を開く"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}体</em>${svg('chevron')}</button>`
       const upcoming = UNLOCKS.filter(u => u.stars > s.stars)
       const next = upcoming[0]
       const count = upcoming.filter(u => u.stars === next.stars).length
@@ -514,7 +514,7 @@ export class Menu {
     if (auto) {
       set(auto, 'aria-pressed', s.autoTrain)
       setText(auto.querySelector('b')!, s.autoTrain ? 'ON' : 'OFF')
-    } else setText(el('next-ally').querySelector('em')!, `${s.levels.filter(Boolean).length - 1}/${UNITS.length - 1}`)
+    } else setText(el('next-ally').querySelector('em')!, s.levels.filter(Boolean).length - 1)
     for (const node of this.tools.querySelectorAll<HTMLButtonElement>('[data-batch]')) {
       set(node, 'aria-pressed', this.batch === BATCHES[Number(node.dataset.batch)])
     }
@@ -577,7 +577,7 @@ export class Menu {
         })
         break
       case 2: {
-        setText(el('found'), `${s.relics.filter(Boolean).length} / ${RELICS.length}`)
+        setText(el('found'), `${s.relics.filter(Boolean).length}個`)
         setText(el('next-drop'), s.summit ? '登頂達成' : `次の宝箱　${Math.ceil(s.reached / 5) * 5}階`)
         const banner = el('chest-banner')
         banner.hidden = s.chests <= 0

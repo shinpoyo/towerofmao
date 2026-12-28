@@ -5,7 +5,7 @@ import { Game, enemyX } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_BONUS_TIME, FAMILIARS, MORALE_PCT, RAID_LAPS, SLIME_VARIANTS, STAGES, STAGE_COLORS, SUMMIT, UNITS, enemyLife, fmt,
-  formation, isRanged, opponentLife, opponents, raiding,
+  isRanged, opponentLife, opponents, raidFloor,
 } from './rules.ts'
 import type { Options } from './save.ts'
 import { RIM } from './sprites.ts'
@@ -76,7 +76,8 @@ export class Scene {
   private left = 0
   private width = WIDTH
   private height = 0
-  // The camera of a filled board: the storey it looks at, and the height at which that storey is shown.
+  // The camera looks at one storey: the one of the fight on a filled board, the lowest one in view on a framed one.
+  // The anchor is the height at which a filled board shows it.
   private focus = 1
   private anchor = 0
   private cut = true
@@ -88,8 +89,6 @@ export class Scene {
   private effects: Effect[] = []
   private flash = new Map<string, number>()
   private shake = 0
-  private lastBottom = 1
-  private scroll = 0
   private flare = 0
   private lastHit = -1
   private pulse = 0
@@ -101,7 +100,6 @@ export class Scene {
     this.getGame = game
     this.options = options
     this.art = art
-    this.lastBottom = this.bottom()
     this.resize()
   }
 
@@ -120,8 +118,6 @@ export class Scene {
       this.canvas.style.imageRendering = ''
     }
     this.ctx.imageSmoothingEnabled = false
-    this.scroll = 0
-    this.lastBottom = this.bottom()
     this.cut = true
   }
 
@@ -151,8 +147,7 @@ export class Scene {
   clear() {
     this.effects = []
     this.tiles.clear()
-    this.scroll = this.flare = this.shake = 0
-    this.lastBottom = this.bottom()
+    this.flare = this.shake = 0
     this.cut = true
     this.flash.clear()
   }
@@ -258,7 +253,7 @@ export class Scene {
     if (event.type === 'golden') this.scatter(s.floor, xAt(event.x), WALK - 14, treasure, 20)
     if (event.type === 'raid') {
       const x = xAt(enemyX(1, 0))
-      this.scatter(s.floor, x, WALK - 16, event.won ? treasure : blood, 24)
+      this.scatter(event.floor, x, WALK - 16, event.won ? treasure : blood, 24)
       this.shake = 0.22
     }
     if (event.type === 'floor') {
@@ -270,7 +265,7 @@ export class Scene {
         this.shake = Math.max(this.shake, 0.14)
       }
       if (event.gems) this.shake = 0.25
-      this.pulse = event.loop ? 0.14 : 0.45
+      this.pulse = event.revisit ? 0.2 : 0.45
     }
     if (event.type === 'travel') {
       this.effects = []
@@ -389,7 +384,8 @@ export class Scene {
 
   private defenders(floor: number, active: boolean, t: number) {
     const s = this.getGame().s
-    const ids = active ? opponents(s) : formation(floor)
+    const ids = opponents(s, floor)
+    const strong = floor === raidFloor(s)
     const boss = ids.length === 1
     const first = active ? s.target : 0
     for (let i = first; i < ids.length; i++) {
@@ -401,20 +397,20 @@ export class Scene {
       const x = xAt(enemyX(ids.length, i)) + stride + flash * 21
       const bob = this.options.motion ? Math.max(0, Math.sin(phase)) * 1.2 : 0
       this.figure(id, x, WALK, h, bob, { flash, golden: active && s.golden === i })
-      // The boss at the frontier keeps its wounds while the army is farming below.
+      // The boss at the frontier keeps its wounds while the army is on the floors below.
       const pct = active && i === first ? s.hp / opponentLife(s)
         : floor === s.reached && s.woundHp ? s.woundHp / enemyLife(floor, 0, s.tower) : 1
       this.bar(x, boss ? 4 : WALK - h - 6, boss ? 45 : 22, pct, boss)
     }
     if (floor % 5 === 0 && floor >= s.reached) this.sprite(this.art.items[2], boss ? 201 : 212, WALK, 12)
-    if (!active) return
-    if (raiding(s)) this.text('強敵', 131, 9, 9, '#ff9682')
-    else if (boss) {
+    if (strong) this.text('強敵', 131, 9, 9, '#ff9682')
+    if (!active || strong) return
+    if (boss) {
       const left = Math.max(0, Math.ceil(BOSS_BONUS_TIME - s.bossSeconds))
       this.text(left ? `${left}s` : 'BOSS', 132, 10, 10, '#ffdc85')
       if (s.morale && floor === s.reached) this.text(`攻撃+${s.morale * MORALE_PCT}%`, 212, 7, 8, '#9cffc7')
     } else if (floor < s.reached) {
-      // One lamp for every lap. The last one calls the strong enemy.
+      // One lamp for every floor cleared on the way up. The last one brings the strong enemy.
       this.text('強敵', 88, 7, 8, '#ffb9a0')
       for (let i = 0; i < RAID_LAPS; i++) {
         this.rect(98 + i * 6, 4, 6, 6, ink)
@@ -665,22 +661,21 @@ export class Scene {
       this.rect(x - 2, 17, 4, 2, top)
     }
     const s = this.getGame().s
-    const floor = s.floor
-    const farming = floor < s.reached
-    this.text(`${floor}F`, 132, 19, floor >= 1000 ? 18 : 21, farming ? '#9ef0ff' : '#ffdf88', 1.2)
+    this.text(`${s.floor}F`, 132, 19, s.floor >= 1000 ? 18 : 21, s.floor < s.reached ? '#9ef0ff' : '#ffdf88', 1.2)
   }
 
   // Top edge of a storey on the canvas.
   private storyY(floor: number) {
     return this.cover ? this.snap(this.anchor + (this.focus - floor) * STORY)
-      : ROOF + Math.round((this.lastBottom + this.count - 1 - floor - this.scroll) * STORY)
+      : ROOF + Math.round((this.focus + this.count - 1 - floor) * STORY)
   }
 
   private storey(floor: number, t: number) {
     const c = this.ctx
     const s = this.getGame().s
     const lit = floor === s.floor && !s.summit
-    const cleared = floor < s.floor || s.summit
+    // A beaten boss does not come back, so its floor stays taken even while the army is below it.
+    const cleared = floor < s.floor || s.summit || !lit && floor < s.reached && floor % 10 === 0
     c.save()
     c.translate(0, this.storyY(floor))
     c.drawImage(this.roomArt(floor, lit, cleared), 0, 0)
@@ -699,41 +694,41 @@ export class Scene {
     c.restore()
   }
 
+  private ease(from: number, to: number, rate: number, dt: number) {
+    return this.cut || !this.options.motion || Math.abs(from - to) < 0.002 ? to : to + (from - to) * Math.exp(-dt * rate)
+  }
+
+  // The camera follows the army up and down. It never falls far behind, however many floors a move takes.
+  private follow(floor: number, dt: number) {
+    this.focus = this.ease(bound(this.focus, floor - 1.5, floor + 1.5), floor, 8, dt)
+  }
+
   private framed(dt: number, t: number) {
     const c = this.ctx
-    const bottom = this.bottom()
-    if (bottom !== this.lastBottom) {
-      this.scroll = this.options.motion && bottom > this.lastBottom ? 1 : 0
-      this.lastBottom = bottom
-    }
-    this.scroll = Math.max(0, this.scroll - dt * 2.6)
+    this.follow(this.bottom(), dt)
     c.save()
     c.beginPath()
     c.rect(0, ROOF - 1, WIDTH, STORY * this.count + 1)
     c.clip()
-    const highest = bottom + this.count - 1
-    for (let i = 0; i < this.count + (this.scroll ? 1 : 0); i++) this.storey(highest - i, t)
+    const lowest = Math.floor(this.focus)
+    for (let floor = Math.ceil(this.focus) + this.count - 1; floor >= lowest; floor--) this.storey(floor, t)
     c.restore()
     this.roof(t)
   }
 
   private camera(cover: Cover, dt: number) {
-    const { floor } = this.getGame().s
-    const ease = (from: number, to: number, rate: number) =>
-      this.cut || !this.options.motion ? to : to + (from - to) * Math.exp(-dt * rate)
-    this.focus = ease(bound(this.focus, floor - 1.5, floor + 1.5), floor, 8)
+    this.follow(this.getGame().s.floor, dt)
     const top = cover.top / this.zoom, bottom = this.height - cover.bottom / this.zoom
     // The fight sits a little below the middle of the clear area. The ground and the battlement stop the camera.
     const rest = top + Math.max(0, bottom - top - STORY) * 0.56
     const lowest = bottom - LAWN - this.focus * STORY
     const highest = top + ROOF + 32 + (SUMMIT - this.focus) * STORY
-    this.anchor = ease(this.anchor, Math.min(highest, Math.max(lowest, rest)), 13)
+    this.anchor = this.ease(this.anchor, Math.min(highest, Math.max(lowest, rest)), 13, dt)
     // Uncovered rows are needed at once, covered ones until the panel has settled.
     const painted = this.height - cover.hidden / this.zoom
     this.painted = this.cut || painted > this.painted ? painted : Math.max(painted, this.painted - dt * 260)
     if (cover.title) this.lintel = cover.title / this.zoom
-    this.dusk = ease(this.dusk, cover.title ? 1 : 0, 12)
-    this.cut = false
+    this.dusk = this.ease(this.dusk, cover.title ? 1 : 0, 12, dt)
   }
 
   // The lights are out on every storey that the title touches, so no half-hidden defenders stick out below it.
@@ -797,6 +792,7 @@ export class Scene {
     if (this.shake && this.options.motion) c.translate(this.snap(Math.sin(t * 142) * this.shake * 4), 0)
     if (this.cover) this.filled(this.cover, dt, t)
     else this.framed(dt, t)
+    this.cut = false
     this.effectsLayer(dt)
     c.restore()
     const label = `第${s.tower}塔 ${s.floor}階` + (s.summit ? 'を突破。登頂達成！' :

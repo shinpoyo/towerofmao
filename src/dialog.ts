@@ -90,13 +90,13 @@ export class Dialogs {
       <h3>スライムを呼んで、塔を登ろう</h3>
       <p>塔か「スライムを召喚」をタップ。長押しで連続召喚できます。同時召喚数の上限に達するとロックされ、戦場のスライムが退場するまで新たに召喚できません。魔法タブの「召喚レベル」を上げると上限が増えます。</p>
       <h3>仲間が自動で戦う</h3>
-      <p>ゴールドでスライムを強化し、魔物たちを雇いましょう。仲間は全${UNITS.length - 1}種。退場しても何度でも現れます。「強化」は長押しで連続購入、名前を押すと能力を確認できます。</p>
+      <p>ゴールドでスライムを強化し、魔物たちを雇いましょう。退場しても何度でも現れます。「強化」は長押しで連続購入、名前を押すと能力を確認できます。</p>
       <p>Lv.10・25・50・100・500・1000…のキリの良いレベルは突破コストが高い代わりに、攻撃力が大きく上がります。</p>
       <h3 class="sheet-only">塔を広く見る</h3>
       <p class="sheet-only">開いているタブをもう一度押すか、メニューの上端を下へ引っ張ると、塔が画面いっぱいに広がります。どのタブを押してもメニューは戻ります。</p>
-      <h3>ボスには魔法と下階周回を</h3>
-      <p>召喚ボタンの左で攻撃力、右で獲得ゴールドが一時的に上がります。5階ごとに宝箱、10階ごとにボスが出現。倒せないときは塔左上のボタンから下の階へ降りてゴールドを稼ぎ、強くなって再挑戦できます。</p>
-      <p>下の階を${RAID_LAPS}周すると強敵が現れます。倒すたびに、次のボスへの攻撃が${MORALE_PCT}%上がります（最大${MORALE_PCT * MORALE_CAP}%）。</p>
+      <h3>ボスを倒せないときは</h3>
+      <p>召喚ボタンの左で攻撃力、右で獲得ゴールドが一時的に上がります。5階ごとに宝箱、10階ごとにボスが出現。倒せないときは塔左上の▼で下の階へ。ゴールドを稼ぎながら、また1階ずつ登ります。ボスの傷は残ります。</p>
+      <p>下の階を${RAID_LAPS}つ突破すると強敵が現れます。倒すたびに、次のボスへの攻撃が${MORALE_PCT}%上がります（最大${MORALE_PCT * MORALE_CAP}%）。</p>
       <p>魔法「スライム変異」でレッド（速攻）・シルバー（長持ち）・ゴールド（金貨）・パープル（確定会心）の色違いスライムが出やすくなります。</p>
       <h3>目標と進化</h3>
       <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。転生と目標で手に入る「進化の石」を使うと、好きな仲間の攻撃力が大きく上がります。進化は転生しても続きます。</p>
@@ -154,7 +154,7 @@ export class Dialogs {
     const s = this.hooks.game().s
     return [
       line('現在の階', `第${s.tower}塔　${s.floor}階　${WORLD_NAMES[world(s.floor, s.tower)]}`), line('最高記録', recordName(s.best) + '突破'),
-      line('雇った仲間', `${s.levels.filter(Boolean).length - 1} / ${UNITS.length - 1}種`),
+      line('雇った仲間', `${s.levels.filter(Boolean).length - 1}体`),
       line('出撃中の仲間', (this.hooks.game().army.length - this.hooks.game().demons) + '体'),
       line('相棒', FAMILIARS[s.familiar]?.name ?? '初回転生で解放'),
       line('転生の星', '★ ' + fmt(s.stars)), line('転生による攻撃力', '+' + fmt(rebirthBonus(s)) + '%'),
@@ -208,7 +208,7 @@ export class Dialogs {
     const game = this.hooks.game()
     const s = game.s
     const count = familiarCount(s.stars)
-    this.show(`${icon(3)}相棒図鑑　${count} / ${FAMILIARS.length}`, `
+    this.show(`${icon(3)}相棒図鑑`, `
       <div class="companions">
         ${FAMILIARS.map((f, i) => `<button data-pick="${i}" class="companion ${i >= count ? 'waiting' : ''}"
           aria-label="${f.name} ${i === s.familiar ? '同行中' : i < count ? '解放済み' : '転生の星' + f.stars + '個で解放'}">

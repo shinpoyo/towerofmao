@@ -2,8 +2,9 @@ import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_NAMES, COOLDOWN, DURATION, FAMILIARS, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, UNLOCKS, WORLD_NAMES,
-  bossIndex, crossedMilestones, farmFloor, fmt, maxDemons, raiding, relicPower, spellDuration, unitName, world,
+  bossIndex, crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPower, spellDuration, unitName, world,
 } from './rules.ts'
+import type { Progress } from './rules.ts'
 import type { Place } from './goals.ts'
 import { encode, newOptions, readSave, writeSave } from './save.ts'
 import type { Snapshot } from './save.ts'
@@ -146,13 +147,15 @@ async function boot() {
         if (!ready.length) toast(`再使用まで あと${Math.ceil(Math.min(...s.cooldown))}秒`)
         break
       }
-      case 'below':
+      case 'below': {
+        const left = RAID_LAPS - s.laps
         if (raiding(s)) beckon(summon)
-        else if (s.floor < s.reached && s.floor % 10) toast(`強敵まで あと${RAID_LAPS - s.laps}周`)
+        else if (s.floor < s.reached) toast(`強敵まで あと${left}階`)
         else {
           beckon(el('floor-down'))
-          toast(`下の階を${RAID_LAPS}周すると強敵が現れます`)
+          toast(left ? `下の階を${left}つ突破すると強敵が現れます` : '下の階に強敵がいます')
         }
+      }
     }
   }
 
@@ -241,7 +244,7 @@ async function boot() {
     const s = game.s
     switch (event.type) {
       case 'floor': {
-        if (event.loop) break
+        if (event.revisit) break
         if (event.chest) {
           const more = event.gems ? `　魔晶石 +${event.gems}` : ''
           notice(2, `宝箱をゲット！${more}`, 2200)
@@ -264,10 +267,7 @@ async function boot() {
         if (event.chest) save()
         break
       }
-      case 'travel':
-        toast(event.farming ? `${event.floor}階で周回中` : `${event.floor}階へ挑戦！`)
-        save()
-        break
+      case 'travel': save(); break
       case 'chest':
         break
       case 'rebirth': {
@@ -384,22 +384,20 @@ async function boot() {
     const showNav = !s.summit && s.reached > 1
     nav.hidden = !showNav
     if (showNav) {
-      const farming = s.floor < s.reached
-      const down = el<HTMLButtonElement>('floor-down')
-      const up = el<HTMLButtonElement>('floor-up')
-      const below = farmFloor(s.floor)
-      down.hidden = !below
-      if (below) {
-        setText(el('floor-down-label'), `${below}F`)
-        down.querySelector<HTMLElement>('.floor-sub')!.hidden = farming
-        down.classList.toggle('nudge', !farming && s.floor % 10 === 0 && s.bossSeconds >= 15)
-        down.setAttribute('aria-label', `${below}階へ降りて稼ぐ`)
-      }
-      up.hidden = !farming
-      if (farming) {
-        const label = s.reached % 10 === 0 ? `${s.reached}Fボスへ` : `${s.reached}Fへ`
-        setText(el('floor-up-label'), label)
-        up.setAttribute('aria-label', `最前線の${s.reached}階へ挑戦する`)
+      const away = s.floor < s.reached
+      const down = el('floor-down'), up = el('floor-up'), front = el('floor-front')
+      const below = floorBelow(s.floor), above = floorAbove(s)
+      setText(el('floor-down-label'), Math.max(1, below) + 'F')
+      down.setAttribute('aria-disabled', String(!below))
+      down.setAttribute('aria-label', below ? `${below}階へ下りる` : 'ここが一番下の階です')
+      down.classList.toggle('nudge', !away && s.floor % 10 === 0 && s.bossSeconds >= 15)
+      up.hidden = !away
+      front.hidden = !away || above === s.reached
+      if (away) {
+        setText(el('floor-up-label'), above + 'F')
+        up.setAttribute('aria-label', `${above}階へ上がる`)
+        setText(front, `${s.reached}F${s.reached % 10 ? '' : 'ボス'}へ`)
+        front.setAttribute('aria-label', `最前線の${s.reached}階へ戻る`)
       }
     }
     for (let i = 0; i < 2; i++) {
@@ -472,8 +470,37 @@ async function boot() {
   el('gem-info').onclick = () => { menu.show(3); sound.click() }
   el('expedition').onclick = () => { sheet.companions(); sound.click() }
   el('chest-fab').onclick = () => { sound.unlock(); sound.click(); sheet.chest() }
-  el('floor-down').onclick = () => { sound.unlock(); sound.click(); if (game.moveFloor(farmFloor(game.s.floor))) renderHud() }
-  el('floor-up').onclick = () => { sound.unlock(); sound.click(); if (game.moveFloor(game.s.reached)) renderHud() }
+  function go(floor: number) {
+    if (!game.moveFloor(floor)) return false
+    sound.click()
+    renderHud()
+    return true
+  }
+  // One press moves the army one floor. Holding on keeps it moving, faster and faster, as far as the tower goes.
+  function elevator(id: string, next: (s: Progress) => number) {
+    const node = el(id)
+    let timer = 0
+    const stop = () => clearTimeout(timer)
+    node.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0) return
+      node.setPointerCapture(e.pointerId)
+      let pause = 130
+      const repeat = () => {
+        pause = Math.max(45, pause - 6)
+        if (go(next(game.s))) timer = window.setTimeout(repeat, pause)
+      }
+      stop()
+      if (go(next(game.s))) timer = window.setTimeout(repeat, 380)
+    })
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) node.addEventListener(end, stop)
+    window.addEventListener('blur', stop)
+    node.addEventListener('contextmenu', e => e.preventDefault())
+    // Only the keyboard and assistive technology click without a pointer.
+    node.addEventListener('click', e => { sound.unlock(); if (e.detail === 0) go(next(game.s)) })
+  }
+  elevator('floor-down', s => floorBelow(s.floor))
+  elevator('floor-up', floorAbove)
+  el('floor-front').onclick = () => { sound.unlock(); go(game.s.reached) }
   const full = el('full')
   full.hidden = !document.fullscreenEnabled || !matchMedia('(pointer: coarse)').matches
   full.onclick = () => {

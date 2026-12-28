@@ -54,9 +54,8 @@ function addEvolution(s: Progress) {
   s.golden = -1
 }
 
-function validFarming(s: Progress) {
+function validClimb(s: Progress) {
   if (!valid(s.laps, RAID_LAPS) || !valid(s.raids, Number.MAX_SAFE_INTEGER) || !valid(s.morale, MORALE_CAP)) return false
-  if (s.laps && (s.floor === s.reached || s.floor % 10 === 0)) return false
   const n = opponents(s).length
   if (s.target >= n || !valid(s.golden, n > 1 ? n - 1 : -1, true, -1)) return false
   if (!valid(s.woundHp, 1e300, false) || !valid(s.woundTime, 1e12, false)) return false
@@ -116,7 +115,7 @@ export function decode(raw: string | null): Snapshot | null {
     }
     if (!valid(s.stones, Number.MAX_SAFE_INTEGER) || !vector(s.met, UNITS.map(() => 1))) return null
     if (!vector(s.evolved, UNITS.map(() => STAGE_CAP))) return null
-    if (!valid(s.goal, 1e9) || !valid(s.tally, goalAt(s.goal).need) || !validFarming(s)) return null
+    if (!valid(s.goal, 1e9) || !valid(s.tally, goalAt(s.goal).need) || !validClimb(s)) return null
     if (!valid(s.hp, opponentLife(s), false, s.summit ? 0 : Number.MIN_VALUE)) return null
     const state = freshGame()
     for (const key of Object.keys(state)) Object.assign(state, { [key]: s[key] })

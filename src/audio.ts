@@ -11,6 +11,7 @@ export class Sound {
   private lastHit = 0
   private lastSpawn = 0
   private lastDeny = 0
+  private lastClick = 0
   private unlocked = false
 
   constructor(options: Options) {
@@ -55,7 +56,13 @@ export class Sound {
     osc.stop(start + length + 0.003)
   }
 
-  click() { this.effect(610, 330, 0.085, 0.04, 'triangle') }
+  // A held button ticks. It never buzzes, however fast it repeats.
+  click() {
+    const t = performance.now()
+    if (t - this.lastClick < 70) return
+    this.effect(610, 330, 0.085, 0.04, 'triangle')
+    this.lastClick = t
+  }
 
   deny() {
     const t = performance.now()

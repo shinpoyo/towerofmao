@@ -314,31 +314,32 @@ test('the silver shield lets allies, not slimes, land exactly a tenth more strik
   assert.ok(long.length > 10 && long.every(n => n === UNITS[slowest].swings * 2), 'the time limit leaves room for every strike')
 })
 
-test('floor retreat lets players farm cleared floors for gold without duplicating chests or boss gems', () => {
+test('going back down earns gold on cleared floors without handing out chests or boss gems again', () => {
   const g = at(50, { gold: 0 })
   assert.equal(g.moveFloor(51), false)
   assert.equal(g.moveFloor(49), true)
   assert.equal(g.s.floor, 49)
   assert.equal(g.s.reached, 50)
   assert.equal(cleared(g.s), 49)
-  // Clearing 49F while farming loops 49F, grants kill gold, and awards no chest/gem exploits.
-  g.s.target = formation(49).length - 1
+  // A victory on 45F pays gold and leads one floor up. Its chest was handed out long ago.
+  assert.equal(g.moveFloor(45), true)
+  g.s.target = formation(45).length - 1
   g.s.hp = 1
   g.summon()
   g.advance(1)
-  assert.equal(g.s.floor, 49, 'stays looping on the farmed floor')
+  assert.equal(g.s.floor, 46, 'climbs on instead of repeating the floor')
   assert.equal(g.s.reached, 50)
-  assert.ok(g.s.gold > 0, 'active kill gold earned on farmed floor')
+  assert.ok(g.s.gold > 0, 'defeated enemies still pay')
   assert.equal(g.s.chests, 0)
-  // Farming a cleared boss floor (40F) also grants no duplicate gems or chests.
+  // The same goes for a boss that was beaten before.
   assert.equal(g.moveFloor(40), true)
   g.s.hp = 1
   g.summon()
   g.advance(1)
-  assert.equal(g.s.floor, 40)
+  assert.equal(g.s.floor, 41)
   assert.equal(g.s.gems, 0)
   assert.equal(g.s.chests, 0)
-  // Return straight to the 50F boss frontier.
+  // One step is enough to stand in front of the 50F boss again.
   assert.equal(g.moveFloor(50), true)
   assert.equal(g.s.floor, 50)
 })

@@ -57,12 +57,9 @@
         <canvas id="tower" width="792" height="771" role="img" aria-label="塔の戦闘画面"></canvas>
         <div id="notice" class="notice" role="status" hidden></div>
         <div id="floor-nav" class="floor-nav" hidden>
-          <button id="floor-down" class="floor-btn frame" aria-label="下の階へ降りて稼ぐ">
-            <span class="floor-arrow" aria-hidden="true">▼</span><span id="floor-down-label">1F</span><span class="long floor-sub">で稼ぐ</span>
-          </button>
-          <button id="floor-up" class="floor-btn floor-front frame" hidden aria-label="最前線の階へ挑戦する">
-            <span id="floor-up-label">2Fへ</span><span class="floor-arrow" aria-hidden="true">▲</span>
-          </button>
+          <button id="floor-down" class="floor-btn frame"><span class="floor-arrow" aria-hidden="true">▼</span><span id="floor-down-label"></span></button>
+          <button id="floor-up" class="floor-btn frame" hidden><span class="floor-arrow" aria-hidden="true">▲</span><span id="floor-up-label"></span></button>
+          <button id="floor-front" class="floor-btn frame" hidden></button>
         </div>
         <button id="chest-fab" class="chest-fab frame" hidden aria-label="未開封の宝箱を開ける">
           <img draggable="false" data-art="2" alt="">

@@ -266,11 +266,11 @@ export interface Progress {
   // The current goal, and what was done for it since it appeared.
   goal: number
   tally: number
-  // Laps on a floor below the frontier, the strong enemies beaten there, and what the frontier boss will feel of it.
+  // Lower floors cleared since the last strong enemy, all strong enemies beaten, and what the frontier boss will feel of it.
   laps: number
   raids: number
   morale: number
-  // The frontier boss keeps its wounds and its clock while the army is farming below.
+  // The frontier boss keeps its wounds and its clock while the army is on the floors below.
   woundHp: number
   woundTime: number
   // Place of a golden enemy on this floor, or -1.
@@ -331,7 +331,7 @@ export function enemyLife(floor: number, index = 0, tower = 1) {
   return Math.ceil(standardLife(floor, tower) * factor / squad.length * armor)
 }
 
-// Three laps below the frontier draw out a strong enemy. Each one beaten weakens the boss that blocks the way up.
+// Three floors cleared below the frontier draw out a strong enemy. Each one beaten weakens the boss that blocks the way up.
 export const RAID_LAPS = 3
 export const RAID_LIFE = 2.2
 export const RAID_GOLD = 3
@@ -341,18 +341,32 @@ export const GOLDEN_CHANCE = 0.05
 export const GOLDEN_LIFE = 2
 export const GOLDEN_GOLD = 6
 
-// Where the army goes to farm from here: the next floor down that is not a boss floor, or 0.
-export function farmFloor(floor: number) {
+// The next floor down, or 0 on the first. A beaten boss does not come back, so the army walks through its floor.
+export function floorBelow(floor: number) {
   return floor - ((floor - 1) % 10 || floor === 1 ? 1 : 2)
 }
 
-export function raiding(s: Progress) {
-  return s.floor < s.reached && s.floor % 10 !== 0 && s.laps >= RAID_LAPS
+// The next floor up from one below the frontier.
+export function floorAbove(s: Progress) {
+  return s.floor + ((s.floor + 1) % 10 || s.floor + 1 === s.reached ? 1 : 2)
 }
 
-// Who stands on the current floor right now, and how much the one in front can take.
-export function opponents(s: Progress): readonly number[] {
-  return raiding(s) ? bossSquads[s.raids % bossSquads.length] : formation(s.floor)
+// Where a strong enemy stands, or 0. It is on the lower floor that the army is on, or already in sight on the next one
+// while the army fights the last squad before it.
+export function raidFloor(s: Progress) {
+  if (s.floor >= s.reached || s.floor % 10 === 0) return 0
+  if (s.laps >= RAID_LAPS) return s.floor
+  const next = floorAbove(s)
+  return s.laps === RAID_LAPS - 1 && next < s.reached ? next : 0
+}
+
+export function raiding(s: Progress) {
+  return raidFloor(s) === s.floor
+}
+
+// Who stands on a floor right now, and how much the one in front of the army can take.
+export function opponents(s: Progress, floor = s.floor): readonly number[] {
+  return floor === raidFloor(s) ? bossSquads[s.raids % bossSquads.length] : formation(floor)
 }
 
 export function opponentLife(s: Progress) {
