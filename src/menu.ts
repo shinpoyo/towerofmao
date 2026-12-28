@@ -1,12 +1,12 @@
 import {
-  BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PRESTIGE_FLOOR, RELICS, UNITS, UNLOCKS, batchName,
-  canHire, cleared, contractQuote, crossedMilestones, familiarCount, fmt, isKnownUnit, magicStep, milestoneAt,
-  nextHireable, nextMilestone, quote, rankProgress, rebirthBonus, rebirthGems, rebirthStars, relicStatText,
-  shopOrder, spawnPeriod, spellCost, spellDuration, starsNeeded, unitPower,
+  BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
+  UNLOCKS, batchName, canEvolve, canHire, cleared, contractQuote, crossedMilestones, familiarCount, fmt, isKnownUnit,
+  magicStep, milestoneAt, nextHireable, nextMilestone, quote, rankProgress, rebirthBonus, rebirthGems, rebirthStars,
+  rebirthStones, relicStatText, shopOrder, spawnPeriod, spellCost, spellDuration, starsNeeded, unitName, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
-import { hydrateImages, icon, portrait } from './sprites.ts'
+import { STONE, hydrateImages, icon, portrait } from './sprites.ts'
 import type { Art } from './sprites.ts'
 
 export const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -32,6 +32,10 @@ function buy(action: string, i: number, gem = false) {
   return `<button class="buy" data-${action}="${i}">
     <span class="verb"></span><span class="price">${icon(gem ? 7 : 6)}<b></b></span>
   </button>`
+}
+// The name of a unit with its stage of evolution, in the colour that it also wears in the tower.
+export function stagedName(name: string, stage: number) {
+  return name + (stage ? `<em class="stage" style="color:${STAGE_COLORS[Math.min(STAGES, stage)]}">+${stage}</em>` : '')
 }
 function title(name: string) {
   return `<span class="title">${name}<span class="level">Lv.<b></b></span></span>`
@@ -64,6 +68,7 @@ interface Hooks {
   inspect: (i: number) => void
   rebirth: () => void
   companions: (previewIndex?: number) => void
+  evolve: () => void
   chest: () => void
   click: () => void
   autoChanged: () => void
@@ -115,13 +120,14 @@ export class Menu {
         this.hooks.companions()
         return
       }
+      if ((e.target as Element).closest('#evolution')) {
+        this.hooks.click()
+        this.hooks.evolve()
+        return
+      }
       if ((e.target as Element).closest('#next-ally')) {
         this.hooks.click()
-        const s = this.game().s
-        const next = nextHireable(s)
-        const row = this.roster.find(r => Number(r.dataset.unitIndex) === next)
-          ?? this.roster.find(r => !s.levels[Number(r.dataset.unitIndex)])
-        this.rows.scrollTo({ top: row ? row.offsetTop : 0 })
+        this.findAlly()
         return
       }
       if ((e.target as Element).closest('#auto-train')) {
@@ -225,6 +231,19 @@ export class Menu {
     this.folded = false
     this.open(index)
     if (closed) this.hooks.folded(false)
+  }
+
+  // Scrolls the open list to the next ally for hire, and to the contracts.
+  findAlly() {
+    const s = this.game().s
+    const next = nextHireable(s)
+    const row = this.roster.find(r => Number(r.dataset.unitIndex) === next)
+      ?? this.roster.find(r => !s.levels[Number(r.dataset.unitIndex)])
+    this.rows.scrollTo({ top: row ? row.offsetTop : 0 })
+  }
+
+  findPact() {
+    this.rows.scrollTo({ top: this.rows.querySelector<HTMLElement>('.contracts')!.offsetTop })
   }
 
   private fold() {
@@ -396,7 +415,7 @@ export class Menu {
     }
     if (index === 3) {
       const s = this.game().s
-      this.tools.innerHTML = `<span>第${s.tower}塔　転生 <em>${fmt(s.rebirths)}回</em></span>
+      this.tools.innerHTML = `<button id="evolution" aria-label="仲間を進化させる">${icon(STONE)}進化 <em id="stone-count"></em>${svg('chevron')}</button>
         <button id="companions" aria-label="相棒図鑑を開く"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}/${FAMILIARS.length}</em>${svg('chevron')}</button>`
       const upcoming = UNLOCKS.filter(u => u.stars > s.stars)
       const next = upcoming[0]
@@ -412,7 +431,8 @@ export class Menu {
           </span>${svg('chevron')}
         </button>
         <div class="forecast" data-threshold="${next?.stars ?? 0}">
-          <span id="forecast-label"></span><span>転生の星 <b id="star-gain"></b></span>
+          <span id="forecast-label"></span><span class="gain" title="転生の星">★<b id="star-gain"></b></span>
+          <span class="gain" title="進化の石">${icon(STONE)}<b id="stone-gain"></b></span>
           <span>攻撃力 <b id="bonus-gain"></b></span>
         </div>
         <button class="raised wide" data-reset="1"></button>
@@ -425,10 +445,11 @@ export class Menu {
           <div class="detail">${title(b.name)}<span class="summary">${step}</span></div>
           ${buy('bless', i, true)}
         </div>`).join('') +
-        '<p class="tip">ボス撃破と転生で得た魔晶石で契約できます。秘宝、契約、魔晶石、星、相棒は次の冒険に引き継げます。</p>'
+        '<p class="tip">ボス撃破と転生で得た魔晶石で契約できます。秘宝、契約、魔晶石、星、相棒、進化は次の冒険に引き継げます。</p>'
       set(this.rows, 'aria-label', '転生と相棒と永久契約')
     }
     this.roster = [...this.rows.querySelectorAll<HTMLElement>('.row')]
+    hydrateImages(this.tools, this.art)
     hydrateImages(this.rows, this.art)
     // Rows reach their final height with their text, so the old position only fits after that.
     this.update()
@@ -445,11 +466,12 @@ export class Menu {
     const u = UNITS[i]
     const known = isKnownUnit(s, i)
     const sealed = !canHire(s, i)
+    const stage = s.evolved[i], name = unitName(s, i)
     const kind = i === 0 ? 'starter' : u.sprite === 0 ? 'lord' : ''
     if (!known) {
       const badge = sealed ? `${svg('lock')}<span>★ ${fmt(starsNeeded(i))}</span>` : svg('lock')
       const aria = sealed ? `未解放の仲間 解放に転生の星 ${starsNeeded(i)} 個が必要` : '未発見の仲間'
-      return `<div data-unit-index="${i}" data-known="0" class="row ${kind} unknown mystery${sealed ? ' sealed' : ''}">
+      return `<div data-unit-index="${i}" data-known="0" data-stage="0" class="row ${kind} unknown mystery${sealed ? ' sealed' : ''}">
         <button class="face" data-inspect="${i}" tabindex="-1" aria-label="正体不明の仲間">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
         <button class="detail" data-inspect="${i}" aria-label="${aria}">
           <span class="title">？？？</span>
@@ -457,10 +479,10 @@ export class Menu {
         <button class="buy" data-train="${i}" aria-disabled="true" aria-label="${aria}">${badge}</button>
       </div>`
     }
-    return `<div data-unit-index="${i}" data-known="1" class="row ${kind}">
-      <button class="face" data-inspect="${i}" tabindex="-1" aria-label="${u.name}の能力">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
-      <button class="detail" data-inspect="${i}" aria-label="${u.name}の詳細">
-        ${title(u.name)}
+    return `<div data-unit-index="${i}" data-known="1" data-stage="${stage}" class="row ${kind}">
+      <button class="face" data-inspect="${i}" tabindex="-1" aria-label="${name}の能力">${portrait(u.sprite, stage)}<span class="rank"><i></i></span></button>
+      <button class="detail" data-inspect="${i}" aria-label="${name}の詳細">
+        ${title(stagedName(u.name, stage))}
         <span class="summary">${svg('sword')}<b class="num"></b>
           <span class="interval">${i ? svg('clock') + '<span class="num"></span>' : '<span class="mode">タップ召喚</span>'}</span>
         </span>
@@ -480,7 +502,11 @@ export class Menu {
       if (tab === this.tab && this.shown) for (const name of names) this.seen.add(name)
       this.badge(tab, names.some(name => !this.seen.has(name)))
     })
-    if (s.chests > 0) this.badge(2, true)
+    this.badge(2, s.chests > 0)
+    // Stones ask for attention when more of them have arrived, not for as long as some are left.
+    const wealth = 'stones' + s.stones
+    if (this.tab === 3 && this.shown) this.seen.add(wealth)
+    else if (!this.seen.has(wealth) && UNITS.some((_, i) => canEvolve(s, i))) this.badge(3)
   }
 
   private updateArmy(s: Progress) {
@@ -495,11 +521,12 @@ export class Menu {
     this.roster.forEach((row, idx) => {
       const i = Number(row.dataset.unitIndex)
       const known = isKnownUnit(s, i)
-      if ((row.dataset.known === '1') !== known) {
+      const revealed = (row.dataset.known === '1') !== known
+      if (revealed || row.dataset.stage !== String(s.evolved[i])) {
         const temp = document.createElement('div')
         temp.innerHTML = this.armyRow(s, i)
         const nextRow = temp.firstElementChild as HTMLElement
-        if (known) nextRow.classList.add('revealed-ally')
+        if (known && revealed) nextRow.classList.add('revealed-ally')
         row.replaceWith(nextRow)
         hydrateImages(nextRow, this.art)
         this.roster[idx] = row = nextRow
@@ -524,13 +551,13 @@ export class Menu {
       const bonus = !next ? '' : `　Lv.${next.level}で攻撃力×${next.powerMult}倍（コスト×${next.costMult}倍）`
       row.querySelector<HTMLElement>('.rank i')!.style.transform = `scaleX(${!next ? 1 : rankProgress(current).toFixed(3)})`
       set(row.querySelector('.detail')!, 'title', stats + bonus)
-      set(row.querySelector('.detail')!, 'aria-label', `${UNITS[i].name} Lv.${current}　${stats}${bonus}　詳細`)
+      set(row.querySelector('.detail')!, 'aria-label', `${unitName(s, i)} Lv.${current}　${stats}${bonus}　詳細`)
       const verb = hire ? '雇用'
         : current === LEVEL_CAP ? 'MAX'
         : amount === 1 && breakNext ? `突破 ×${breakNext.powerMult}`
         : amount > 1 && crossed.length ? `突破 +${amount}`
         : amount > 1 ? `強化 +${amount}` : '強化'
-      cost(row.querySelector('.buy')!, verb, price, s.gold, UNITS[i].name)
+      cost(row.querySelector('.buy')!, verb, price, s.gold, unitName(s, i))
     })
   }
 
@@ -597,7 +624,9 @@ export class Menu {
     future.style.width = (threshold ? Math.min(100, 100 * (s.stars + pending) / threshold) : 100) + '%'
     future.classList.toggle('ready', !!gems && s.stars + stars >= threshold)
     setText(el('forecast-label'), gems ? '転生後' : PRESTIGE_FLOOR + '階で')
+    setText(el('stone-count'), fmt(s.stones))
     setText(el('star-gain'), '+' + fmt(stars))
+    setText(el('stone-gain'), '+' + fmt(rebirthStones(s, true)))
     setText(el('bonus-gain'), `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)
     const reset = this.rows.querySelector('[data-reset]')!
     set(reset, 'aria-disabled', !gems)

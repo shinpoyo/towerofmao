@@ -1,8 +1,10 @@
 import {
-  CONTRACT_CAP, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, RELICS, SUMMIT, UNITS,
-  canHire, cleared, enemyLife, familiarCount, formation, freshGame,
+  CONTRACT_CAP, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS, STAGE_CAP,
+  SUMMIT, UNITS, canHire, cleared, enemyLife, familiarCount, formation, freshGame, opponentLife, opponents,
+  starsNeeded,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
+import { RETURNING, goalAt } from './goals.ts'
 
 export const SAVE_ID = 'mao.tower.progress.v1'
 const PREVIOUS = SAVE_ID + '.previous'
@@ -38,6 +40,28 @@ function valid(value: unknown, max: number, integer = true, min = 0): value is n
 function vector(value: unknown, limits: readonly number[], integer = true): value is number[] {
   return Array.isArray(value) && value.length === limits.length
     && limits.every((limit, i) => valid(value[i], limit, integer))
+}
+
+// Saves from before evolution receive the stones that their past rebirths would have brought, and remember the
+// allies that such a fortune must have hired.
+function addEvolution(s: Progress) {
+  const minimum = PRESTIGE_FLOOR / 5 * s.rebirths
+  s.stones = 4 * s.rebirths + Math.floor((s.stars - minimum) / 10)
+  s.evolved = UNITS.map(() => 0)
+  s.met = UNITS.map((u, i) => Number(s.levels[i] > 0 || s.rebirths > 0 && !starsNeeded(i) && u.hire * 20 <= s.earned))
+  s.goal = s.rebirths || s.reached > 10 ? RETURNING : 0
+  s.tally = s.laps = s.raids = s.morale = s.woundHp = s.woundTime = 0
+  s.golden = -1
+}
+
+function validFarming(s: Progress) {
+  if (!valid(s.laps, RAID_LAPS) || !valid(s.raids, Number.MAX_SAFE_INTEGER) || !valid(s.morale, MORALE_CAP)) return false
+  if (s.laps && (s.floor === s.reached || s.floor % 10 === 0)) return false
+  const n = opponents(s).length
+  if (s.target >= n || !valid(s.golden, n > 1 ? n - 1 : -1, true, -1)) return false
+  if (!valid(s.woundHp, 1e300, false) || !valid(s.woundTime, 1e12, false)) return false
+  if (!s.woundHp) return !s.woundTime
+  return s.floor < s.reached && s.reached % 10 === 0 && s.woundHp <= enemyLife(s.reached, 0, s.tower)
 }
 
 // The same checks apply to user-selected files and local copies. Never merge unknown fields.
@@ -84,8 +108,16 @@ export function decode(raw: string | null): Snapshot | null {
     if (!valid(s.tower, Math.min(s.rebirths + 1, Math.floor(Number.MAX_SAFE_INTEGER / SUMMIT)), true, 1)) return null
     if (!valid(s.familiar, familiarCount(s.stars) - 1, true, s.rebirths ? 0 : -1)) return null
     if (!valid(s.best, SUMMIT * s.tower, true, SUMMIT * (s.tower - 1) + cleared(s))) return null
-    if (!valid(s.hp, enemyLife(s.floor, s.target, s.tower), false, s.summit ? 0 : Number.MIN_VALUE)) return null
     if (!vector(s.levels, UNITS.map((_, i) => canHire(s, i) ? LEVEL_CAP : 0)) || !s.levels[0] || !s.levels[1]) return null
+    if (s.evolved === undefined) {
+      addEvolution(s)
+      // An unpublished version could stop in front of an enemy that does not exist here.
+      if (s.tactics) s.hp = Math.min(s.hp, enemyLife(s.floor, s.target, s.tower))
+    }
+    if (!valid(s.stones, Number.MAX_SAFE_INTEGER) || !vector(s.met, UNITS.map(() => 1))) return null
+    if (!vector(s.evolved, UNITS.map(() => STAGE_CAP))) return null
+    if (!valid(s.goal, 1e9) || !valid(s.tally, goalAt(s.goal).need) || !validFarming(s)) return null
+    if (!valid(s.hp, opponentLife(s), false, s.summit ? 0 : Number.MIN_VALUE)) return null
     const state = freshGame()
     for (const key of Object.keys(state)) Object.assign(state, { [key]: s[key] })
     const options = newOptions()

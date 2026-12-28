@@ -1,5 +1,9 @@
 import { Game } from '../src/game.ts'
-import { LEVEL_CAP, MAGIC, UNITS, canHire, fmt, unitCost, unitPower, spawnPeriod, pace, swings, maxDemons, BATCHES, quote, spellCost } from '../src/rules.ts'
+import { goalAt } from '../src/goals.ts'
+import {
+  LEVEL_CAP, MAGIC, MORALE_CAP, STAGES, UNITS, canHire, farmFloor, fmt, unitCost, unitPower, spawnPeriod, pace, swings,
+  maxDemons, BATCHES, quote, spellCost,
+} from '../src/rules.ts'
 import { pathToFileURL } from 'node:url'
 
 const byPrice = [...UNITS.keys()].sort((a, b) => UNITS[b].hire - UNITS[a].hire || b - a)
@@ -45,14 +49,30 @@ export function spend(game, mode) {
   }
 }
 
-export function play({ mode = 'active', seed = 91, seconds = 3600, goal = 100, initial, interval = 5, log = false } = {}) {
+// What a player does between two visits to the shop: collect rewards, evolve the oldest friend first, and farm
+// for a goal, or below a boss that will not fall until the strong enemies have paid their full bonus.
+export function tend(game) {
+  const s = game.s
+  while (game.claim()) { /* one goal may already be met when it appears */ }
+  for (;;) {
+    const next = UNITS.findIndex((_, i) => i > 0 && s.met[i] && s.evolved[i] < STAGES)
+    if (!game.evolve(next < 0 ? 1 : next)) break
+  }
+  const errand = goalAt(s.goal).place === 'below' && s.reached > 2
+  const blocked = s.reached % 10 === 0 && s.morale < MORALE_CAP
+  if (s.floor < s.reached) {
+    if (!errand && !blocked) game.moveFloor(s.reached)
+  } else if (errand || blocked && s.bossSeconds > 25) game.moveFloor(farmFloor(s.floor))
+}
+
+export function play({ mode = 'active', seed = 91, seconds = 3600, goal = 100, initial, interval = 5, log = false, full = false } = {}) {
   const game = new Game(initial)
   game.s.seed = seed
   game.start()
   const times = []
   let last = 0, longest = 0, slow = 0
   game.emit = e => {
-    if (e.type !== 'floor') return
+    if (e.type !== 'floor' || e.loop) return
     const s = game.s
     times[e.floor] = s.seconds
     if (s.seconds - last > longest) {
@@ -74,6 +94,7 @@ export function play({ mode = 'active', seed = 91, seconds = 3600, goal = 100, i
       if (mode !== 'none' && game.s.chests > 0) game.openAllChests()
       spend(game, mode)
     }
+    if (full && i % 8 === 0) tend(game)
     game.advance(0.25)
   }
   if (log) console.log(mode, '到達', game.s.floor, '最長',slow, Math.round(longest), '秒')
@@ -83,6 +104,6 @@ export function play({ mode = 'active', seed = 91, seconds = 3600, goal = 100, i
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   for (const mode of ['active', 'auto', 'simple', 'none']) {
     console.log(mode, '突破階 / 累計時間 / 1階の所要時間 / 累計G / 各レベル')
-    play({ mode, seconds: mode === 'none' ? 300 : 3600, interval: mode === 'active' ? 5 : 15, log: true })
+    play({ mode, seconds: mode === 'none' ? 300 : 3600, interval: mode === 'active' ? 5 : 15, log: true, full: mode === 'active' || mode === 'auto' })
   }
 }

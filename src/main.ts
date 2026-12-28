@@ -1,17 +1,19 @@
 import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
-  BOSS_NAMES, COOLDOWN, DURATION, FAMILIARS, MAGIC, PRESTIGE_FLOOR, UNITS, UNLOCKS, WORLD_NAMES,
-  bossIndex, crossedMilestones, fmt, maxDemons, relicPower, spellDuration, world,
+  BOSS_NAMES, COOLDOWN, DURATION, FAMILIARS, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, UNLOCKS, WORLD_NAMES,
+  bossIndex, crossedMilestones, farmFloor, fmt, maxDemons, raiding, relicPower, spellDuration, unitName, world,
 } from './rules.ts'
+import type { Place } from './goals.ts'
 import { encode, newOptions, readSave, writeSave } from './save.ts'
 import type { Snapshot } from './save.ts'
 import { Sound } from './audio.ts'
 import { Scene } from './scene.ts'
 import type { Cover } from './scene.ts'
-import { hydrateImages, loadArt, icon, portrait } from './sprites.ts'
+import { STONE, hydrateImages, loadArt, icon, portrait } from './sprites.ts'
 import { Menu, el, setAmount, setText } from './menu.ts'
 import { Dialogs } from './dialog.ts'
+import { Quest } from './quest.ts'
 
 async function boot() {
   const art = await loadArt()
@@ -54,6 +56,7 @@ async function boot() {
   const menu = new Menu(() => game, art, !options.panel, {
     notify: toast, inspect: i => sheet.inspect(i), rebirth: () => sheet.confirmRebirth(), click: () => sound.click(),
     companions: index => sheet.companions(index),
+    evolve: () => sheet.evolve(),
     chest: () => sheet.chest(),
     autoChanged: () => {
       toast(game.s.autoTrain ? '10秒ごとに所持金の半分まで自動で雇用・強化します' : '自動強化をオフにしました')
@@ -66,6 +69,7 @@ async function boot() {
     },
     pulled: follow,
   })
+  const quest = new Quest(() => game, art, options, lead)
   game.emit = react
 
   // What lies over the tower on phones, taken from the layout so that a sheet in motion does not matter.
@@ -75,10 +79,12 @@ async function boot() {
     const pane = menu.layout === 'sheet' ? el('pane').offsetHeight : 0
     const controls = bar.offsetParent!.clientHeight - bar.offsetTop
     const lift = menu.folded ? 0 : pane
+    // The goal hangs over the tower. It moves the camera, but it never makes the tower smaller.
+    const chip = -Math.min(0, quest.chip.offsetTop)
     const title = document.querySelector<HTMLElement>('h1')!
     return {
       top: document.querySelector<HTMLElement>('.topbar')!.offsetHeight,
-      bottom: controls + lift, most: controls + pane, hidden: lift,
+      bottom: controls + lift + chip, most: controls + pane, hidden: lift,
       title: game.s.started ? 0 : title.offsetTop + title.offsetHeight,
     }
   }
@@ -109,6 +115,52 @@ async function boot() {
     hydrateImages(node, art)
     node.hidden = false
     noticeTimer = window.setTimeout(() => { node.hidden = true }, duration)
+  }
+
+  // Draws the eye to a control that is already in view.
+  function beckon(node: HTMLElement) {
+    const size = options.motion ? 'scale(1.06)' : 'none'
+    node.animate([{ transform: 'none', filter: 'none' }, { transform: size, filter: 'brightness(1.5)' }, { transform: 'none', filter: 'none' }],
+      { duration: 340, iterations: 2, easing: 'ease-in-out' })
+  }
+
+  // An unfinished goal leads to the place where it is met.
+  function lead(place: Place) {
+    const s = game.s
+    sound.unlock()
+    sound.click()
+    switch (place) {
+      case 'summon': beckon(summon); break
+      case 'army': menu.show(0); el('rows').scrollTo({ top: 0 }); break
+      case 'hire': menu.show(0); menu.findAlly(); break
+      case 'magic': menu.show(1); break
+      case 'pact': menu.show(3); menu.findPact(); break
+      case 'evolve': sheet.evolve(); break
+      case 'chest':
+        if (s.chests) sheet.chest()
+        else toast('宝箱は5階ごとに手に入ります')
+        break
+      case 'spells': {
+        const ready = [0, 1].filter(i => !s.cooldown[i])
+        for (const i of ready) beckon(el('spell-' + i))
+        if (!ready.length) toast(`再使用まで あと${Math.ceil(Math.min(...s.cooldown))}秒`)
+        break
+      }
+      case 'below':
+        if (raiding(s)) beckon(summon)
+        else if (s.floor < s.reached && s.floor % 10) toast(`強敵まで あと${RAID_LAPS - s.laps}周`)
+        else {
+          beckon(el('floor-down'))
+          toast(`下の階を${RAID_LAPS}周すると強敵が現れます`)
+        }
+    }
+  }
+
+  function popChest() {
+    const fab = el('chest-fab')
+    fab.classList.add('pop')
+    clearTimeout(chestPopTimer)
+    chestPopTimer = window.setTimeout(() => fab.classList.remove('pop'), 240)
   }
 
   function warnSummonLimit() {
@@ -194,10 +246,7 @@ async function boot() {
           const more = event.gems ? `　魔晶石 +${event.gems}` : ''
           notice(2, `宝箱をゲット！${more}`, 2200)
           menu.badge(2)
-          const fab = el('chest-fab')
-          fab.classList.add('pop')
-          clearTimeout(chestPopTimer)
-          chestPopTimer = window.setTimeout(() => fab.classList.remove('pop'), 240)
+          popChest()
         }
         if (s.summit) {
           notice(8, `登頂達成！　転生で第${s.tower + 1}塔へ`, 10000)
@@ -232,8 +281,21 @@ async function boot() {
           menu.badge(3)
         }
         save()
+        // The new stones are for an old friend, before the next climb begins.
+        sheet.evolve()
         break
       }
+      case 'evolve': save(); break
+      case 'goal':
+        quest.celebrate(event.prize, event.amount)
+        if (event.prize === 'chest') popChest()
+        if (event.prize === 'stone') notice(STONE, `進化の石 +${event.amount}`, 2200)
+        save()
+        break
+      case 'raid':
+        if (event.gained) toast(`強敵撃破！ 次のボスへの攻撃 +${s.morale * MORALE_PCT}%`)
+        break
+      case 'record': notice(8, '最高記録更新！', 2400); break
       case 'familiar':
         toast(FAMILIARS[event.index].name + ' が仲間に加わった！')
         renderHud()
@@ -244,7 +306,7 @@ async function boot() {
         save()
         break
       case 'recruit':
-        toast(UNITS[event.index].name + ' が仲間になった！')
+        toast(unitName(s, event.index) + ' が仲間になった！')
         save()
         break
       case 'upgrade': {
@@ -252,7 +314,7 @@ async function boot() {
         if (level) {
           const hit = crossedMilestones(event.from, level)
           if (hit.length) {
-            const name = UNITS[event.index].name
+            const name = unitName(s, event.index)
             const top = hit[hit.length - 1]
             const total = Math.round(hit.reduce((acc, m) => acc * m.powerMult, 1) * 10) / 10
             sound.breakthrough()
@@ -325,12 +387,13 @@ async function boot() {
       const farming = s.floor < s.reached
       const down = el<HTMLButtonElement>('floor-down')
       const up = el<HTMLButtonElement>('floor-up')
-      down.hidden = s.floor <= 1
-      if (!down.hidden) {
-        setText(el('floor-down-label'), `${s.floor - 1}F`)
+      const below = farmFloor(s.floor)
+      down.hidden = !below
+      if (below) {
+        setText(el('floor-down-label'), `${below}F`)
         down.querySelector<HTMLElement>('.floor-sub')!.hidden = farming
         down.classList.toggle('nudge', !farming && s.floor % 10 === 0 && s.bossSeconds >= 15)
-        down.setAttribute('aria-label', `${s.floor - 1}階へ降りて稼ぐ`)
+        down.setAttribute('aria-label', `${below}階へ降りて稼ぐ`)
       }
       up.hidden = !farming
       if (farming) {
@@ -356,6 +419,9 @@ async function boot() {
       const info = active ? `発動中 あと${timer}秒` : cd ? `再使用まで${timer}秒` : '発動'
       b.setAttribute('aria-label', MAGIC[i].name + ' ' + info)
     }
+    const hung = quest.chip.hidden
+    quest.update()
+    if (hung !== quest.chip.hidden) follow()
     menu.update()
   }
 
@@ -406,7 +472,7 @@ async function boot() {
   el('gem-info').onclick = () => { menu.show(3); sound.click() }
   el('expedition').onclick = () => { sheet.companions(); sound.click() }
   el('chest-fab').onclick = () => { sound.unlock(); sound.click(); sheet.chest() }
-  el('floor-down').onclick = () => { sound.unlock(); sound.click(); if (game.moveFloor(game.s.floor - 1)) renderHud() }
+  el('floor-down').onclick = () => { sound.unlock(); sound.click(); if (game.moveFloor(farmFloor(game.s.floor))) renderHud() }
   el('floor-up').onclick = () => { sound.unlock(); sound.click(); if (game.moveFloor(game.s.reached)) renderHud() }
   const full = el('full')
   full.hidden = !document.fullscreenEnabled || !matchMedia('(pointer: coarse)').matches

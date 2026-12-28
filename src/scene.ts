@@ -3,8 +3,12 @@ import {
 } from './castle.ts'
 import { Game, enemyX } from './game.ts'
 import type { GameEvent } from './game.ts'
-import { BOSS_BONUS_TIME, FAMILIARS, SLIME_VARIANTS, SUMMIT, UNITS, enemyLife, fmt, formation, isRanged } from './rules.ts'
+import {
+  BOSS_BONUS_TIME, FAMILIARS, MORALE_PCT, RAID_LAPS, SLIME_VARIANTS, STAGES, STAGE_COLORS, SUMMIT, UNITS, enemyLife, fmt,
+  formation, isRanged, opponentLife, opponents, raiding,
+} from './rules.ts'
 import type { Options } from './save.ts'
+import { RIM } from './sprites.ts'
 import type { Art } from './sprites.ts'
 
 // Backing pixels per logical pixel of the framed tower on wide screens.
@@ -22,6 +26,8 @@ const heights = [
   17, 15, 18, 17, 19, 18, 19, 24, 18, 16, 24, 25, 26, 25, 26, 27,
   17, 16, 16, 16, 17, 16, 16, 17, 30, 31, 31, 30, 30, 31, 31, 32,
 ]
+// Every stage of evolution brings a figure closer to the size of the largest ones, so small allies grow the most.
+const grown = (id: number, stage: number) => heights[id] + (38 - heights[id]) * 0.1 * Math.min(STAGES, stage)
 
 interface Effect {
   kind: 'damage' | 'reward' | 'cut' | 'spark' | 'coin' | 'star' | 'chest'
@@ -179,7 +185,7 @@ export class Scene {
     const s = this.getGame().s
     if (event.type === 'hit') {
       const { floor, target, critical } = event
-      const x = xAt(enemyX(floor, target))
+      const x = xAt(event.x)
       if (event.kind === -1 && this.options.motion) {
         const ally = FAMILIARS[s.familiar]
         const start = xAt(0.17)
@@ -206,8 +212,7 @@ export class Scene {
         // A single moving total per enemy keeps rapid late-game hits legible.
         let hit = this.effects.find(e => e.kind === 'damage' && e.floor === floor && e.x === x)
         if (!hit) {
-          const boss = floor % 10 === 0
-          this.emit('damage', floor, x, boss ? 15 : 11, 0, -12, 0.64, '', 10)
+          this.emit('damage', floor, x, opponents(s).length === 1 ? 15 : 11, 0, -12, 0.64, '', 10)
           hit = this.effects[this.effects.length - 1]
         }
         if (hit.duration - hit.life >= 0.24) {
@@ -237,15 +242,24 @@ export class Scene {
       this.scatter(s.floor, xAt(u.x), WALK - 6, purple, 4)
     }
     if (event.type === 'defeat') {
-      const { floor, target, value } = event
-      const x = xAt(enemyX(floor, target))
-      this.scatter(floor, x, WALK - 9, blood, 11)
-      this.emit('reward', floor, x, WALK - 12, 0, -17, 0.95, '#ffe579', 9, '+' + fmt(value))
+      const { floor, value, golden } = event
+      const x = xAt(event.x)
+      this.scatter(floor, x, WALK - 9, golden ? treasure : blood, golden ? 24 : 11)
+      this.emit('reward', floor, x, WALK - 12, 0, golden ? -11 : -17, golden ? 1.5 : 0.95, '#ffe579', golden ? 13 : 9, '+' + fmt(value))
       if (this.options.motion) {
-        for (let i = 0; i < 5; i++) {
-          this.emit('coin', floor, x, WALK - 10, (i - 2) * 13, -36 - Math.random() * 40, 0.68, '', 6)
+        const coins = golden ? 17 : 5, spread = golden ? 7 : 13
+        for (let i = 0; i < coins; i++) {
+          this.emit('coin', floor, x, WALK - 10, (i - (coins - 1) / 2) * spread, -36 - Math.random() * (golden ? 62 : 40),
+            golden ? 0.95 : 0.68, '', golden ? 7 : 6)
         }
       }
+      if (golden) this.shake = 0.16
+    }
+    if (event.type === 'golden') this.scatter(s.floor, xAt(event.x), WALK - 14, treasure, 20)
+    if (event.type === 'raid') {
+      const x = xAt(enemyX(1, 0))
+      this.scatter(s.floor, x, WALK - 16, event.won ? treasure : blood, 24)
+      this.shake = 0.22
     }
     if (event.type === 'floor') {
       if (event.chest) {
@@ -285,36 +299,42 @@ export class Scene {
     c.fillText(text, this.snap(x), this.snap(y))
   }
 
-  private sprite(sprite: HTMLCanvasElement, x: number, bottom: number, height: number, flip = false) {
-    const c = this.ctx
+  private sprite(sprite: HTMLCanvasElement, x: number, bottom: number, height: number) {
     const w = this.snap(height * sprite.width / sprite.height)
-    const y = this.snap(bottom - height)
-    if (flip) {
-      c.save()
-      c.translate(this.snap(x), 0)
-      c.scale(-1, 1)
-      c.drawImage(sprite, this.snap(-w / 2), y, w, this.snap(height))
-      c.restore()
-    } else {
-      c.drawImage(sprite, this.snap(x - w / 2), y, w, this.snap(height))
+    this.ctx.drawImage(sprite, this.snap(x - w / 2), this.snap(bottom - height), w, this.snap(height))
+  }
+
+  // Two small stars that rise and fade around a figure of rank.
+  private twinkle(x: number, y: number, height: number, t: number, color: string) {
+    for (let i = 0; i < 2; i++) {
+      const u = (t * 0.7 + i * 0.5 + x * 0.013) % 1
+      const px = Math.round(x + Math.sin(i * 2.6 + x + Math.floor(t * 0.7 + i * 0.5)) * height * 0.5)
+      const py = Math.round(y - height * (0.15 + 0.9 * u))
+      const size = u < 0.25 || u > 0.75 ? 0 : 1
+      this.rect(px - size, py, 1 + size * 2, 1, color)
+      this.rect(px, py - size, 1, 1 + size * 2, '#fffdf0')
     }
   }
 
-  private figure(id: number, x: number, y: number, height: number, bob: number, flash = 0, flip = false, variant = 0) {
+  private figure(id: number, x: number, y: number, height: number, bob: number,
+                 { flash = 0, variant = 0, stage = 0, golden = false } = {}) {
     const c = this.ctx
     const floating = id === 2 || id === 15 || id === 16 || id === 31 || id === 33 || id === 41
     this.rect(Math.round(x - height * 0.44), Math.round(y - 1), Math.round(height * 0.88), 2, '#08071382')
     const lift = floating ? 5 + bob * 1.6 : bob
     const by = y - lift
     const cy = id === 1 ? height - Math.max(0, 2 - lift) * 0.5 : height
-    const sprite = id === 1 && variant > 0 ? this.art.slimes[variant] : this.art.units[id]
-    this.sprite(sprite, x, by, cy, flip)
+    if (golden || stage) {
+      const rim = cy * RIM / this.art.units[id].height
+      this.sprite(golden ? this.art.golden(id) : this.art.evolved(id, stage, variant), x, by + rim, cy + 2 * rim)
+    } else this.sprite(id === 1 ? this.art.slimes[variant] : this.art.units[id], x, by, cy)
     if (flash > 0) {
       c.save()
       c.globalAlpha *= Math.min(0.84, flash * 14)
-      this.sprite(this.art.bright[id], x, by, cy, flip)
+      this.sprite(this.art.bright[id], x, by, cy)
       c.restore()
     }
+    if (this.options.motion && (golden || stage >= STAGES)) this.twinkle(x, by, cy, this.time, STAGE_COLORS[STAGES])
   }
 
   private roomArt(floor: number, active: boolean, cleared: boolean) {
@@ -369,7 +389,7 @@ export class Scene {
 
   private defenders(floor: number, active: boolean, t: number) {
     const s = this.getGame().s
-    const ids = formation(floor)
+    const ids = active ? opponents(s) : formation(floor)
     const boss = ids.length === 1
     const first = active ? s.target : 0
     for (let i = first; i < ids.length; i++) {
@@ -378,16 +398,29 @@ export class Scene {
       const flash = this.flash.get(`${floor}-${i}`) ?? 0
       const phase = t * 3.4 + i * 2.4 + floor * 0.82
       const stride = active ? 0 : Math.sin(phase * 0.26) * 4
-      const x = xAt(enemyX(floor, i)) + stride + flash * 21
+      const x = xAt(enemyX(ids.length, i)) + stride + flash * 21
       const bob = this.options.motion ? Math.max(0, Math.sin(phase)) * 1.2 : 0
-      this.figure(id, x, WALK, h, bob, flash)
-      const pct = active && i === first ? s.hp / enemyLife(floor, i, s.tower) : 1
+      this.figure(id, x, WALK, h, bob, { flash, golden: active && s.golden === i })
+      // The boss at the frontier keeps its wounds while the army is farming below.
+      const pct = active && i === first ? s.hp / opponentLife(s)
+        : floor === s.reached && s.woundHp ? s.woundHp / enemyLife(floor, 0, s.tower) : 1
       this.bar(x, boss ? 4 : WALK - h - 6, boss ? 45 : 22, pct, boss)
     }
     if (floor % 5 === 0 && floor >= s.reached) this.sprite(this.art.items[2], boss ? 201 : 212, WALK, 12)
-    if (active && boss) {
+    if (!active) return
+    if (raiding(s)) this.text('強敵', 131, 9, 9, '#ff9682')
+    else if (boss) {
       const left = Math.max(0, Math.ceil(BOSS_BONUS_TIME - s.bossSeconds))
       this.text(left ? `${left}s` : 'BOSS', 132, 10, 10, '#ffdc85')
+      if (s.morale && floor === s.reached) this.text(`攻撃+${s.morale * MORALE_PCT}%`, 212, 7, 8, '#9cffc7')
+    } else if (floor < s.reached) {
+      // One lamp for every lap. The last one calls the strong enemy.
+      this.text('強敵', 88, 7, 8, '#ffb9a0')
+      for (let i = 0; i < RAID_LAPS; i++) {
+        this.rect(98 + i * 6, 4, 6, 6, ink)
+        this.rect(99 + i * 6, 5, 4, 4, i < s.laps ? '#ff7d54' : '#6a5a80')
+        if (i < s.laps) this.rect(99 + i * 6, 5, 2, 2, '#ffe0a8')
+      }
     }
   }
 
@@ -401,7 +434,7 @@ export class Scene {
       this.bubble('タップで召喚！', xAt(0.184), 2 + (this.options.motion ? Math.round(Math.sin(t * 3.6)) : 0))
       return
     }
-    const goal = enemyX(g.s.floor, g.s.target)
+    const goal = enemyX(opponents(g.s).length, g.s.target)
     const packed = g.army.length > 9
     const columns = Math.max(4, Math.floor((goal - 0.22) * SPAN / 13))
     const start = Math.max(0, g.army.length - 3 * columns)
@@ -415,7 +448,8 @@ export class Scene {
         if ((packed ? slot % 3 : u.id % 3) !== lane) continue
         const id = UNITS[u.kind].sprite
         const swing = this.options.motion ? u.swing / 0.19 : 0
-        const h = heights[id] * crowd
+        const stage = g.s.evolved[u.kind]
+        const h = grown(id, stage) * crowd
         const position = packed
           ? goal - 0.095 - Math.floor(slot / 3) * (goal - 0.24) / (columns - 1) - (lane % 2) * 0.022
           : goal - 0.108 - rank * spacing
@@ -427,7 +461,7 @@ export class Scene {
         const rise = this.options.motion ? Math.max(0, 1 - u.age / 0.2) : 0
         this.ctx.save()
         this.ctx.globalAlpha = 1 - rise * 0.6
-        this.figure(id, x, y - rise * 4, h, stride * (id === 1 ? 4 : 1.6), 0, false, u.variant)
+        this.figure(id, x, y - rise * 4, h, stride * (id === 1 ? 4 : 1.6), { variant: u.variant, stage })
         if (id === 1 && u.variant > 0 && this.options.motion) {
           const glint = Math.sin(t * 7 + u.id * 1.9)
           if (glint > 0.65) {
@@ -462,16 +496,17 @@ export class Scene {
 
   private garrison(floor: number, t: number) {
     const s = this.getGame().s
-    const allies = UNITS.filter((_, i) => i > 0 && s.levels[i] > 0)
+    const allies = UNITS.map((_, i) => i).filter(i => i > 0 && s.levels[i] > 0)
     const n = Math.min(7, 2 + allies.length)
     for (let i = 0; i < n; i++) {
       const u = ((t + floor) * 0.18 + i / n) % 1
       const x = 45 + u * 174
       const y = WALK - bound(Math.floor((x - 178) / 5) * 3, 0, 24)
-      const id = allies[(i + floor + Math.floor((t + floor) * 0.18 + i / n)) % allies.length].sprite
+      const kind = allies[(i + floor + Math.floor((t + floor) * 0.18 + i / n)) % allies.length]
+      const id = UNITS[kind].sprite, stage = s.evolved[kind]
       this.ctx.save()
       this.ctx.globalAlpha = bound(Math.min(u, 1 - u) * 11, 0, 1)
-      this.figure(id, x, y, heights[id] * 0.83, Math.abs(Math.sin(8 * t + i)) * 1.8)
+      this.figure(id, x, y, grown(id, stage) * 0.83, Math.abs(Math.sin(8 * t + i)) * 1.8, { stage })
       this.ctx.restore()
     }
     const shine = (t * 0.53 + floor * 0.47) % 1
@@ -656,6 +691,10 @@ export class Scene {
     if (lit) this.fighters(t)
     else this.rect(35, 0, 194, 47, floor < s.floor ? '#120e302f' : '#10092224')
     if (lit && this.pulse) this.rect(36, 0, 192, 47, `rgba(255,206,128,${this.pulse * 0.28})`)
+    if (floor === this.getGame().record) {
+      this.sign(80, 2, 40, 12, true)
+      this.text('最高記録', 100, 8.4, 8, '#ffe178', 1.1)
+    }
     this.plaque(floor, lit, t)
     c.restore()
   }

@@ -61,8 +61,35 @@ export function nextHireable(s: Progress) {
 }
 
 // Only hired units and the single next hireable ally reveal their identity and stats.
+// An ally that has evolved keeps its place in the player's plans through every rebirth.
 export function isKnownUnit(s: Progress, i: number) {
-  return s.levels[i] > 0 || i === nextHireable(s)
+  return s.levels[i] > 0 || s.evolved[i] > 0 || i === nextHireable(s)
+}
+
+// Evolution lasts through every rebirth. Each stage doubles the attack of one chosen unit and costs one stone
+// more than the stage before; the slime, at the player's side from the first second on, takes twice as many.
+// Past the fifth stage the price stays and the gain is small, so that stones always have a use, while a strong
+// new ally remains worth hiring next to a fully evolved old one.
+export const STAGES = 5
+export const LATE_STAGE_PCT = 10
+export const STAGE_CAP = 1e6
+export const STAGE_COLORS = ['', '#7dff9b', '#62d4ff', '#cf92ff', '#ff9a5c', '#ffe066'] as const
+
+export function evolveCost(s: Progress, i: number) {
+  return s.met[i] && s.evolved[i] < STAGE_CAP ? Math.min(STAGES, s.evolved[i] + 1) * (i ? 1 : 2) : 0
+}
+
+export function canEvolve(s: Progress, i: number) {
+  const price = evolveCost(s, i)
+  return price > 0 && s.stones >= price
+}
+
+export function stagePower(stage: number) {
+  return 2 ** Math.min(STAGES, stage) * (100 + LATE_STAGE_PCT * Math.max(0, stage - STAGES)) / 100
+}
+
+export function unitName(s: Progress, i: number) {
+  return UNITS[i].name + (s.evolved[i] ? '+' + s.evolved[i] : '')
 }
 
 export function isRanged(sprite: number) {
@@ -232,6 +259,22 @@ export interface Progress {
   magic: number[]
   relics: number[]
   chests: number
+  stones: number
+  // Per unit: its stage of evolution, and whether it was ever hired. Both outlast every run.
+  evolved: number[]
+  met: number[]
+  // The current goal, and what was done for it since it appeared.
+  goal: number
+  tally: number
+  // Laps on a floor below the frontier, the strong enemies beaten there, and what the frontier boss will feel of it.
+  laps: number
+  raids: number
+  morale: number
+  // The frontier boss keeps its wounds and its clock while the army is farming below.
+  woundHp: number
+  woundTime: number
+  // Place of a golden enemy on this floor, or -1.
+  golden: number
   blessings: number[]
   active: number[]
   cooldown: number[]
@@ -288,6 +331,35 @@ export function enemyLife(floor: number, index = 0, tower = 1) {
   return Math.ceil(standardLife(floor, tower) * factor / squad.length * armor)
 }
 
+// Three laps below the frontier draw out a strong enemy. Each one beaten weakens the boss that blocks the way up.
+export const RAID_LAPS = 3
+export const RAID_LIFE = 2.2
+export const RAID_GOLD = 3
+export const MORALE_PCT = 10
+export const MORALE_CAP = 3
+export const GOLDEN_CHANCE = 0.05
+export const GOLDEN_LIFE = 2
+export const GOLDEN_GOLD = 6
+
+// Where the army goes to farm from here: the next floor down that is not a boss floor, or 0.
+export function farmFloor(floor: number) {
+  return floor - ((floor - 1) % 10 || floor === 1 ? 1 : 2)
+}
+
+export function raiding(s: Progress) {
+  return s.floor < s.reached && s.floor % 10 !== 0 && s.laps >= RAID_LAPS
+}
+
+// Who stands on the current floor right now, and how much the one in front can take.
+export function opponents(s: Progress): readonly number[] {
+  return raiding(s) ? bossSquads[s.raids % bossSquads.length] : formation(s.floor)
+}
+
+export function opponentLife(s: Progress) {
+  if (raiding(s)) return Math.ceil(standardLife(s.floor, s.tower) * RAID_LIFE)
+  return enemyLife(s.floor, s.target, s.tower) * (s.golden === s.target ? GOLDEN_LIFE : 1)
+}
+
 export function bounty(floor: number) {
   return 34 * 1.21 ** (floor - 1)
 }
@@ -296,6 +368,8 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
   return {
     version: 2, started: false, autoTrain: false, floor: 1, reached: 1, target: 0, hp: enemyLife(1), bossSeconds: 0, summit: false,
     levels: UNITS.map((_, i) => Number(i < 2)), magic: MAGIC.map(() => 0), relics: Array(RELICS.length).fill(0), chests: 0,
+    stones: 0, evolved: UNITS.map(() => 0), met: UNITS.map((_, i) => Number(i < 2)), goal: 0, tally: 0,
+    laps: 0, raids: 0, morale: 0, woundHp: 0, woundTime: 0, golden: -1,
     blessings: [0, 0, 0], active: [0, 0], cooldown: [0, 0],
     gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, familiar: -1, tower: 1,
     kills: 0, summons: 0, earned: 0, seconds: 0, seed,
@@ -397,7 +471,7 @@ export function unitPower(s: Progress, i: number, level = s.levels[i], boosted =
   }
   const familiar = s.familiar === 7 ? 1.2 : (i === 0 && s.familiar === 0) ? 1.5 : (i > 0 && s.familiar === 5) ? 1.25 : 1
   const multiplier = relicPower(s, 0) * blessingPower(s, 0) * (1 + rebirthBonus(s) / 100) * familiar
-    * (i === 0 ? relicPower(s, 1) : relicPower(s, 3) * blessingPower(s, 2))
+    * (i === 0 ? relicPower(s, 1) : relicPower(s, 3) * blessingPower(s, 2)) * stagePower(s.evolved[i])
     * (1 + s.magic[4] * EMBLEM_PCT / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
   // One contribution per hired species, independent of how many copies happen to be on screen.
   const bond = i === 0 ? bondPower(s, boosted) : 0
@@ -499,6 +573,12 @@ export function rebirthGems(s: Progress) {
 export function rebirthStars(s: Progress, preview = false) {
   const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
   return floors >= PRESTIGE_FLOOR ? Math.floor(floors / 5) * s.tower : 0
+}
+
+// A first rebirth evolves one ally twice. Every fifty floors beyond add a stone, and later towers multiply them.
+export function rebirthStones(s: Progress, preview = false) {
+  const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
+  return floors >= PRESTIGE_FLOOR ? (4 + Math.floor((floors - PRESTIGE_FLOOR) / 50)) * s.tower : 0
 }
 
 export const REBIRTH_PCT = 10

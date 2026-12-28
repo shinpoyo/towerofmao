@@ -82,6 +82,30 @@ export class Sound {
     this.effect(880, 1108, 0.28, 0.058, 'sine', 0.14)
   }
 
+  private goal() {
+    this.effect(659, 659, 0.12, 0.05, 'triangle', 0)
+    this.effect(880, 880, 0.12, 0.05, 'triangle', 0.07)
+    this.effect(1318, 1318, 0.3, 0.05, 'sine', 0.14)
+  }
+
+  private evolve() {
+    this.effect(196, 1175, 0.42, 0.055, 'triangle', 0)
+    this.effect(784, 784, 0.4, 0.05, 'triangle', 0.3)
+    this.effect(988, 988, 0.4, 0.045, 'triangle', 0.34)
+    this.effect(1175, 1175, 0.5, 0.05, 'sine', 0.38)
+    this.effect(1568, 1600, 0.6, 0.04, 'sine', 0.46)
+  }
+
+  // A low growl when a strong enemy steps up.
+  private threat() {
+    this.effect(131, 82, 0.26, 0.05, 'sawtooth', 0)
+    this.effect(98, 62, 0.4, 0.05, 'sawtooth', 0.17)
+  }
+
+  private coins() {
+    for (let i = 0; i < 6; i++) this.effect(1400 + i * 130, 1900 + i * 150, 0.13, 0.03, 'sine', i * 0.055)
+  }
+
   variant() {
     this.effect(660, 880, 0.09, 0.048, 'triangle', 0)
     this.effect(990, 1320, 0.16, 0.052, 'sine', 0.055)
@@ -119,7 +143,15 @@ export class Sound {
           this.lastHit = t
         }
         break
-      case 'defeat': this.effect(1350, 1930, 0.12, 0.023); break
+      case 'defeat':
+        if (e.golden) this.coins()
+        else this.effect(1350, 1930, 0.12, 0.023)
+        break
+      case 'golden': this.variant(); break
+      case 'raid': if (e.won) this.breakthrough(); else this.threat(); break
+      case 'record': this.breakthrough(); break
+      case 'goal': this.goal(); break
+      case 'evolve': this.evolve(); break
       case 'upgrade': this.effect(490, 935, 0.14, 0.048, 'triangle'); break
       case 'recruit': case 'blessing': case 'familiar': this.effect(250, 1220, 0.36, 0.065, 'triangle'); break
       case 'floor':

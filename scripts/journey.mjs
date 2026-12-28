@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
   FAMILIARS, PRESTIGE_FLOOR, SUMMIT, UNITS, blessingCost, canHire, familiarCount,
-  freshGame, maxDemons, rebirthBonus, rebirthStars,
+  freshGame, maxDemons, rebirthBonus, rebirthStars, rebirthStones,
 } from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
-import { spend } from './balance.mjs'
+import { spend, tend } from './balance.mjs'
 
 let game = new Game(freshGame(271))
 game.start()
@@ -22,14 +22,15 @@ for (const [run,target] of goals.entries()) {
   const newest = familiarCount(game.s.stars)-1
   if (newest !== game.s.familiar) assert.ok(game.chooseFamiliar(newest))
   if (newest >= 0) traveled.add(newest)
-  const start = game.s.seconds
+  const start = game.s.seconds, metGoals = game.s.goal, raids = game.s.raids
   const events = []
   game.emit = e => {
-    if (e.type === 'floor') events.push(e.floor)
+    if (e.type === 'floor' && !e.loop) events.push(e.floor)
     if (e.type === 'spawn' && e.kind > 0) deployed.add(e.kind)
   }
-  for (let tick = 0; tick < 4 * 18000 && !game.s.summit && game.s.floor <= target; tick++) {
+  for (let tick = 0; tick < 4 * 18000 && !game.s.summit && game.s.reached <= target; tick++) {
     if (tick % 4 === 0) game.summon()
+    if (tick % 8 === 0) tend(game)
     if (tick % 40 === 0) {
       if (game.s.chests > 0) game.openAllChests()
       if (tick % 120 === 0) {
@@ -54,6 +55,7 @@ for (const [run,target] of goals.entries()) {
   report.push({
     転生数: game.s.rebirths, 塔: game.s.tower, 突破階: target, 経過秒: Math.round(game.s.seconds - start),
     雇用種: game.s.levels.filter(Boolean).length - 1, 星: game.s.stars, 相棒: FAMILIARS[game.s.familiar]?.name ?? 'なし',
+    目標: game.s.goal - metGoals, 強敵: game.s.raids - raids, 進化: game.s.evolved.reduce((a, b) => a + b, 0),
   })
   if (run + 1 < goals.length) {
     const old = game.s
@@ -62,6 +64,8 @@ for (const [run,target] of goals.entries()) {
     assert.equal(game.s.stars, old.stars + rebirthStars(old))
     assert.equal(rebirthBonus(game.s), rebirthBonus(old, true))
     assert.equal(game.s.familiar, Math.max(0, old.familiar))
+    assert.equal(game.s.stones, old.stones + rebirthStones(old))
+    assert.deepEqual([game.s.evolved, game.s.met, game.s.goal, game.s.raids], [old.evolved, old.met, old.goal, old.raids])
     assert.deepEqual(decode(encode(game.s,newOptions())).s, game.s)
   }
 }

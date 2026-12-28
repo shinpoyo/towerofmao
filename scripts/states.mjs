@@ -40,7 +40,8 @@ try {
   await page.keyboard.press('Escape')
   for (const floor of [10,101,155,1287]) {
     const g=play({mode:'auto',goal:Math.min(floor-1,99),seconds:3600,interval:15}).game.s
-    const s={...freshGame(),...g,started:true,floor,hp:enemyLife(floor),best:floor-1,target:0,bossSeconds:0}
+    const s={...freshGame(),...g,started:true,floor,reached:floor,hp:enemyLife(floor),best:floor-1,target:0,bossSeconds:0,
+      golden:-1,laps:0,woundHp:0,woundTime:0}
     if (floor>101) {
       Object.assign(s,{gold:5.16e72, gems:1243, rebirths:6, stars:520, familiar:2})
       s.levels=s.levels.map((_,i)=>canHire(s,i)?Math.floor((floor-1)*1.28):0)

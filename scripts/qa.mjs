@@ -4,8 +4,8 @@ import { resolve } from 'node:path'
 import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
-  FAMILIARS, MAGIC, OFFLINE_CAP, RELICS, SUMMIT, UNITS, canHire, enemyLife, formation, freshGame, offlineReward,
-  rebirthGems,
+  FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, RAID_LAPS, RELICS, SUMMIT, UNITS, canHire, enemyLife, formation, freshGame,
+  offlineReward, rebirthGems, rebirthStones,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
 import { play } from './balance.mjs'
@@ -16,6 +16,9 @@ await mkdir(destination, { recursive: true })
 const all = process.argv.includes('--all')
 const engines = process.argv.includes('--webkit') ? [webkit] : process.argv.includes('--firefox') ? [firefox] :
   all ? [chromium, webkit, firefox] : [chromium]
+// Names pick single flows, as in `node scripts/qa.mjs growth sizes`.
+const named = process.argv.slice(2).filter(a => !a.startsWith('--'))
+const wanted = flow => !named.length || named.includes(flow.name)
 const errors = []
 const audit = []
 const sleep = ms => new Promise(resolve => setTimeout(resolve,ms))
@@ -38,6 +41,7 @@ async function layout(page, label) {
     const parts = ['.wallet','.utilities','#summon','#spell-0','#spell-1','.tabs']
     if (!folded) parts.push('.menu','#tools','#rows')
     if (shown(q('h1'))) parts.push('h1')
+    if (shown(q('#quest'))) parts.push('#quest')
     for (const selector of parts) {
       const box = rect(selector)
       if (box.width < 1 || box.height < 1 || box.right > viewport + 1 || box.left < -1 || box.bottom > innerHeight + 1) {
@@ -47,7 +51,10 @@ async function layout(page, label) {
     const intersect = (a,b) => Math.min(a.right,b.right) > Math.max(a.left,b.left)+1 &&
       Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top)+1
     const menu = folded ? '.tabs' : '.menu'
-    for (const [a,b] of [['h1','.wallet'],['.wallet','.utilities'],['.utilities','.tabs'],['#summon',menu],['.actions',menu]]) {
+    const pairs = [['h1','.wallet'],['.wallet','.utilities'],['.utilities','.tabs'],['#summon',menu],['.actions',menu],
+      ['#quest','#summon'],['#quest',menu],['#quest','#floor-nav'],['#quest','#chest-fab']]
+    if (arrangement === 'wide') pairs.push(['#quest','#tower'])
+    for (const [a,b] of pairs) {
       if (a === 'h1' && !parts.includes(a)) continue
       if (intersect(rect(a),rect(b))) results.errors.push(a + ' overlaps ' + b)
     }
@@ -160,6 +167,7 @@ async function exercise(browser, tag, touch) {
     await capture(page, name)
     assert.equal(await text('#gold'), '80')
     assert.equal(await text('#summoned'), '0')
+    assert.equal(await text('#quest-count'), '0/5', 'the first goal is there from the start')
     assert.equal(await page.locator('[data-train]').count(), UNITS.length)
     const box = await page.locator('#tower').boundingBox()
     const p = [box.x + box.width/2, box.y + box.height*(touch ? 0.35 : 0.75)]
@@ -191,11 +199,21 @@ async function exercise(browser, tag, touch) {
     assert.equal(await page.locator('#summon').getAttribute('aria-disabled'), 'true', 'summon locks at cap')
     const call = await page.locator('#summon').boundingBox()
     const center = [call.x + call.width / 2, call.y + call.height / 2]
-    if (touch) await page.touchscreen.tap(...center)
-    else await page.mouse.click(...center)
+    // On a busy machine a slime may retire right before the press, which then fills its place.
+    for (let n = 0; n < 4 && !(await text('#notice')).includes('召喚レベルがたりません'); n++) {
+      if (touch) await page.touchscreen.tap(...center)
+      else await page.mouse.click(...center)
+    }
     assert.equal(await text('#summoned'), '5', 'locked tap cannot exceed cap')
     assert.ok((await text('#notice')).includes('召喚レベルがたりません'), 'shows cap warning on locked press')
     await capture(page, name + '-locked')
+    const poor = (await stored(page)).s.gold
+    assert.equal(await text('#quest-count'), '受け取る', 'five slimes meet the first goal')
+    await hit('#quest')
+    const paid = (await stored(page)).s
+    assert.equal(paid.goal, 1, 'a tap collects the reward and brings the next goal')
+    assert.ok(paid.gold >= poor + 100)
+    assert.equal(await text('#quest-text'), '仲間を雇う')
     await hit('[data-batch="1"]')
     assert.ok((await text('[data-train="0"] .verb')).includes('+10'))
     await hit('[data-batch="3"]')
@@ -433,6 +451,21 @@ async function progression(browser,tag) {
     assert.equal((await stored(page)).s.rebirths,0)
     await page.tap('[data-reset]')
     await page.tap('#accept')
+    assert.equal((await stored(page)).s.stones,rebirthStones(data))
+    await capture(page,tag+'evolve')
+    await page.tap('#evolve')
+    assert.equal((await stored(page)).s.evolved[1],1,'a rebirth offers its stones to the bat')
+    await capture(page,tag+'evolved')
+    await page.tap('[data-evolve="0"]')
+    await page.tap('#evolve')
+    assert.deepEqual((await stored(page)).s.evolved.slice(0,3),[1,1,0],'the slime costs twice as much')
+    assert.equal((await stored(page)).s.stones,rebirthStones(data)-3)
+    assert.equal(await page.getAttribute('#evolve','aria-disabled'),'true')
+    assert.ok((await page.textContent('#evolve')).includes('あと3個'))
+    await page.tap('#evolve',{force:true})
+    assert.equal((await stored(page)).s.evolved[0],1,'nothing evolves without enough stones')
+    await page.tap('#close')
+    assert.equal(await page.textContent('[data-unit-index="1"] .stage'),'+1')
     const returned = await stored(page)
     assert.equal(returned.s.floor,1)
     assert.equal(returned.s.rebirths,1)
@@ -581,6 +614,8 @@ async function companions(browser,tag,touch) {
     assert.equal((await stored(page)).s.gems,0)
     await press('[data-reset]')
     await press('#accept')
+    await page.locator('#evolve').waitFor()
+    await press('#close')
     const after=(await stored(page)).s
     assert.equal(after.stars,1866)
     assert.equal(after.familiar,2)
@@ -601,10 +636,102 @@ async function companions(browser,tag,touch) {
   } finally { await page.close() }
 }
 
+// Goals and the places they lead to, strong and golden enemies, and the reward chain of a first evolution.
+async function growth(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const label = sel => page.locator(sel).textContent()
+  const ready = () => page.locator('#quest.ready').waitFor()
+  try {
+    await seed(page,level(51,{goal:11}))
+    await press('#quest')
+    assert.ok((await label('#toast')).includes(RAID_LAPS + '周'),'an unfinished goal says where to go')
+    assert.equal(await label('#floor-down-label'),'49F','a boss floor is no place to farm')
+    await press('#floor-down')
+    await press('#quest')
+    assert.ok((await label('#toast')).includes('強敵まで あと3周'))
+    await capture(page,name+'laps')
+    await seed(page,level(49,{reached:50,laps:RAID_LAPS,best:49,hp:1,goal:11}))
+    await press('#summon')
+    await ready()
+    assert.ok((await label('#toast')).includes(`+${MORALE_PCT}%`),'a strong enemy strengthens the attack on the next boss')
+    await press('#quest')
+    let s = (await stored(page)).s
+    assert.deepEqual([s.raids,s.morale,s.goal,s.gems],[1,1,12,1])
+    await press('#floor-up')
+    await capture(page,name+'morale')
+    assert.equal((await stored(page)).s.morale,1,'the bonus waits for the boss')
+
+    await seed(page,level(30,{goal:10,stones:1}))
+    await press('#quest')
+    await press('#evolve')
+    await capture(page,name+'evolution')
+    await press('#close')
+    await ready()
+    await press('#quest')
+    s = (await stored(page)).s
+    assert.deepEqual([s.evolved[1],s.stones,s.chests,s.goal],[1,0,1,11])
+    await page.locator('#chest-fab').waitFor()
+    await press('#tab-3')
+    await press('#evolution')
+    assert.ok((await label('#evolve')).includes('あと2個'))
+    await press('#close')
+    await press('#tab-0')
+    await press('[data-inspect="1"].detail')
+    assert.ok((await label('#dialog-title')).includes('コウモリ+1'))
+    await press('#to-evolve')
+    assert.equal(await page.getAttribute('[data-evolve="1"]','aria-pressed'),'true')
+    await press('#close')
+
+    const purse = level(33,{golden:0,hp:1,best:140,rebirths:1,stars:28,familiar:0,gold:0})
+    await seed(page,purse)
+    await press('#summon')
+    await page.waitForFunction(()=>document.querySelector('#gold').textContent !== '0')
+    await capture(page,name+'golden')
+    const places = [[2,'#tab-0[aria-selected=true]'],[7,'#tab-1[aria-selected=true]'],[8,'#tab-3[aria-selected=true]'],[4,'#chest-open']]
+    for (const [goal,target] of places) {
+      await seed(page,level(12,{goal,chests:1}))
+      if (goal === 2) await press('#tab-2')
+      await press('#quest')
+      await page.locator(target).waitFor()
+    }
+    console.log('✓',name,'goals and where they lead, strong enemies, evolution, golden enemy')
+  } catch (error) {
+    await page.screenshot({path:resolve(destination,name+'growth-error.png')})
+    throw error
+  } finally { await page.close() }
+}
+
+// The evolution dialog with every ally: its button is in sight, and nothing is cut off or covered.
+async function evolution(page,label) {
+  await page.locator('#evolution').evaluate(b=>b.click())
+  await page.evaluate(()=>Promise.all(document.querySelector('#sheet').getAnimations().map(a=>a.finished)))
+  const found = await page.evaluate(()=>{
+    const rect = node => node.getBoundingClientRect()
+    const [body,list,chosen,change,button] = ['#dialog-body','.evolvers','[data-evolve][aria-pressed=true]','#evolve-stage','#evolve']
+      .map(selector => rect(document.querySelector(selector)))
+    const outside = (a,b) => a.left < b.left - 1 || a.right > b.right + 1
+    const found = []
+    if (button.bottom > body.bottom + 1) found.push('the evolve button is out of sight')
+    if (button.top < change.bottom) found.push('the evolve button covers the change')
+    if (chosen.top < list.top - 1 || chosen.bottom > list.bottom + 1) found.push('the chosen ally is out of sight')
+    if ([...document.querySelectorAll('#evolve-stage *')].some(node => outside(rect(node),change))) found.push('the change is cut off')
+    if ([list,change,button].some(box => outside(box,body))) found.push('the dialog is too wide')
+    if ([...document.querySelectorAll('[data-evolve]')].some(node => Math.min(node.offsetWidth,node.offsetHeight) < 44)) found.push('allies are hard to tap')
+    return found
+  })
+  const {width,height} = page.viewportSize()
+  if (found.length) errors.push(`${label} ${width}x${height}: ${found.join(' | ')}`)
+  if ([320,390,844].includes(width)) await page.screenshot({path:resolve(destination,`${label}-${width}.png`)})
+  await page.locator('#close').evaluate(b=>b.click())
+}
+
 async function sizes(browser,tag) {
   const page = await fresh(browser,1280,720)
   try {
-    const high = level(1459,{gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false})
+    const high = level(1459,{gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false,
+      goal:22, tally:1, stones:48210, evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1)})
     await seed(page,high)
     const dimensions = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],
       [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]
@@ -622,13 +749,14 @@ async function sizes(browser,tag) {
       await layout(page,tag+'folded')
       await page.locator('#tab-3').evaluate(b=>b.click())
       await settled(page)
+      await evolution(page,tag+'evolution')
       if ([320,390,844,1440].includes(width)) {
         await page.click('#tab-0')
         await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:1e5,behavior:'instant'}))
         await capture(page,tag+'advanced-'+width)
       }
     }
-    console.log('✓',tag,'all 4 tabs across',dimensions.length,'viewport sizes')
+    console.log('✓',tag,'all 4 tabs and the evolution dialog across',dimensions.length,'viewport sizes')
   } finally { await page.close() }
 }
 
@@ -636,11 +764,10 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    await Promise.all([exercise(browser,label,false),exercise(browser,label,true)])
-    await Promise.all([companions(browser,label,false),companions(browser,label,true)])
-    if (engine===chromium) {
-      await Promise.all([holds(browser,label),progression(browser,label),sizes(browser,label)])
+    for (const flow of [exercise,companions,growth].filter(wanted)) {
+      await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
+    if (engine===chromium) await Promise.all([holds,progression,sizes].filter(wanted).map(flow => flow(browser,label)))
   } finally { await browser.close() }
 }
 console.log('Layouts checked:',audit.length)
