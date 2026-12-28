@@ -1,5 +1,5 @@
 import {
-  LEFT, PLINTH, ROOF, SOIL, SPAN, STORY, WALK, WIDTH, flag, flame, ground, parapet, plinth, room,
+  GUST, LEFT, PLINTH, ROOF, RUNES, SOIL, SPAN, STORY, WALK, WIDTH, flags, flame, ground, parapet, plinth, room, runes,
 } from './castle.ts'
 import { Game, enemyX } from './game.ts'
 import type { GameEvent } from './game.ts'
@@ -8,7 +8,7 @@ import {
   isRanged, opponentLife, opponents, raidFloor,
 } from './rules.ts'
 import type { Options } from './save.ts'
-import { RIM } from './sprites.ts'
+import { RIM, surface } from './sprites.ts'
 import type { Art } from './sprites.ts'
 
 // Backing pixels per logical pixel of the framed tower on wide screens.
@@ -17,6 +17,8 @@ const FRAMED = 3
 const PILLARS = 228
 // Ground left in view between the first storey and the controls.
 const LAWN = 12
+// How many finished texts and signs are kept.
+const PRINTS = 96
 const tau = Math.PI * 2
 const xAt = (position: number) => LEFT + SPAN * position
 const bound = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n))
@@ -67,6 +69,10 @@ export class Scene {
   private options: Options
   private art: Art
   private tiles = new Map<string, HTMLCanvasElement>()
+  private prints = new Map<string, HTMLCanvasElement>()
+  private ruler = surface(1, 1).getContext('2d')!
+  private flags = flags()
+  private rings: HTMLCanvasElement[][] = []
   private top = parapet()
   private plinth = plinth()
   private ground = ground()
@@ -93,6 +99,7 @@ export class Scene {
   private lastHit = -1
   private pulse = 0
   private label = ''
+  private told = 0
 
   constructor(canvas: HTMLCanvasElement, game: () => Game, art: Art, options: Options) {
     this.canvas = canvas
@@ -100,6 +107,7 @@ export class Scene {
     this.getGame = game
     this.options = options
     this.art = art
+    document.fonts.addEventListener('loadingdone', () => this.prints.clear())
     this.resize()
   }
 
@@ -118,6 +126,7 @@ export class Scene {
       this.canvas.style.imageRendering = ''
     }
     this.ctx.imageSmoothingEnabled = false
+    this.prints.clear()
     this.cut = true
   }
 
@@ -281,9 +290,46 @@ export class Scene {
     this.ctx.fillRect(x, y, w, h)
   }
 
+  // A picture that is painted once, at the scale of the board, and then shown for as long as it is needed. Lettering takes
+  // far longer to draw than pictures do. A new one takes the place of the oldest.
+  private print(key: string, w: number, h: number, paint: () => void) {
+    const known = this.prints.get(key)
+    if (known) return known
+    let image = surface(1, 1)
+    if (this.prints.size >= PRINTS) {
+      const [oldest, used] = this.prints.entries().next().value!
+      this.prints.delete(oldest)
+      image = used
+    }
+    image.width = w * this.unit
+    image.height = h * this.unit
+    const board = this.ctx
+    this.ctx = image.getContext('2d')!
+    this.ctx.scale(this.unit, this.unit)
+    paint()
+    this.ctx = board
+    this.prints.set(key, image)
+    return image
+  }
+
+  private stamp(image: HTMLCanvasElement, x: number, y: number) {
+    this.ctx.drawImage(image, x, y, image.width / this.unit, image.height / this.unit)
+  }
+
   private text(text: string, x: number, y: number, fontSize: number, color: string, stroke = 1.35) {
+    const key = [text, fontSize, color, stroke].join('|')
+    let image = this.prints.get(key)
+    if (!image) {
+      this.ruler.font = lettering(fontSize)
+      const w = 2 * Math.ceil(this.ruler.measureText(text).width / 2 + 2), h = 2 * Math.ceil(fontSize * 0.7 + 2)
+      image = this.print(key, w, h, () => this.letter(text, w / 2, h / 2, fontSize, color, stroke))
+    }
+    this.stamp(image, this.snap(x) - image.width / 2 / this.unit, this.snap(y) - image.height / 2 / this.unit)
+  }
+
+  private letter(text: string, x: number, y: number, fontSize: number, color: string, stroke = 1.35) {
     const c = this.ctx
-    c.font = `${fontSize}px Jersey, DotGothic16, sans-serif`
+    c.font = lettering(fontSize)
     c.textAlign = 'center'
     c.textBaseline = 'middle'
     c.lineJoin = 'round'
@@ -295,8 +341,11 @@ export class Scene {
   }
 
   private sprite(sprite: HTMLCanvasElement, x: number, bottom: number, height: number) {
-    const w = this.snap(height * sprite.width / sprite.height)
-    this.ctx.drawImage(sprite, this.snap(x - w / 2), this.snap(bottom - height), w, this.snap(height))
+    const w = this.snap(height * sprite.width / sprite.height), h = this.snap(height)
+    const left = this.snap(x - w / 2), top = this.snap(bottom - height)
+    const place = this.art.places.get(sprite)
+    if (place) this.ctx.drawImage(this.art.atlas, ...place, left, top, w, h)
+    else this.ctx.drawImage(sprite, left, top, w, h)
   }
 
   // Two small stars that rise and fade around a figure of rank.
@@ -324,10 +373,10 @@ export class Scene {
       this.sprite(golden ? this.art.golden(id) : this.art.evolved(id, stage, variant), x, by + rim, cy + 2 * rim)
     } else this.sprite(id === 1 ? this.art.slimes[variant] : this.art.units[id], x, by, cy)
     if (flash > 0) {
-      c.save()
-      c.globalAlpha *= Math.min(0.84, flash * 14)
+      const alpha = c.globalAlpha
+      c.globalAlpha = alpha * Math.min(0.84, flash * 14)
       this.sprite(this.art.bright[id], x, by, cy)
-      c.restore()
+      c.globalAlpha = alpha
     }
     if (this.options.motion && (golden || stage >= STAGES)) this.twinkle(x, by, cy, this.time, STAGE_COLORS[STAGES])
   }
@@ -348,19 +397,18 @@ export class Scene {
     const y = WALK - 1
     c.save()
     c.translate(x, y)
-    const glow = c.createRadialGradient(0, -7, 0, 0, -7, 23)
-    glow.addColorStop(0, this.flare ? '#f89cffec' : '#c456ffd4')
-    glow.addColorStop(0.5, '#8922fb85')
-    glow.addColorStop(1, '#7e13f900')
-    c.fillStyle = glow
-    c.fillRect(-24, -31, 48, 42)
-    for (let i = 0; i < 28; i++) {
-      const a = tau * i / 28 + t
-      const dx = Math.round(Math.cos(a) * radius)
-      const dy = Math.round(Math.sin(a) * 4)
-      this.rect(dx, dy, 3, 1, i % 3 ? '#da7dff' : '#fff3ff')
-      this.rect(Math.round(dx * 0.65), Math.round(dy * 0.58), 2, 1, '#ffe2ff')
-    }
+    const core = this.flare ? '#f89cffec' : '#c456ffd4'
+    this.stamp(this.print(core, 48, 42, () => {
+      const glow = this.ctx.createRadialGradient(24, 24, 0, 24, 24, 23)
+      glow.addColorStop(0, core)
+      glow.addColorStop(0.5, '#8922fb85')
+      glow.addColorStop(1, '#7e13f900')
+      this.ctx.fillStyle = glow
+      this.ctx.fillRect(0, 0, 48, 42)
+    }), -24, -31)
+    const ring = this.rings[radius] ??= runes(radius)
+    // One turn takes tau seconds.
+    c.drawImage(ring[Math.floor(t / tau * RUNES / 3 * ring.length) % ring.length], -radius - 1, -5)
     for (let i = 0; i < 13; i++) {
       const u = (i * 0.618 + t * 0.52) % 1
       const px = Math.round(Math.cos(t * 1.75 + i * 2.2) * (radius - 3))
@@ -455,7 +503,6 @@ export class Scene {
         const stride = this.options.motion ? Math.abs(Math.sin(strideRate * t + u.id * 2)) : 0
         const y = packed ? WALK - 12 + lane * 6 : WALK - 5 + lane * 2.7
         const rise = this.options.motion ? Math.max(0, 1 - u.age / 0.2) : 0
-        this.ctx.save()
         this.ctx.globalAlpha = 1 - rise * 0.6
         this.figure(id, x, y - rise * 4, h, stride * (id === 1 ? 4 : 1.6), { variant: u.variant, stage })
         if (id === 1 && u.variant > 0 && this.options.motion) {
@@ -473,7 +520,7 @@ export class Scene {
           this.rect(fx, fy, 6, 2, shot)
           this.rect(fx + 3, fy, 3, 1, '#fff6ed')
         }
-        this.ctx.restore()
+        this.ctx.globalAlpha = 1
       }
     }
     // A companion keeps its own place above the gate, even when the floor is crowded.
@@ -500,36 +547,35 @@ export class Scene {
       const y = WALK - bound(Math.floor((x - 178) / 5) * 3, 0, 24)
       const kind = allies[(i + floor + Math.floor((t + floor) * 0.18 + i / n)) % allies.length]
       const id = UNITS[kind].sprite, stage = s.evolved[kind]
-      this.ctx.save()
       this.ctx.globalAlpha = bound(Math.min(u, 1 - u) * 11, 0, 1)
       this.figure(id, x, y, grown(id, stage) * 0.83, Math.abs(Math.sin(8 * t + i)) * 1.8, { stage })
-      this.ctx.restore()
     }
     const shine = (t * 0.53 + floor * 0.47) % 1
-    this.ctx.save()
     this.ctx.globalAlpha = Math.sin(shine * Math.PI)
     this.sprite(this.art.items[6], 132, 32 - shine * 21, 8)
-    this.ctx.restore()
+    this.ctx.globalAlpha = 1
   }
 
   // Points at the slime until the very first summon.
   private bubble(text: string, x: number, y: number) {
-    const c = this.ctx
-    c.font = '9px DotGothic16, sans-serif'
-    c.textAlign = 'left'
-    c.textBaseline = 'middle'
-    const w = Math.ceil(c.measureText(text).width) + 11
-    const from = Math.round(x - 14)
-    this.rect(from, y + 1, w, 13, ink)
-    this.rect(from + 1, y, w - 2, 15, ink)
-    this.rect(from + 1, y + 1, w - 2, 13, '#ffd775')
-    this.rect(from + 2, y + 2, w - 4, 11, '#fff6dd')
-    for (let k = 0; k < 4; k++) {
-      this.rect(from + 10 + k, y + 13 + k, 8 - k * 2, 2, ink)
-      this.rect(from + 11 + k, y + 12 + k, Math.max(0, 6 - k * 2), 2, '#fff6dd')
-    }
-    c.fillStyle = '#3a1b52'
-    c.fillText(text, this.snap(from + 5.5), this.snap(y + 7.9))
+    // Every character is as wide as it is high.
+    const w = text.length * 9 + 11
+    this.stamp(this.print(text, w, 18, () => {
+      const c = this.ctx
+      this.rect(0, 1, w, 13, ink)
+      this.rect(1, 0, w - 2, 15, ink)
+      this.rect(1, 1, w - 2, 13, '#ffd775')
+      this.rect(2, 2, w - 4, 11, '#fff6dd')
+      for (let k = 0; k < 4; k++) {
+        this.rect(10 + k, 13 + k, 8 - k * 2, 2, ink)
+        this.rect(11 + k, 12 + k, Math.max(0, 6 - k * 2), 2, '#fff6dd')
+      }
+      c.font = '9px DotGothic16, sans-serif'
+      c.textAlign = 'left'
+      c.textBaseline = 'middle'
+      c.fillStyle = '#3a1b52'
+      c.fillText(text, this.snap(5.5), this.snap(7.9))
+    }), Math.round(x - 14), y)
   }
 
   private sign(x: number, y: number, w: number, h: number, active: boolean) {
@@ -541,28 +587,31 @@ export class Scene {
   }
 
   private plaque(floor: number, active: boolean, t: number) {
+    const key = floor + (active ? '*' : '+')
     // A filled board has no room beside the tower, so the number hangs inside, above the torch.
     if (this.left > 0) {
       const size = active ? 12.4 : 10.4
-      const w = Math.round((String(floor).length + 1) * size * 0.43) + 8
-      const x = Math.ceil(this.left) + 1
-      this.sign(x, 1, w, active ? 14 : 12, active)
-      this.text(floor + 'F', x + w / 2, active ? 8.6 : 7.5, size, active ? '#ffe178' : '#e2daf3', 1.1)
+      const w = Math.round((String(floor).length + 1) * size * 0.43) + 8, h = active ? 14 : 12
+      this.stamp(this.print(key, w + 2, h + 2, () => {
+        this.sign(1, 1, w, h, active)
+        this.letter(floor + 'F', 1 + w / 2, active ? 8.6 : 7.5, size, active ? '#ffe178' : '#e2daf3', 1.1)
+      }), Math.ceil(this.left), 0)
       return
     }
     const w = floor < 100 ? 27 : floor < 1000 ? 30 : 33
-    const x = 34 - w
     const y = 21
-    const border = active ? '#ffcf66' : '#9285a4'
-    const fill = active ? '#742877' : '#241c38'
-    this.rect(x - 1, y + 1, w + 2, 14, '#0e0c20')
-    this.rect(x + 1, y - 1, w - 2, 18, '#0e0c20')
-    this.rect(x, y + 2, w, 12, border)
-    this.rect(x + 2, y, w - 4, 16, border)
-    this.rect(x + 1, y + 2, w - 2, 12, fill)
-    this.rect(x + 2, y + 1, w - 4, 14, fill)
-    this.rect(x + 3, y + 1, w - 6, 1, active ? '#bb4ba9' : '#49425e')
-    this.text(`${floor}F`, x + w / 2, y + 8.7, floor < 100 ? 12.4 : 10.4, active ? '#ffe178' : '#eee8fd', 1.1)
+    this.stamp(this.print(key, w + 2, 18, () => {
+      const border = active ? '#ffcf66' : '#9285a4'
+      const fill = active ? '#742877' : '#241c38'
+      this.rect(0, 2, w + 2, 14, '#0e0c20')
+      this.rect(2, 0, w - 2, 18, '#0e0c20')
+      this.rect(1, 3, w, 12, border)
+      this.rect(3, 1, w - 4, 16, border)
+      this.rect(2, 3, w - 2, 12, fill)
+      this.rect(3, 2, w - 4, 14, fill)
+      this.rect(4, 2, w - 6, 1, active ? '#bb4ba9' : '#49425e')
+      this.letter(`${floor}F`, 1 + w / 2, 9.7, floor < 100 ? 12.4 : 10.4, active ? '#ffe178' : '#eee8fd', 1.1)
+    }), 33 - w, y - 1)
     if (active) {
       const dx = 36 + Math.round(Math.sin(t * 5))
       for (let k = 0; k < 5; k++) {
@@ -585,7 +634,6 @@ export class Scene {
       const age = this.options.motion ? e.duration - e.life : 0
       const x = e.x + e.vx * age
       const y = this.storyY(e.floor) + e.y + e.vy * age
-      c.save()
       c.globalAlpha = Math.min(1, u * 3.5)
       if (e.text) {
         this.text(e.text, x, y, e.size, e.color, 1.65)
@@ -613,53 +661,28 @@ export class Scene {
           }
         }
       } else if (e.kind === 'cut') {
-        for (let k = -e.size; k <= e.size; k++) {
-          this.rect(Math.round(x + k), Math.round(y - k - k * k * 0.04), 2, Math.abs(k) < 5 ? 3 : 1, e.color)
-        }
+        this.stamp(this.print('cut' + e.color, 32, 34, () => {
+          for (let k = -e.size; k <= e.size; k++) {
+            this.rect(15 + k, 23 + Math.round(-k - k * k * 0.04), 2, Math.abs(k) < 5 ? 3 : 1, e.color)
+          }
+        }), Math.round(x) - 15, Math.round(y) - 23)
       } else {
         this.rect(Math.round(x), Math.round(y + age * age * 48), e.size, e.size, e.color)
       }
-      c.restore()
     }
+    c.globalAlpha = 1
   }
 
   private roof(t: number) {
     const c = this.ctx
-    flag(c, t)
+    const flag = (t: number) => c.drawImage(this.flags[Math.floor(t / GUST * this.flags.length) % this.flags.length], 0, 0)
+    flag(t)
     c.save()
     c.translate(WIDTH, 0)
     c.scale(-1, 1)
-    flag(c, t + 0.42)
+    flag(t + 0.42)
     c.restore()
     c.drawImage(this.top, 0, 0)
-    // The raised floor marker is part of the battlement.
-    const top = '#ffd37b'
-    for (let side = 0; side < 2; side++) {
-      c.save()
-      if (side) { c.translate(WIDTH, 0); c.scale(-1, 1) }
-      for (let k = 0; k < 3; k++) {
-        const length = 26 - k * 5
-        const base = 104
-        for (let i = 0; i < length; i++) {
-          const y = Math.round(13 + 5 * k - i * 0.32)
-          this.rect(base - i, y, 1, 6, '#210f36')
-          this.rect(base - i, y, 1, 1, top)
-          this.rect(base - i, y + 1, 1, 2, k === 0 ? '#bc623b' : '#8a3d67')
-        }
-      }
-      c.restore()
-    }
-    for (let i = 0; i < 4; i++) {
-      const color = [ink, '#995339', top, '#201528'][i]
-      this.rect(99 + i, 6 + i, 66 - i * 2, 24 - i * 2, color)
-      this.rect(103 + i, 2 + i, 58 - i * 2, 32 - i * 2, color)
-    }
-    this.rect(106, 5, 52, 1, '#7d4363')
-    this.rect(106, 29, 52, 1, '#623452')
-    for (const x of [108, 156]) {
-      this.rect(x - 1, 15, 2, 6, '#c46b43')
-      this.rect(x - 2, 17, 4, 2, top)
-    }
     const s = this.getGame().s
     this.text(`${s.floor}F`, 132, 19, s.floor >= 1000 ? 18 : 21, s.floor < s.reached ? '#9ef0ff' : '#ffdf88', 1.2)
   }
@@ -687,8 +710,10 @@ export class Scene {
     else this.rect(35, 0, 194, 47, floor < s.floor ? '#120e302f' : '#10092224')
     if (lit && this.pulse) this.rect(36, 0, 192, 47, `rgba(255,206,128,${this.pulse * 0.28})`)
     if (floor === this.getGame().record) {
-      this.sign(80, 2, 40, 12, true)
-      this.text('最高記録', 100, 8.4, 8, '#ffe178', 1.1)
+      this.stamp(this.print('record', 42, 14, () => {
+        this.sign(1, 1, 40, 12, true)
+        this.letter('最高記録', 21, 7.4, 8, '#ffe178', 1.1)
+      }), 79, 1)
     }
     this.plaque(floor, lit, t)
     c.restore()
@@ -795,6 +820,9 @@ export class Scene {
     this.cut = false
     this.effectsLayer(dt)
     c.restore()
+    // The words for a screen reader need not follow every hit.
+    if (this.label && this.time - this.told < 0.5) return
+    this.told = this.time
     const label = `第${s.tower}塔 ${s.floor}階` + (s.summit ? 'を突破。登頂達成！' :
       `を攻略中。敵の残りHP ${fmt(s.hp)}。${this.getGame().canSummon ? '押すとスライムを召喚' : '召喚上限のためロック中'}`)
     if (label !== this.label) {
@@ -805,3 +833,4 @@ export class Scene {
 }
 
 const ink = '#110b21'
+const lettering = (size: number) => `${size}px Jersey, DotGothic16, sans-serif`

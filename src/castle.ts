@@ -339,7 +339,43 @@ class Brush {
     this.box(27, 1, 3, 4, gold[3])
     this.pixel(28, 1, gold[4])
   }
+
+  // The winged sign that carries the number of the floor.
+  marker() {
+    const rim = '#ffd37b'
+    const wing = () => {
+      for (let k = 0; k < 3; k++) {
+        for (let i = 0; i < 26 - k * 5; i++) {
+          const y = Math.round(13 + 5 * k - i * 0.32)
+          this.box(104 - i, y, 1, 6, '#210f36')
+          this.pixel(104 - i, y, rim)
+          this.box(104 - i, y + 1, 1, 2, k ? '#8a3d67' : '#bc623b')
+        }
+      }
+    }
+    wing()
+    this.flip(wing)
+    for (let i = 0; i < 4; i++) {
+      const color = ['#110b21', '#995339', rim, '#201528'][i]
+      this.box(99 + i, 6 + i, 66 - i * 2, 24 - i * 2, color)
+      this.box(103 + i, 2 + i, 58 - i * 2, 32 - i * 2, color)
+    }
+    this.box(106, 5, 52, 1, '#7d4363')
+    this.box(106, 29, 52, 1, '#623452')
+    for (const x of [108, 156]) {
+      this.box(x - 1, 15, 2, 6, '#c46b43')
+      this.box(x - 2, 17, 4, 2, rim)
+    }
+  }
 }
+
+// Things that move on their own come back to the same shape after a while. Each shape is painted once and then shown again.
+const shapes = (n: number, width: number, height: number, paint: (c: CanvasRenderingContext2D, turn: number) => void) =>
+  Array.from({ length: n }, (_, i) => {
+    const canvas = surface(width, height)
+    paint(canvas.getContext('2d')!, i / n)
+    return canvas
+  })
 
 export function room(floor: number, lit: boolean, cleared: boolean, tower = 1) {
   const area = world(floor, tower)
@@ -383,7 +419,7 @@ export function room(floor: number, lit: boolean, cleared: boolean, tower = 1) {
 }
 
 export function parapet() {
-  const b = new Brush(WIDTH, ROOF, 5)
+  const b = new Brush(WIDTH, ROOF + 2, 5)
   b.box(20, 21, 224, 11, ink)
   for (let k = 0; k < 14; k++) {
     const x = 26 + k * 16
@@ -395,6 +431,9 @@ export function parapet() {
   b.turret()
   b.flip(() => b.turret())
   for (const x of [41, 43, 53, 90, 196, 198, 224, 229]) b.vine(x, 20, 4 + b.rand(11))
+  // Only the sign hangs over the first storey below.
+  b.c.clearRect(0, ROOF, WIDTH, 2)
+  b.marker()
   return b.c.canvas
 }
 
@@ -450,19 +489,40 @@ export function ground() {
   return b.c.canvas
 }
 
-export function flag(ctx: CanvasRenderingContext2D, t: number) {
+// The flag of a turret in the wind. One wave takes GUST seconds.
+export const GUST = Math.PI * 2 / 3.6
+export function flags() {
   const wave = silk[0]
-  for (let i = 0; i < 19; i++) {
-    const wind = Math.round(Math.sin((i * 0.31) + t * 3.6) * (i * 0.065))
-    const h = i < 10 ? 10 : Math.max(1, 10 - Math.round((i - 10) * 1.1))
-    const y = 3 + wind + (i > 11 ? Math.floor((i - 10) * 0.3) : 0)
-    ctx.fillStyle = '#4f183b'
-    ctx.fillRect(26 - i, y, 1, h + 1)
-    ctx.fillStyle = wave[Math.sin((i * 0.31) + t * 3.6) >= 0 ? 2 : 3]
-    ctx.fillRect(26 - i, y, 1, h - 1)
-    ctx.fillStyle = i <= 11 ? '#ffaf62' : '#ff7767'
-    ctx.fillRect(26 - i, y, 1, 1)
-  }
+  return shapes(20, 28, 18, (ctx, turn) => {
+    for (let i = 0; i < 19; i++) {
+      const sway = Math.sin(i * 0.31 + turn * Math.PI * 2)
+      const h = i < 10 ? 10 : Math.max(1, 10 - Math.round((i - 10) * 1.1))
+      const y = 3 + Math.round(sway * i * 0.065) + (i > 11 ? Math.floor((i - 10) * 0.3) : 0)
+      ctx.fillStyle = '#4f183b'
+      ctx.fillRect(26 - i, y, 1, h + 1)
+      ctx.fillStyle = wave[sway >= 0 ? 2 : 3]
+      ctx.fillRect(26 - i, y, 1, h - 1)
+      ctx.fillStyle = i <= 11 ? '#ffaf62' : '#ff7767'
+      ctx.fillRect(26 - i, y, 1, 1)
+    }
+  })
+}
+
+// The turning runes of the summoning gate, around the middle of the picture. Every third one is bright, so the ring looks
+// the same again after a ninth of a turn.
+export const RUNES = 27
+export function runes(radius: number) {
+  const middle = radius + 1
+  return shapes(14, 2 * radius + 6, 12, (ctx, turn) => {
+    for (let i = 0; i < RUNES; i++) {
+      const a = Math.PI * 2 * (i + turn * 3) / RUNES
+      const dx = Math.round(Math.cos(a) * radius), dy = Math.round(Math.sin(a) * 4)
+      ctx.fillStyle = i % 3 ? '#da7dff' : '#fff3ff'
+      ctx.fillRect(middle + dx, 5 + dy, 3, 1)
+      ctx.fillStyle = '#ffe2ff'
+      ctx.fillRect(middle + Math.round(dx * 0.65), 5 + Math.round(dy * 0.58), 2, 1)
+    }
+  })
 }
 
 export function flame(ctx: CanvasRenderingContext2D, x: number, y: number, t: number) {

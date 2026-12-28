@@ -84,7 +84,7 @@ npm.cmd run check
 | `npm.cmd run balance` | 召喚や強化の頻度を変えて進行を比較 |
 | `npm.cmd run journey` | ゲーム本体と同じ計算で12回転生し、第1塔の2,000階の攻略とセーブ復元を検証 |
 | `npm.cmd run journey:long` | 17回転生して第6塔を登頂。全31種の出撃と相棒8種の同行、引き継ぎを検証 |
-| `npm.cmd run qa` | Chromiumでファイルを開いて操作、レイアウト、コンソール、外部通信を検査。`npm.cmd run qa -- growth sizes` のように一部だけも可 |
+| `npm.cmd run qa` | Chromiumでファイルを開いて操作、レイアウト、コンソール、外部通信、端末への負荷を検査。`npm.cmd run qa -- growth sizes` のように一部だけも可 |
 | `npm.cmd run qa:all` | Chromium、WebKit、Firefoxで検査。先に `npx.cmd playwright install webkit firefox` を実行 |
 | `npm.cmd run stress` | BGMの再生・消音、PCとスマホ（3倍解像度）の複数の階での負荷を計測 |
 | `npm.cmd run check` | 型検査、テスト、登頂シミュレーション、ビルド、Chromium検査を順番に実行 |
@@ -95,6 +95,7 @@ npm.cmd run check
 
 - [参考作の公式紹介](https://play.google.com/store/apps/details?hl=ja&id=com.Tatsuki.Tower)と[序盤の攻略記事](https://zakking.net/yushanotou-kouryaku/)を参考に、召喚、仲間の自動戦闘、節目の強化、転生で成長を実感できるよう設計しました。成長曲線、敵の耐久力、報酬はこのゲーム用に調整しています。
 - コスト・能力・報酬の調整は `src/rules.ts`、目標は `src/goals.ts`、戦闘処理は `src/game.ts`、セーブは `src/save.ts` にまとめています。描画はCanvas 2D、育成メニューはHTMLとCSSです。
+- 端末に負荷をかけないよう、塔を描くのは毎秒約30回です。ダイアログを開いている間やPCで別の窓を使っている間は約15回に減ります。終わりのないCSSアニメーションは、画面の更新（毎秒60〜240回）のたびにページ全体を描き直させるので使いません。`npm.cmd run qa -- calm` で検査します。
 - 背景・キャラクター・アイコンの原画は内蔵の画像生成ツールで制作しました。素材ごとのプロンプトを[制作メモ](art/制作メモ.md)に記録しています。塔の構造、松明、召喚陣、攻撃エフェクトはコードで描画しています。
 - BGMはSoundで生成したオリジナル曲です。効果音はWeb Audio APIで合成します。
 - DotGothic16とJersey 10はFontsourceの配布データを利用しました。両フォントのSIL Open Font Licenseはビルド時にHTMLに同梱します。

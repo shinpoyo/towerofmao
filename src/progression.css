@@ -95,9 +95,9 @@
 }
 .quest.ready #quest-count { color: #fff6cf; font: 700 15px/1 var(--font); letter-spacing: .04em; }
 .quest.ready .quest-bar { display: none; }
-/* A finished goal breathes until its reward is taken. */
+/* A finished goal breathes a few times and then keeps its golden colour until the reward is taken. */
 .quest.ready:before {
-  content: ''; position: absolute; inset: 0; border-radius: 5px; background: #fff3b0; opacity: 0; animation: quest-breath 1.5s ease-in-out infinite;
+  content: ''; position: absolute; inset: 0; border-radius: 5px; background: #fff3b0; opacity: 0; animation: quest-breath 1.5s ease-in-out 4;
 }
 @keyframes quest-breath { 50% { opacity: .26; } }
 #quest-gain {
@@ -379,7 +379,7 @@
   .chest-banner .face img { width: 40px; height: 40px; }
 }
 
-/* Interactive chest opening stage inside #sheet dialog. */
+/* Interactive chest opening stage inside #sheet dialog. It comes to rest after half a minute, in case it is left open. */
 .chest-view { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .chest-stage {
   position: relative; width: 100%; min-height: 196px; padding: 18px 14px 16px;
@@ -395,7 +395,7 @@ button.chest-stage:active { transform: scale(.975); }
   background: repeating-conic-gradient(from 0deg, #ffd8751f 0deg 14deg, transparent 14deg 30deg);
   mask-image: radial-gradient(circle, #000 10%, transparent 68%);
   -webkit-mask-image: radial-gradient(circle, #000 10%, transparent 68%);
-  animation: chest-spin 18s linear infinite;
+  animation: chest-spin 18s linear 2;
 }
 .chest-rays.bright {
   background: repeating-conic-gradient(from 0deg, #ffe58e40 0deg 15deg, transparent 15deg 30deg);
@@ -404,13 +404,13 @@ button.chest-stage:active { transform: scale(.975); }
 .chest-aura {
   position: absolute; width: 138px; height: 138px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle, #ffda7852 0%, #ff9b4222 48%, transparent 72%);
-  animation: chest-pulse 2s ease-in-out infinite;
+  animation: chest-pulse 2s ease-in-out 18;
 }
 .chest-box { position: relative; z-index: 2; display: grid; place-items: center; }
 .chest-img {
   width: 96px; height: 96px; image-rendering: pixelated;
   filter: drop-shadow(0 6px 8px #0c0618b8);
-  animation: chest-float 2.2s ease-in-out infinite;
+  animation: chest-float 2.2s ease-in-out 16;
 }
 .chest-stage.shaking .chest-img { animation: chest-shake 280ms var(--ease) both; }
 .chest-stage.shaking .chest-aura { transform: scale(1.32); opacity: 1; transition: transform 240ms var(--ease), opacity 240ms ease; }

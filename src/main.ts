@@ -15,6 +15,7 @@ import { STONE, hydrateImages, loadArt, icon, portrait } from './sprites.ts'
 import { Menu, el, setAmount, setText } from './menu.ts'
 import { Dialogs } from './dialog.ts'
 import { Quest } from './quest.ts'
+import { Embers } from './embers.ts'
 
 async function boot() {
   const art = await loadArt()
@@ -35,6 +36,7 @@ async function boot() {
   let held = false, repeatAt = 0
   let captured: number | null = null
   let lockedUntil = 0
+  let smoothUntil = 0
   const summon = el('summon')
   const tower = el<HTMLCanvasElement>('tower')
 
@@ -71,6 +73,7 @@ async function boot() {
     pulled: follow,
   })
   const quest = new Quest(() => game, art, options, lead)
+  const embers = new Embers(document.querySelector<HTMLCanvasElement>('.sky-dust')!)
   game.emit = react
 
   // What lies over the tower on phones, taken from the layout so that a sheet in motion does not matter.
@@ -92,6 +95,7 @@ async function boot() {
   function follow(offset = 0) {
     const now = cover()
     if (now) scene.uncover({ ...now, bottom: now.bottom - offset, hidden: now.hidden - offset })
+    smoothUntil = performance.now() + 500
   }
   function fit() {
     menu.arrange()
@@ -327,8 +331,9 @@ async function boot() {
       case 'blessing': save(); break
       case 'blocked': warnSummonLimit(); break
     }
-    if (event.type !== 'hit' && event.type !== 'retire' && event.type !== 'blocked') uiClock = 0.2
-    if (event.type === 'retire') uiClock = 0.2
+    // Whatever goes on all the time in a battle waits for the next regular update. The rest shows at once.
+    const routine = event.type === 'spawn' ? event.kind > 0 : ['hit', 'retire', 'defeat', 'blocked'].includes(event.type)
+    if (!routine) uiClock = 0.2
   }
 
   function renderHud() {
@@ -472,6 +477,7 @@ async function boot() {
   el('chest-fab').onclick = () => { sound.unlock(); sound.click(); sheet.chest() }
   function go(floor: number) {
     if (!game.moveFloor(floor)) return false
+    smoothUntil = performance.now() + 500
     sound.click()
     renderHud()
     return true
@@ -562,31 +568,46 @@ async function boot() {
   window.addEventListener('pagehide', hide)
   window.addEventListener('pageshow', resume)
 
+  // Every picture costs the device some work on the whole page, even if hardly anything has changed. About 30 a second are
+  // plenty for the tower, and half of them while a dialog covers it or another window is in use. What the player moves by
+  // hand stays smooth. The browser is only asked for a picture when one is due: asking at every refresh of the screen, up to
+  // 240 times a second, already keeps it busy.
+  const mouse = matchMedia('(hover: hover) and (pointer: fine)')
+  const pace = () => performance.now() < smoothUntil ? 15 : sheet.sheet.open || mouse.matches && !document.hasFocus() ? 66 : 33
+  function next() {
+    const wait = now + pace() - 3 - performance.now()
+    if (wait > 0) setTimeout(() => requestAnimationFrame(frame), wait)
+    else requestAnimationFrame(frame)
+  }
   function frame(stamp: number) {
+    // Chrome answers at once with the refresh that has just gone by. Drawn then, the tower would run at full speed after all.
+    if (stamp - now < pace() - 4) {
+      requestAnimationFrame(frame)
+      return
+    }
     const dt = Math.max(0, (stamp - now) / 1000)
-    if (!hiddenSince && dt >= 1 / 65) {
+    if (!hiddenSince) {
       now = stamp
       if (dt > 5) returnFromAbsence(dt)
       // Lock the quoted floor and rewards while the player decides whether to reset.
       else if (!sheet.confirmingRebirth) game.advance(dt)
       if (held && stamp >= repeatAt && game.canSummon) {
         game.summon()
-        repeatAt = stamp + 245
+        // Four times a second, whatever the pace of the pictures.
+        repeatAt = Math.max(repeatAt, stamp - 40) + 250
       }
       scene.draw(Math.min(dt, 0.08))
       uiClock += dt
-      if (uiClock >= 0.16) { renderHud(); uiClock = 0 }
+      if (uiClock >= 0.16) {
+        renderHud()
+        if (menu.layout === 'wide' && options.motion) embers.draw(world(game.s.floor, game.s.tower))
+        uiClock = 0
+      }
       if (Date.now() - lastSaved > 4500 && game.s.started) save()
     }
-    requestAnimationFrame(frame)
+    next()
   }
 
-  const dust = document.querySelector('.sky-dust')!
-  for (let i = 0; i < 32; i++) {
-    const particle = document.createElement('i')
-    particle.style.cssText = `left:${Math.random() * 100}%;bottom:${Math.random() * 35}%;animation-duration:${6 + Math.random() * 7}s;animation-delay:-${Math.random() * 10}s`
-    dust.append(particle)
-  }
   if (snap) returnFromAbsence((Date.now() - snap.saved) / 1000)
   applyOptions()
   save()

@@ -15,6 +15,10 @@ export const RIM = 7
 export const STONE = 32
 
 export interface Art {
+  // The sheet that all sprites were cut from, and their places on it. The graphics card draws many figures from one picture
+  // several times faster than each from its own.
+  atlas: HTMLImageElement
+  places: Map<HTMLCanvasElement, [number, number, number, number]>
   units: HTMLCanvasElement[]
   bright: HTMLCanvasElement[]
   items: HTMLCanvasElement[]
@@ -144,6 +148,7 @@ export async function loadArt(): Promise<Art> {
     return looks.get(key)!
   }
   return {
+    atlas, places: new Map(frames.map((canvas, i) => [canvas, SPRITE_RECTS[i]])),
     units, slimes,
     items: [...frames.slice(-STONE), evolutionStone()],
     bright: units.map(sprite => silhouette(sprite, '#fff4dc')),

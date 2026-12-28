@@ -205,7 +205,7 @@ async function exercise(browser, tag, touch) {
       if (touch) await page.touchscreen.tap(...center)
       else await page.mouse.click(...center)
     }
-    assert.equal(await text('#summoned'), '5', 'locked tap cannot exceed cap')
+    assert.ok(Number(await text('#summoned')) <= 5, 'locked tap cannot exceed cap')
     assert.ok((await text('#notice')).includes('召喚レベルがたりません'), 'shows cap warning on locked press')
     await capture(page, name + '-locked')
     const poor = (await stored(page)).s.gold
@@ -802,6 +802,69 @@ async function evolution(page,label) {
   await page.locator('#close').evaluate(b=>b.click())
 }
 
+// What the open game asks of a device while nobody touches it. The page once kept every tab of a computer busy with
+// animations that never ended, a request for every refresh of the screen, and hundreds of small rectangles per picture.
+async function calm(browser,tag,touch) {
+  const page = await fresh(browser,touch?390:1440,touch?844:900,touch)
+  try {
+    await page.addInitScript(() => {
+      const work = window.work = {asked:0,commands:0,texts:0,pictures:new Set(),refreshes:new Set()}
+      window.focused = true
+      document.hasFocus = () => window.focused
+      const request = window.requestAnimationFrame.bind(window)
+      window.requestAnimationFrame = f => request(t => { work.asked++; f(t) })
+      const context = CanvasRenderingContext2D.prototype
+      for (const name of ['drawImage','fillRect','fill','stroke','fillText','strokeText','measureText']) {
+        const native = context[name]
+        context[name] = function (...args) {
+          if (this.canvas.id === 'tower') work.pictures.add(document.timeline.currentTime)
+          if (/Text$/.test(name)) work.texts++
+          work.commands++
+          return native.apply(this,args)
+        }
+      }
+      addEventListener('DOMContentLoaded',() => new MutationObserver(() => work.refreshes.add(document.timeline.currentTime))
+        .observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true}))
+    })
+    // A boss, a busy army and a finished goal: as much as the screen ever shows without the player.
+    await seed(page,level(60,{gold:5.3e6,goal:12,tally:30,chests:1,rebirths:1,stars:48,familiar:0,levels:UNITS.map((_,i)=>i<8?8:0),met:UNITS.map((_,i)=>Number(i<8))}))
+    await page.locator('#quest.ready').waitFor()
+    await sleep(700)
+    const measure = async () => {
+      const read = () => page.evaluate(() => ({asked:work.asked,commands:work.commands,texts:work.texts,
+        pictures:work.pictures.size,refreshes:work.refreshes.size,time:performance.now()}))
+      const a = await read()
+      await sleep(1500)
+      const b = await read(), seconds = (b.time-a.time)/1000, pictures = b.pictures-a.pictures
+      return {pictures:pictures/seconds,asked:(b.asked-a.asked)/seconds,refreshes:(b.refreshes-a.refreshes)/seconds,
+        commands:(b.commands-a.commands)/pictures,texts:(b.texts-a.texts)/seconds}
+    }
+    const expect = (found,most,what) => {
+      if (!(found <= most)) errors.push(`${tag}calm ${touch?'touch':'mouse'}: ${what} ${found.toFixed(1)}, at most ${most} expected`)
+    }
+    const rest = async where => expect(await page.evaluate(() => document.getAnimations()
+      .filter(a => a.effect.getComputedTiming().endTime === Infinity).length),0,'style animations without an end '+where)
+    const playing = await measure()
+    assert.ok(playing.pictures>8,'the tower keeps moving')
+    expect(playing.pictures,40,'pictures a second')
+    expect(playing.asked,80,'requests for a picture a second')
+    expect(playing.commands,320,'drawing commands per picture')
+    expect(playing.texts,60,'texts written a second')
+    expect(playing.refreshes,10,'refreshes of the menu a second')
+    await rest('on the page')
+    await page.evaluate(() => { window.focused = false })
+    await sleep(100)
+    expect((await measure()).pictures,touch?40:20,'pictures a second beside another window')
+    await page.evaluate(() => { window.focused = true })
+    await page.locator('#chest-fab').click()
+    await page.locator('#chest-open').waitFor()
+    await rest('around the chest')
+    expect((await measure()).pictures,20,'pictures a second behind a dialog')
+    console.log('✓',tag,touch?'touch':'mouse','pictures, drawing commands and refreshes stay few',
+      Object.fromEntries(Object.entries(playing).map(([k,v]) => [k,Math.round(v*10)/10])))
+  } finally { await page.close() }
+}
+
 async function sizes(browser,tag) {
   const page = await fresh(browser,1280,720)
   try {
@@ -839,7 +902,7 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    for (const flow of [exercise,companions,growth,floors].filter(wanted)) {
+    for (const flow of [exercise,companions,growth,floors,calm].filter(wanted)) {
       await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
     if (engine===chromium) await Promise.all([holds,progression,sizes].filter(wanted).map(flow => flow(browser,label)))

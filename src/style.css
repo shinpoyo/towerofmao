@@ -50,7 +50,7 @@ b, strong { font-weight: 400; }
 small, i { font: inherit; }
 figure { margin: 0; }
 .num { font-family: var(--num); font-weight: normal; font-variant-numeric: tabular-nums; }
-.landscape, .sky-dust { position: fixed; inset: 0; pointer-events: none; }
+.landscape { position: fixed; inset: 0; pointer-events: none; }
 .landscape {
   z-index: -2; background: url('TWILIGHT_URL') no-repeat 10% 40% / cover;
   width: 109%; left: -9%; image-rendering: pixelated;
@@ -62,18 +62,9 @@ figure { margin: 0; }
 .landscape::before { background-image: url('AURORA_URL'); }
 .landscape::after { background-image: url('DAWN_URL'); }
 [data-world="1"] .landscape::before, [data-world="2"] .landscape::after { opacity: 1; }
-[data-world="1"] .sky-dust i { background: #baffff; box-shadow: 0 0 5px #bcd8ff; animation-direction: reverse; }
-.sky-dust { z-index: -1; overflow: hidden; }
-.sky-dust i {
-  position: absolute; display: block; width: 3px; height: 3px; background: #ffdfa8;
-  box-shadow: 0 0 5px #ffb249; animation: float 10s linear infinite; opacity: 0;
-}
-@keyframes float {
-  0% { transform: translate(0,10px); opacity: 0; }
-  32% { opacity: .94; }
-  76% { opacity: .6; }
-  100% { transform: translate(28px,-95px); opacity: 0; }
-}
+/* Nothing on the page may move forever by a style animation: the browser would redraw it at every refresh of the screen. */
+.sky-dust { position: fixed; z-index: -1; left: 0; bottom: 0; pointer-events: none; image-rendering: pixelated; }
+body.reduced .sky-dust { display: none; }
 
 /* The header shares the same palette and two-tone raised rims as the play surface. */
 .topbar {
@@ -482,6 +473,7 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   body.folded { --lift: 0px; }
   .long { display: none; }
   .sheet-only { display: block; }
+  .sky-dust { display: none; }
   .landscape { width: 100%; left: 0; background-position: 14% 60%; }
 
   .topbar {
