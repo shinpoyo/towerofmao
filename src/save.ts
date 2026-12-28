@@ -1,6 +1,6 @@
 import {
-  CONTRACT_CAP, COOLDOWN, DURATION, FOES, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS, SLIME_VARIANTS,
-  STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, canHire, cleared, enemyLife, familiarCount, formation, freshGame, frontierLife,
+  CONTRACT_CAP, COOLDOWN, DURATION, FAMILIARS, FOES, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS,
+  SLIME_VARIANTS, STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, canHire, cleared, enemyLife, formation, freshGame, frontierLife,
   opponentLife, opponents, provenVictims, skyTime, starsNeeded,
 } from './rules.ts'
 import type { Daily, Progress } from './rules.ts'
@@ -64,6 +64,9 @@ function addRecords(s: Progress) {
   s.sent = UNITS.map(() => 0)
   s.gilded = s.skies = 0
 }
+
+// Familiars used to join on their own, one after the other, as soon as the stars reached these numbers.
+const PAL_STARS = [20, 50, 100, 200, 450, 1000, 2300, 4800]
 
 function validDaily(list: unknown): list is Daily[] {
   return Array.isArray(list) && list.length === DAILY && list.every(q => q && valid(q.id, QUESTS.length - 1)
@@ -141,7 +144,9 @@ export function decode(raw: string | null): Snapshot | null {
     if (!vector(s.magic, MAGIC.map(m => m.cap))) return null
     if (!valid(s.stars, s.rebirths ? Number.MAX_SAFE_INTEGER : 0, true, minimumStars)) return null
     if (!valid(s.tower, Math.min(s.rebirths + 1, Math.floor(Number.MAX_SAFE_INTEGER / SUMMIT)), true, 1)) return null
-    if (!valid(s.familiar, familiarCount(s.stars) - 1, true, s.rebirths ? 0 : -1)) return null
+    if (s.pals === undefined) s.pals = PAL_STARS.map(stars => Number(s.stars >= stars))
+    if (!vector(s.pals, FAMILIARS.map(() => 1)) || !valid(s.familiar, FAMILIARS.length - 1, true, -1)) return null
+    if (s.familiar < 0 ? s.pals.includes(1) : !s.pals[s.familiar]) return null
     if (!valid(s.best, SUMMIT * s.tower, true, SUMMIT * (s.tower - 1) + cleared(s))) return null
     if (!vector(s.levels, UNITS.map((_, i) => canHire(s, i) ? LEVEL_CAP : 0)) || !s.levels[0] || !s.levels[1]) return null
     if (s.evolved === undefined) {

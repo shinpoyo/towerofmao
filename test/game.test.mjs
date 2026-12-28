@@ -422,7 +422,7 @@ test('prestige is optional, gated by cleared floors, and preserves permanent upg
   assert.equal(g.s.gems, before.gems + 50)
   assert.equal(g.s.best, 100)
   assert.equal(g.s.stars, 20)
-  assert.equal(g.s.familiar, 0)
+  assert.equal(g.s.familiar, -1)
   assert.equal(g.s.gold, 180)
   assert.deepEqual(g.s.relics, before.relics)
   assert.equal(g.s.chests, before.chests, 'unopened chests survive rebirth; bonus chests start at 200F')

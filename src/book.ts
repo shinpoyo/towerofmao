@@ -1,6 +1,4 @@
-import {
-  FAMILIARS, FOES, RELICS, SLIME_VARIANTS, UNITS, familiarCount, fmt, relicStatText, shopOrder,
-} from './rules.ts'
+import { FAMILIARS, FOES, PAL_ORDER, RELICS, SLIME_VARIANTS, UNITS, fmt, relicStatText, shopOrder } from './rules.ts'
 import type { Progress } from './rules.ts'
 
 // One line about everybody, in the order of UNITS, SLIME_VARIANTS and FOES.
@@ -46,6 +44,10 @@ const slimePage = (s: Progress, i: number): Page => ({
   key: 'slime' + i, slime: i, name: SLIME_VARIANTS[i].name, line: SLIME_LINES[i], note: times('召喚', s.called[i], '体'), known: s.called[i] > 0,
 })
 
+const palPage = (s: Progress, i: number): Page => ({
+  key: 'pal' + i, unit: FAMILIARS[i].sprite, name: FAMILIARS[i].name, line: FAMILIARS[i].effect, note: i === s.familiar ? '同行中' : '', known: s.pals[i] > 0,
+})
+
 const allyPage = (s: Progress, i: number): Page => ({
   key: 'ally' + i, unit: UNITS[i].sprite, stage: s.evolved[i], name: UNITS[i].name, line: ALLY_LINES[i],
   note: i ? times('出撃', s.sent[i], '回') : times('召喚', s.summons, '体'), known: s.met[i] > 0,
@@ -57,7 +59,8 @@ function allies(s: Progress) {
   return [slime, ...SLIME_VARIANTS.slice(1).map(v => slimePage(s, v.id)), ...rest]
 }
 
-export const CHAPTERS: { name: string, pages: (s: Progress) => Page[] }[] = [
+// The familiars show all of their silhouettes, as they do where they can be unlocked.
+export const CHAPTERS: { name: string, pages: (s: Progress) => Page[], whole?: boolean }[] = [
   { name: '仲間', pages: allies },
   { name: '敵', pages: s => FOES.map((foe, i) => ({
     key: 'foe' + i, unit: foe.sprite, name: foe.name, line: FOE_LINES[i], note: times('倒した数', s.slain[i], '体'), known: s.slain[i] > 0,
@@ -65,14 +68,13 @@ export const CHAPTERS: { name: string, pages: (s: Progress) => Page[] }[] = [
   { name: '秘宝', pages: s => RELICS.map((relic, i) => ({
     key: 'relic' + i, art: relic.art, name: relic.name, line: relicStatText(i, s.relics[i], s.glow), note: 'Lv.' + s.relics[i], known: s.relics[i] > 0,
   })) },
-  { name: '相棒', pages: s => FAMILIARS.map((ally, i) => ({
-    key: 'pal' + i, unit: ally.sprite, name: ally.name, line: ally.effect, note: i === s.familiar ? '同行中' : '', known: s.stars >= ally.stars,
-  })) },
+  { name: '相棒', whole: true, pages: s => PAL_ORDER.map(i => palPage(s, i)) },
 ]
 
-// The pages that a chapter shows. Whatever is still missing stays a single silhouette, without a number that gives it away.
+// The pages that a chapter shows. Whatever is still missing elsewhere stays a single silhouette, without a number that gives it away.
 export function readable(s: Progress, chapter: number) {
   const pages = CHAPTERS[chapter].pages(s)
+  if (CHAPTERS[chapter].whole) return pages
   const missing = pages.filter(page => !page.known)
   const next = missing.find(page => page.slime === undefined) ?? missing[0]
   return next ? [...pages.filter(page => page.known), next] : pages
@@ -81,5 +83,5 @@ export function readable(s: Progress, chapter: number) {
 // The number of pages found so far.
 export function found(s: Progress) {
   const many = (list: number[]) => list.reduce((n, value) => n + Number(value > 0), 0)
-  return many(s.met) + many(s.called) + many(s.slain) + many(s.relics) + familiarCount(s.stars)
+  return many(s.met) + many(s.called) + many(s.slain) + many(s.relics) + many(s.pals)
 }

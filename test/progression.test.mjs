@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Game } from '../src/game.ts'
 import {
-  BOSS_NAMES, CONTRACT_CAP, FAMILIARS, MAGIC, OFFLINE_CAP, RELICS, SUMMIT, TICK, UNITS, UNLOCKS, bondPower,
-  bossIndex, bounty, canHire, cleared, contractQuote, enemyLife, familiarCount, formation, freshGame,
+  BOSS_NAMES, CONTRACT_CAP, FAMILIARS, MAGIC, OFFLINE_CAP, PAL_ORDER, RELICS, SUMMIT, TICK, UNITS, UNLOCKS, bondPower,
+  bossIndex, bounty, canHire, cleared, contractQuote, enemyLife, formation, freshGame,
   garrisonRate, offlineReward, quote, rebirthBonus, rebirthGems, rebirthStars, recordName, shopOrder,
   spellPower, starsNeeded, unitPower, unlocksOnRebirth,
 } from '../src/rules.ts'
@@ -16,7 +16,8 @@ function progress(floor, patch = {}) {
 }
 
 const save = s => decode(encode(s, newOptions(), 1800))?.s
-const repeated = (floor, patch) => progress(floor, { rebirths: 1, stars: 20, familiar: 0, ...patch })
+const company = (...mine) => FAMILIARS.map((_, i) => Number(mine.includes(i)))
+const repeated = (floor, patch) => progress(floor, { rebirths: 1, stars: 20, pals: company(0), familiar: 0, ...patch })
 
 test('the 100th boss must fall before an optional rebirth, and the projected rewards match', () => {
   for (const floor of [1, 30, 31, 99, 100]) {
@@ -30,7 +31,7 @@ test('the 100th boss must fall before an optional rebirth, and the projected rew
   }
   const g = new Game(progress(101))
   const forecast = rebirthBonus(g.s, true)
-  assert.deepEqual(unlocksOnRebirth(g.s).map(u => u.name), ['角ウサギ', '火トカゲ'])
+  assert.deepEqual(unlocksOnRebirth(g.s).map(u => u.name), ['火トカゲ'])
   assert.equal(100, cleared(g.s))
   assert.equal(g.rebirth(), true)
   assert.equal(rebirthBonus(g.s), 15)
@@ -42,15 +43,14 @@ test('the 100th boss must fall before an optional rebirth, and the projected rew
   assert.equal(g.train(20), true)
   assert.equal(g.train(21), false)
   Object.assign(g.s, { floor: 151, reached: 151, hp: enemyLife(151), best: 150 })
-  assert.deepEqual(unlocksOnRebirth(g.s).map(u => u.name), ['忍びガエル','星ネコ'])
+  assert.deepEqual(unlocksOnRebirth(g.s).map(u => u.name), ['忍びガエル'])
   assert.ok(g.rebirth())
   assert.equal(g.s.stars, 50)
   assert.equal(g.s.gems, 163)
   assert.equal(rebirthBonus(g.s), 35)
   assert.equal(g.s.levels[20], 0)
   assert.equal(canHire(g.s,20), true)
-  assert.equal(g.s.familiar, 0)
-  assert.ok(g.chooseFamiliar(1))
+  assert.deepEqual([g.s.familiar, g.s.pals], [-1, company()], 'stars alone bring no companion')
   assert.deepEqual(save(g.s), g.s)
 })
 
@@ -58,7 +58,7 @@ test('31 distinct automatic allies are sorted by cost and unlocks in the shop, n
   assert.equal(UNITS.length - 1, 31)
   assert.equal(FAMILIARS.length, 8)
   assert.equal(new Set([...UNITS,...FAMILIARS].map(u => u.sprite)).size, 40)
-  assert.equal(UNLOCKS.length, 20)
+  assert.equal(UNLOCKS.length, 12)
   for (const stars of [0,20,40,140,530,720,3599,4800]) {
     const s = progress(151, { stars })
     const ordered = shopOrder(s)
@@ -92,7 +92,7 @@ test('a locked ally is unavailable to individual orders, MAX orders, automation 
 })
 
 test('summit rebirth changes towers, keeps the record and multiplies stars only for that tower', () => {
-  const g = new Game(repeated(SUMMIT,{hp:1, familiar:1, stars:60, rebirths:2}))
+  const g = new Game(repeated(SUMMIT,{hp:1, pals:company(0,1), familiar:1, stars:60, rebirths:2}))
   g.summon()
   g.advance(1)
   assert.equal(g.s.summit,true)
@@ -139,7 +139,7 @@ test('version 1 saves migrate once, credit only past runs and preserve indices, 
         magic:[8,11,2,5], active:[5,6], cooldown:[40,51], gold:345123.125,
         relics:[4,5,2,3,1,1,1,2+rebirths*60], blessings:[9,7,22], autoTrain:true,
       })
-      for (const key of ['tower','familiar','stars','chests','reached']) delete legacy[key]
+      for (const key of ['tower','familiar','pals','stars','chests','reached']) delete legacy[key]
       const options = {...newOptions(), panel:false, sound:false}
       const decoded = decode(encode(legacy,options,1234))
       const s = decoded.s
@@ -149,6 +149,7 @@ test('version 1 saves migrate once, credit only past runs and preserve indices, 
       assert.equal(s.reached,legacy.floor)
       assert.equal(s.stars,rebirths*60)
       assert.equal(s.familiar,rebirths ? 0 : -1)
+      assert.deepEqual(s.pals,rebirths ? rebirths === 1 ? company(0,1) : company(0,1,2,3) : company())
       assert.equal(s.autoTrain,rebirths>0)
       assert.deepEqual(s.levels,[...legacy.levels,...Array(UNITS.length-slots).fill(0)])
       assert.deepEqual(s.magic,[...legacy.magic,...Array(MAGIC.length-legacy.magic.length).fill(0)])
@@ -159,7 +160,7 @@ test('version 1 saves migrate once, credit only past runs and preserve indices, 
       assert.deepEqual(save(s),s)
     }
   }
-  const early = progress(1,{version:1,rebirths:1,levels:[1,1,0,0,0,0,0,0],magic:[0,0,0,0],relics:[2,2,1,1,0,0,0,0]})
+  const early = progress(1,{version:1,rebirths:1,pals:undefined,levels:[1,1,0,0,0,0,0,0],magic:[0,0,0,0],relics:[2,2,1,1,0,0,0,0]})
   assert.equal(save(early).stars,20, 'a pre-update 30-floor run earns the first pair of unlocks too')
   const v2Legacy = progress(20, { magic: [1, 2, 3, 4, 5, 6], relics: [1, 2, 3, 4, 5, 6, 7, 8] })
   delete v2Legacy.chests
@@ -177,6 +178,7 @@ test('invalid progression, tower, companion or truncated data cannot enter the g
     {tower:0}, {tower:2}, {tower:3,best:4000}, {stars:19}, {stars:-10}, {stars:4.5},
     {chests:-1}, {chests:1.5}, {chests:NaN},
     {familiar:-1}, {familiar:0.5}, {familiar:1}, {familiar:8}, {levels:s.levels.slice(0,16)},
+    {pals:company()}, {pals:[1]}, {pals:[2,0,0,0,0,0,0,0]}, {pals:null}, {pals:company(1,2)},
     {magic:[0,0,0,0]}, {version:1}, {rebirths:0}, {best:2050}, {hp:enemyLife(201)*1.2},
   ]) assert.equal(save({...s,...invalid}),undefined)
 })
@@ -231,11 +233,45 @@ test('contract bulk quotes match individual purchases, cap at MAX and never over
   assert.equal(cap.bless(-1),false)
 })
 
+test('companions join for gems, in any order and for good; the first one comes along at once', () => {
+  const price = i => FAMILIARS[i].gems
+  assert.deepEqual(PAL_ORDER.map(price), PAL_ORDER.map(price).sort((a, b) => a - b))
+  assert.ok(price(PAL_ORDER[0]) <= 50, 'the first rebirth pays for the first one')
+  const g = new Game(progress(120, { gems: 1000 }))
+  const events = []
+  g.emit = e => events.push([e.type, e.index])
+  for (const n of [-1, 0.5, 8, NaN, undefined]) assert.equal(g.befriend(n), false)
+  assert.equal(g.chooseFamiliar(2), false, 'nobody comes along who has not joined')
+  assert.ok(g.befriend(2))
+  assert.deepEqual([g.s.gems, g.s.familiar, g.s.pals], [1000 - price(2), 2, company(2)])
+  assert.equal(g.befriend(2), false, 'nobody joins twice')
+  assert.ok(g.befriend(0))
+  assert.equal(g.s.familiar, 2, 'the next one waits until the player takes it along')
+  g.s.gems = price(3) - 1
+  assert.equal(g.befriend(3), false)
+  assert.deepEqual([g.s.gems, g.s.pals], [price(3) - 1, company(0, 2)])
+  assert.ok(g.chooseFamiliar(0))
+  assert.deepEqual(events, [['befriend', 2], ['befriend', 0], ['familiar', 0]])
+  assert.deepEqual(save(g.s), g.s)
+  assert.ok(g.rebirth())
+  assert.deepEqual([g.s.pals, g.s.familiar], [company(0, 2), 0], 'a rebirth takes nobody away')
+  assert.deepEqual(save(g.s), g.s)
+})
+
+test('whoever had joined with the stars of older saves stays', () => {
+  for (const [stars, count] of [[0, 0], [20, 1], [49, 1], [50, 2], [100, 3], [200, 4], [450, 5], [1000, 6], [2300, 7], [4799, 7], [4800, 8]]) {
+    const old = progress(41, { stars, rebirths: Number(stars > 0), familiar: count - 1 })
+    delete old.pals
+    const s = save(old)
+    assert.deepEqual([s.pals, s.familiar, s.gems], [FAMILIARS.map((_, i) => Number(i < count)), count - 1, 0], stars + ' stars')
+    assert.deepEqual(save(s), s)
+  }
+})
+
 test('familiars cannot be switched before unlock, stack, consume summon slots or reset attack time', () => {
   const none = new Game(progress(350))
   assert.equal(none.chooseFamiliar(0),false)
-  const g = new Game(repeated(350,{stars:50}))
-  assert.equal(familiarCount(g.s.stars),2)
+  const g = new Game(repeated(350,{pals:company(0,1),stars:50}))
   for (const n of [-1, 0, 2, 0.5, 7, 8, NaN]) assert.equal(g.chooseFamiliar(n),false)
   const hits=[]
   g.emit = e => { if(e.type==='hit' && e.kind<0) hits.push(g.s.seconds) }

@@ -151,7 +151,7 @@ test('achievements pay every step once, several at a time, and stay hidden until
   assert.equal(standing(progress(8), gold).share, 0)
 })
 
-test('the book has a page with a line for everybody, and never more than one that is still blank', () => {
+test('the book has a page with a line for everybody; only the companions show more than one that is still blank', () => {
   const s = freshGame(4)
   const all = CHAPTERS.flatMap(chapter => chapter.pages(s))
   assert.equal(all.length, UNITS.length + SLIME_VARIANTS.length - 1 + FOES.length + RELICS.length + FAMILIARS.length)
@@ -161,7 +161,7 @@ test('the book has a page with a line for everybody, and never more than one tha
   assert.equal(trophy('book').steps.at(-1), all.length)
   for (const chapter of CHAPTERS.keys()) {
     const pages = readable(s, chapter)
-    assert.equal(pages.filter(p => !p.known).length, 1)
+    assert.equal(pages.filter(p => !p.known).length, CHAPTERS[chapter].name === '相棒' ? FAMILIARS.length : 1)
     assert.equal(pages.at(-1).known, false)
   }
   assert.deepEqual(readable(s, 0).map(p => p.name), ['スライム', 'コウモリ', 'ゴブリン'])
@@ -169,7 +169,7 @@ test('the book has a page with a line for everybody, and never more than one tha
   // With everything found nothing is missing any more.
   Object.assign(s, {
     met: UNITS.map(() => 1), called: SLIME_VARIANTS.map((_, i) => Number(i > 0)), slain: FOES.map(() => 1), relics: RELICS.map(() => 1),
-    rebirths: 90, stars: 1e6,
+    pals: FAMILIARS.map(() => 1),
   })
   assert.equal(found(s), all.length)
   assert.ok(CHAPTERS.every((_, i) => readable(s, i).every(p => p.known)))
@@ -203,8 +203,9 @@ test('first meetings turn up in the book, are counted there and outlast a rebirt
   const before = structuredClone(Object.fromEntries(kept.map(key => [key, g.s[key]])))
   assert.ok(g.rebirth())
   for (const key of kept) assert.deepEqual(g.s[key], before[key], key)
-  assert.equal(count('pal0'), 1, 'and somebody new wants to come along')
-  assert.equal(readable(g.s, 3)[0].name, FAMILIARS[0].name)
+  assert.ok(g.befriend(0))
+  assert.equal(count('pal0'), 1, 'and somebody new comes along')
+  assert.deepEqual(readable(g.s, 3).map(p => p.known), FAMILIARS.map((_, i) => i === 0))
   assert.ok(g.train(2))
   assert.equal(count('ally2'), 1, 'hiring again is no news')
   assert.deepEqual(restored(g.s), g.s)
@@ -212,7 +213,7 @@ test('first meetings turn up in the book, are counted there and outlast a rebirt
 
 test('games from before the book get what they must have seen, and start fresh with the rest', () => {
   const old = { ...progress(141, { best: SUMMIT + 140, tower: 2, rebirths: 9, stars: 9 * 20, familiar: 0, raids: 18, goal: 55, tally: 20 }) }
-  for (const key of ['slain', 'called', 'sent', 'news', 'gilded', 'skies', 'day', 'daily', 'trophies']) delete old[key]
+  for (const key of ['slain', 'called', 'sent', 'news', 'gilded', 'skies', 'day', 'daily', 'trophies', 'pals']) delete old[key]
   const s = restored(old)
   const guards = [...Array(SUMMIT).keys(), ...Array(140).keys()].flatMap(i => formation(i + 1)).length
   assert.equal(s.slain.reduce((a, b) => a + b, 0), guards + 18)

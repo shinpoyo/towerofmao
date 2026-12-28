@@ -1,6 +1,6 @@
 import {
-  BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
-  batchName, canEvolve, canHire, contractQuote, crossedMilestones, familiarCount, fmt,
+  BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PAL_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
+  batchName, canBefriend, canEvolve, canHire, contractQuote, crossedMilestones, fmt,
   isKnownUnit, magicStep, milestoneAt, nextHireable, nextMilestone, quote, rankProgress, rebirthBonus,
   rebirthGems, rebirthStars, rebirthChests, relicFloor, relicStatText, shopOrder, spawnPeriod,
   spellCost, spellFacts, unitName, unitPower,
@@ -96,7 +96,7 @@ interface Hooks {
   notify: (text: string) => void
   inspect: (i: number) => void
   rebirth: () => void
-  companions: (previewIndex?: number) => void
+  companions: () => void
   evolve: () => void
   chest: () => void
   book: () => void
@@ -155,8 +155,7 @@ export class Menu {
     }
     this.tools.addEventListener('click', e => {
       if ((e.target as Element).closest('#companions')) {
-        this.hooks.click()
-        this.hooks.companions()
+        this.meet()
         return
       }
       if ((e.target as Element).closest('#evolution')) {
@@ -286,6 +285,14 @@ export class Menu {
     if (closed) this.hooks.folded(false)
   }
 
+  // Shows the companions. Whoever could be unlocked has been seen then, and no longer marks the button.
+  meet() {
+    const s = this.game().s
+    for (const i of PAL_ORDER) if (canBefriend(s, i)) this.seen.add('pal' + i)
+    this.hooks.click()
+    this.hooks.companions()
+  }
+
   // Scrolls the open list to the next ally for hire, and to the contracts.
   findAlly() {
     const s = this.game().s
@@ -339,7 +346,7 @@ export class Menu {
     const joining = train !== undefined && !s.levels[i]
     if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) return !joining
     const price = train !== undefined ? quote(s, i, this.batch).price : s.magic[i] < MAGIC[i].cap ? spellCost(s, i) : 0
-    if (!quiet) this.hooks.notify(price ? `あと ${fmt(Math.ceil(price - s.gold))} ゴールド必要です` : '最高レベルです')
+    if (!quiet) this.hooks.notify(price ? 'ゴールドが足りません' : '最高レベルです')
     return price > 0
   }
 
@@ -393,7 +400,7 @@ export class Menu {
     } else if (d.bless !== undefined) {
       const i = Number(d.bless)
       const { price } = contractQuote(s, i, this.contractBatch)
-      if (!game.bless(i, this.contractBatch)) this.hooks.notify(price ? `魔晶石があと${fmt(price - s.gems)}個必要です` : '最高レベルです')
+      if (!game.bless(i, this.contractBatch)) this.hooks.notify(price ? '魔晶石が足りません' : '最高レベルです')
     } else if (d.quest !== undefined) {
       const task = game.claim(Number(d.quest))
       if (task) this.hooks.reward(node, task.prize, task.amount)
@@ -479,9 +486,8 @@ export class Menu {
       set(this.rows, 'aria-label', '収集した秘宝')
     }
     if (index === 3) {
-      const s = this.game().s
       this.tools.innerHTML = `<button id="evolution" aria-label="仲間を進化させる">${icon(GEM)}進化 <em id="gem-count"></em>${svg('chevron')}</button>
-        <button id="companions" aria-label="相棒を選ぶ"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}体</em>${svg('chevron')}</button>`
+        <button id="companions" aria-label="相棒を選ぶ"><span id="travel-face"></span>相棒 <em id="pal-count"></em>${svg('chevron')}<i hidden></i></button>`
       this.rows.innerHTML = `<div class="rebirth">
         <div class="forecast">
           <span class="gain" title="転生の星">★<b id="star-gain"></b></span>
@@ -589,9 +595,10 @@ export class Menu {
       el('book').querySelector('i')!.hidden = !s.news.length
     }
     // Gems ask for attention when more of them have arrived, not for as long as some are left.
-    const wealth = 'gems' + s.gems
+    const wealth = 'gems' + s.gems, pals = PAL_ORDER.filter(i => canBefriend(s, i))
     if (this.tab === 3 && this.shown) this.seen.add(wealth)
-    else if (!this.seen.has(wealth) && UNITS.some((_, i) => canEvolve(s, i))) this.badge(3)
+    else if (!this.seen.has(wealth) && (pals.length || UNITS.some((_, i) => canEvolve(s, i)))) this.badge(3)
+    if (this.tab === 3) el('companions').querySelector('i')!.hidden = pals.every(i => this.seen.has('pal' + i))
   }
 
   private updateArmy(s: Progress) {
@@ -762,6 +769,7 @@ export class Menu {
     const stars = rebirthStars(s, true)
     const chests = rebirthChests(s, true)
     setText(el('gem-count'), fmt(s.gems))
+    setText(el('pal-count'), s.pals.filter(Boolean).length + '体')
     setText(el('star-gain'), `${fmt(s.stars)} (+${fmt(stars)})`)
     el('chest-gain-wrap').hidden = !chests
     setText(el('chest-gain'), '+' + chests)

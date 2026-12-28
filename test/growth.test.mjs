@@ -144,7 +144,7 @@ test('the first goals follow a new game, pay once and lead to the first evolutio
 })
 
 test('legacy saves with evolution stones or from before evolution convert into gems once', () => {
-  const withStones = { ...progress(120, { gems: 40, rebirths: 1, stars: 20, familiar: 0 }), stones: 4 }
+  const withStones = { ...progress(120, { gems: 40, rebirths: 1, stars: 20, familiar: 0, pals: undefined }), stones: 4 }
   const converted = restored(withStones)
   assert.equal('stones' in converted, false)
   assert.equal(converted.gems, 40 + 4 * STONE_TO_GEMS)
@@ -152,7 +152,7 @@ test('legacy saves with evolution stones or from before evolution convert into g
 
   const added = [
     'evolved', 'met', 'goal', 'tally', 'laps', 'raids', 'morale', 'woundHp', 'woundTime', 'golden',
-    'slain', 'called', 'sent', 'news', 'gilded', 'skies', 'day', 'daily', 'trophies',
+    'slain', 'called', 'sent', 'news', 'gilded', 'skies', 'day', 'daily', 'trophies', 'pals',
   ]
   const older = s => {
     const copy = structuredClone(s)

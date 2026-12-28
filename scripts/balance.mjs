@@ -1,7 +1,7 @@
 import { Game } from '../src/game.ts'
 import { tasks } from '../src/goals.ts'
 import {
-  LEVEL_CAP, MAGIC, MORALE_CAP, RAID_LAPS, STAGES, UNITS, blessingCost, canHire, evolveCost, floorBelow, fmt,
+  LEVEL_CAP, MAGIC, MORALE_CAP, PAL_ORDER, RAID_LAPS, STAGES, UNITS, blessingCost, canHire, evolveCost, floorBelow, fmt,
   unitCost, unitPower, spawnPeriod, pace, swings, maxDemons, BATCHES, quote, spellCost,
 } from '../src/rules.ts'
 import { TROPHIES } from '../src/trophies.ts'
@@ -50,8 +50,8 @@ export function spend(game, mode) {
   }
 }
 
-// What a player does between two visits to the shop: collect rewards, evolve current main allies when gems beat
-// the cost of permanent contracts, and go down for a goal or from a boss until strong enemies pay their bonus.
+// What a player does between two visits to the shop: collect rewards, unlock the next companion once the gems are there,
+// evolve current main allies when gems beat the cost of permanent contracts, and go down for a goal or from a boss until strong enemies pay their bonus.
 // Two hours of play make a day with its own quests.
 export function tend(game, day = 7200) {
   const s = game.s
@@ -59,6 +59,8 @@ export function tend(game, day = 7200) {
   while (game.claim()) { /* one goal may already be met when it appears */ }
   for (const { key } of TROPHIES) game.collect(key)
   game.catchSkyChest()
+  const missing = PAL_ORDER.find(i => !s.pals[i])
+  if (game.befriend(missing)) game.chooseFamiliar(missing)
   const wanted = place => tasks(s).some(t => t.state === 'open' && t.place === place)
   const contract = Math.min(...s.blessings.map((_, i) => blessingCost(s, i)))
   const mains = byPrice.filter(i => i > 0 && s.levels[i] > 0).slice(0, 2)

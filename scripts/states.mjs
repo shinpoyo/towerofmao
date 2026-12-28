@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdir } from 'node:fs/promises'
-import { canHire, freshGame, enemyLife } from '../src/rules.ts'
+import { FAMILIARS, canHire, freshGame, enemyLife } from '../src/rules.ts'
 import { encode, newOptions, SAVE_ID } from '../src/save.ts'
 import { play } from './balance.mjs'
 const root=pathToFileURL(resolve('index.html')).href
@@ -43,7 +43,7 @@ try {
     const s={...freshGame(),...g,started:true,floor,reached:floor,hp:enemyLife(floor),best:floor-1,target:0,bossSeconds:0,
       golden:-1,laps:0,woundHp:0,woundTime:0}
     if (floor>101) {
-      Object.assign(s,{gold:5.16e72, gems:1243, rebirths:6, stars:520, familiar:2})
+      Object.assign(s,{gold:5.16e72, gems:1243, rebirths:6, stars:520, pals:FAMILIARS.map((_,i)=>Number(i<3)), familiar:2})
       s.levels=s.levels.map((_,i)=>canHire(s,i)?Math.floor((floor-1)*1.28):0)
       s.relics.fill(10)
     }

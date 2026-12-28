@@ -1,7 +1,7 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
   GOLDEN_GOLD, LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  bossMagicMult, bounty, canEvolve, canHire, clearedBefore, contractQuote, critChance, evolveCost, familiarCount, floorAbove, foeIndex, freshGame,
+  bossMagicMult, bounty, canBefriend, canEvolve, canHire, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
   frontierLife, garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
   pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, rebirthStars, relicFloor, relicPercent,
   relicPower, repeatChestChance, skyTime, spawnPeriod, spellCost, spellDuration, spellRest, stamina, startingGold, swings,
@@ -39,7 +39,7 @@ export type GameEvent =
   | { type: 'floor', floor: number, chest: boolean, double?: boolean, gems: number, revisit?: boolean }
   | { type: 'travel', floor: number }
   | { type: 'chest', relic: number, level: number, first: boolean, remaining: number }
-  | { type: 'recruit' | 'spell' | 'blessing' | 'familiar', index: number }
+  | { type: 'recruit' | 'spell' | 'blessing' | 'familiar' | 'befriend', index: number }
   | { type: 'upgrade', index: number, from: number }
   | { type: 'evolve', index: number, stage: number }
   | { type: 'goal', prize: Prize, amount: number }
@@ -325,9 +325,21 @@ export class Game {
     return true
   }
 
+  // Nobody travels alone: the first familiar to join comes along at once.
+  befriend(index: number) {
+    const s = this.s
+    if (!canBefriend(s, index)) return false
+    s.gems -= FAMILIARS[index].gems
+    s.pals[index] = 1
+    s.news.push('pal' + index)
+    if (s.familiar < 0) s.familiar = index
+    this.refresh()
+    this.emit({ type: 'befriend', index })
+    return true
+  }
+
   chooseFamiliar(index: number) {
-    const ally = FAMILIARS[index]
-    if (!ally || !Number.isInteger(index) || ally.stars > this.s.stars || this.s.familiar === index) return false
+    if (!this.s.pals[index] || this.s.familiar === index) return false
     this.s.familiar = index
     this.refresh()
     // Trading places never refreshes the attack timer.
@@ -389,7 +401,7 @@ export class Game {
     const tower = old.tower + Number(old.summit)
     this.s = {
       ...freshGame(old.seed), gems: old.gems + gems, rebirths: old.rebirths + 1, started: true,
-      autoTrain: old.autoTrain, stars: old.stars + stars, familiar: Math.max(0, old.familiar),
+      autoTrain: old.autoTrain, stars: old.stars + stars, pals: old.pals.slice(), familiar: old.familiar,
       tower, skyClaim: old.skyClaim,
       relics: old.relics.slice(), chests: old.chests + chests, blessings: old.blessings.slice(), best: old.best, earned: old.earned,
       seconds: old.seconds, summons: old.summons, kills: old.kills, raids: old.raids,
@@ -398,7 +410,6 @@ export class Game {
       gilded: old.gilded, skies: old.skies, day: old.day, daily: old.daily.map(q => ({ ...q })), trophies: { ...old.trophies },
       gold: startingGold(old.rebirths + 1),
     }
-    for (let i = familiarCount(old.stars); i < familiarCount(this.s.stars); i++) this.s.news.push('pal' + i)
     const owned = RELICS.map((_, i) => i).filter(i => !RELICS[i].cap && old.relics[i])
     const candidates = owned.length > 1 ? owned.filter(i => i !== old.glow) : owned
     if (candidates.length) this.s.glow = candidates[Math.floor(this.random() * candidates.length)]

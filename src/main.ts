@@ -71,7 +71,7 @@ async function boot() {
   })
   const menu = new Menu(() => game, art, !options.panel, {
     notify: toast, inspect: i => sheet.inspect(i), rebirth: () => sheet.confirmRebirth(), click: () => sound.click(),
-    companions: index => sheet.companions(index),
+    companions: () => sheet.companions(),
     evolve: () => sheet.evolve(),
     chest: () => sheet.chest(),
     book: () => sheet.book(),
@@ -325,6 +325,10 @@ async function boot() {
         break
       }
       case 'evolve': save(); break
+      case 'befriend':
+        renderHud()
+        save()
+        break
       case 'goal':
         if (event.prize === 'chest') popChest()
         if (!guided(s) && s.daily.length && tasks(s).every(t => t.state === 'paid')) toast('今日のデイリー完了！')
@@ -426,15 +430,14 @@ async function boot() {
     const identity = s.tower + '-' + s.familiar
     if (team.dataset.identity !== identity) {
       team.dataset.identity = identity
-      team.hidden = s.familiar < 0
-      if (!team.hidden) {
-        const companion = FAMILIARS[s.familiar]
-        team.classList.toggle('higher', s.tower > 1)
-        team.innerHTML = `${portrait(companion.sprite)}<span><i>第</i>${s.tower}塔</span>`
-        team.title = `第${s.tower}塔　${companion.name}　相棒を交代`
-        team.setAttribute('aria-label', team.title)
-        hydrateImages(team, art)
-      }
+      const companion = FAMILIARS[s.familiar], higher = s.tower > 1
+      team.hidden = !companion && !higher
+      team.classList.toggle('higher', higher)
+      team.classList.toggle('waiting', !companion)
+      team.innerHTML = `${portrait((companion ?? FAMILIARS[0]).sprite)}<span><i>第</i>${s.tower}塔</span>`
+      team.title = `第${s.tower}塔　${companion ? companion.name + '　相棒を交代' : '相棒を選ぶ'}`
+      team.setAttribute('aria-label', team.title)
+      hydrateImages(team, art)
     }
     setText(el('summoned'), game.demons)
     setText(el('capacity'), maxDemons(s))
@@ -538,7 +541,7 @@ async function boot() {
   }
   hint.attach(el('stock'), slimeCard, 500)
   el('gem-info').onclick = () => { menu.show(3); sound.click() }
-  el('expedition').onclick = () => { sheet.companions(); sound.click() }
+  el('expedition').onclick = () => menu.meet()
   el('chest-fab').onclick = () => { sound.unlock(); sound.click(); sheet.chest() }
   el('sky-chest').onclick = () => {
     const gold = game.catchSkyChest()

@@ -106,27 +106,31 @@ export function isRanged(sprite: number) {
   return [5, 6, 20, 23, 34, 36, 41, 44, 45, 46].includes(sprite)
 }
 
-// The first familiar joins on the first rebirth. Only the chosen one's ability is active.
+// A familiar joins once, for gems, and stays through every rebirth. Only the one that the player takes along is active.
+// The more one of them shortens a run, the higher is its price: a third to a half of the gems that a run brings by then.
 export const FAMILIAR_PERIOD = 2.4
 export const FAMILIARS = [
-  { name: '角ウサギ', sprite: 48, stars: 20,   effect: 'スライムの攻撃力 +50%',             color: '#ffd0ec' },
-  { name: '星ネコ',   sprite: 49, stars: 50,   effect: '撃破ゴールド +20%',                 color: '#ffdb66' },
-  { name: '不死鳥',   sprite: 50, stars: 100,  effect: 'ボスへのダメージ +35%',             color: '#ff904a' },
-  { name: '氷の子竜', sprite: 51, stars: 200,  effect: '通常の敵へのダメージ +25%',         color: '#69faff' },
-  { name: '花の妖精', sprite: 52, stars: 450,  effect: '会心率 10% → 16%',                  color: '#9bff86' },
-  { name: '雷狼',     sprite: 53, stars: 1000, effect: '仲間の攻撃力 +25%',                 color: '#fff97d' },
-  { name: '星ダコ',   sprite: 54, stars: 2300, effect: '怒りと黄金の雨の効果 +25%',         color: '#eaa1ff' },
-  { name: '太陽獅子', sprite: 55, stars: 4800, effect: '全員の攻撃力・撃破ゴールド +20%',   color: '#ffe5a1' },
+  { name: '角ウサギ', sprite: 48, gems: 30,    effect: 'スライムの攻撃力 +50%',             color: '#ffd0ec' },
+  { name: '星ネコ',   sprite: 49, gems: 80,    effect: '撃破ゴールド +20%',                 color: '#ffdb66' },
+  { name: '不死鳥',   sprite: 50, gems: 300,   effect: 'ボスへのダメージ +35%',             color: '#ff904a' },
+  { name: '氷の子竜', sprite: 51, gems: 800,   effect: '通常の敵へのダメージ +25%',         color: '#69faff' },
+  { name: '花の妖精', sprite: 52, gems: 150,   effect: '会心率 +6%',                        color: '#9bff86' },
+  { name: '雷狼',     sprite: 53, gems: 8000,  effect: '仲間の攻撃力 +25%',                 color: '#fff97d' },
+  { name: '星ダコ',   sprite: 54, gems: 2500,  effect: '怒りと黄金の雨の効果 +25%',         color: '#eaa1ff' },
+  { name: '太陽獅子', sprite: 55, gems: 25000, effect: '全員の攻撃力・撃破ゴールド +20%',   color: '#ffe5a1' },
 ] as const
 
-export function familiarCount(stars: number) {
-  return FAMILIARS.filter(f => stars >= f.stars).length
+// Saves refer to a familiar by its place in the list. The player sees them by price.
+export const PAL_ORDER = [...FAMILIARS.keys()].sort((a, b) => FAMILIARS[a].gems - FAMILIARS[b].gems)
+
+export function canBefriend(s: Progress, i: number) {
+  const ally = FAMILIARS[i]
+  return !!ally && !s.pals[i] && s.gems >= ally.gems
 }
 
-export const UNLOCKS = [
-  ...FAMILIARS.map(f => ({ stars: f.stars, name: f.name, sprite: f.sprite, type: '相棒' })),
-  ...UNITS.map((u, i) => ({ stars: starsNeeded(i), name: u.name, sprite: u.sprite, type: '仲間' })).filter(u => u.stars),
-].sort((a, b) => a.stars - b.stars)
+// The allies that the stars of a rebirth open up for hire.
+export const UNLOCKS = UNITS.map((u, i) => ({ stars: starsNeeded(i), name: u.name }))
+  .filter(u => u.stars).sort((a, b) => a.stars - b.stars)
 
 export const GIANT = 5
 export const GIANT_CHANCE = 0.002
@@ -367,6 +371,8 @@ export interface Progress {
   best: number
   rebirths: number
   stars: number
+  // Which familiars have joined, and the one that is along: its place in the list, or -1.
+  pals: number[]
   familiar: number
   tower: number
   kills: number
@@ -516,7 +522,7 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
     slain: FOES.map(() => 0), called: SLIME_VARIANTS.map(() => 0), sent: UNITS.map(() => 0), news: [], gilded: 0, skies: 0,
     day: 0, daily: [], trophies: {},
     blessings: [0, 0, 0], active: [0, 0], cooldown: [0, 0],
-    gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, familiar: -1, tower: 1,
+    gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, pals: FAMILIARS.map(() => 0), familiar: -1, tower: 1,
     kills: 0, summons: 0, earned: 0, seconds: 0, seed,
   }
 }

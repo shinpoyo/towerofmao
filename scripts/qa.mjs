@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
-  DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, RAID_LAPS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
+  DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, PAL_ORDER, RAID_LAPS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
   canHire, enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, spellFacts,
   unitPower,
 } from '../src/rules.ts'
@@ -166,9 +166,11 @@ async function seed(page,s,age=0,options = {...newOptions(),sound:false}) {
 }
 const stored = page => page.evaluate(id=>JSON.parse(localStorage.getItem(id)),SAVE_ID)
 
+// All companions up to the one that is along have joined, unless the changes say otherwise.
 function level(n, changes={}) {
   return {
     ...freshGame(531), started:true, floor:n, reached:n, hp:enemyLife(n), best:n-1,
+    pals:FAMILIARS.map((_,i)=>Number(i <= (changes.familiar ?? -1))),
     ...changes,
   }
 }
@@ -439,13 +441,16 @@ async function holds(browser,tag) {
     await capture(page,tag+'breakthrough')
     await press('[data-train="0"]',700)
     assert.equal(await level(0),9)
-    assert.ok((await page.textContent('#toast')).includes('ゴールド必要です'),'a hold says what is missing')
+    assert.ok((await page.textContent('#toast')).includes('ゴールドが足りません'),'a hold says what is missing')
+    // Only what happens before the release counts. The lock goes off a second later, once a place is free.
     await page.evaluate(() => {
       window.locks = []
-      new MutationObserver(() => {
+      const observer = new MutationObserver(() => {
         const locked = document.querySelector('#summon').classList.contains('locked')
         if (locked !== window.locks.at(-1)) window.locks.push(locked)
-      }).observe(document.querySelector('#summon'),{attributes:true,attributeFilter:['class']})
+      })
+      observer.observe(document.querySelector('#summon'),{attributes:true,attributeFilter:['class']})
+      window.addEventListener('pointerup',()=>observer.disconnect(),{capture:true,once:true})
     })
     await press('#summon',5000)
     assert.ok((await stored(page)).s.summons >= 5)
@@ -492,7 +497,7 @@ async function progression(browser,tag) {
     assert.deepEqual((await stored(page)).s.evolved.slice(0,3),[1,2,0],'the slime costs twice as much')
     assert.equal((await stored(page)).s.gems,afterRebirthGems-spent)
     assert.equal(await page.getAttribute('#evolve','aria-disabled'),'true')
-    assert.ok((await page.textContent('#evolve')).includes(`魔晶石があと${fmt(EVOLVE_COSTS[1] * 2 - (afterRebirthGems - spent))}個`))
+    assert.equal(await page.textContent('#evolve'),'進化させる'+fmt(EVOLVE_COSTS[1] * 2),'without enough gems the button is grey and shows the cost')
     await page.tap('#evolve',{force:true})
     assert.equal((await stored(page)).s.evolved[0],1,'nothing evolves without enough gems')
     await page.tap('#close')
@@ -502,7 +507,7 @@ async function progression(browser,tag) {
     assert.equal(returned.s.rebirths,1)
     assert.equal(returned.s.gems, afterRebirthGems - spent)
     assert.equal(returned.s.stars,20)
-    assert.equal(returned.s.familiar,0)
+    assert.equal(returned.s.familiar,-1)
     assert.equal(returned.s.best,100)
     assert.equal(returned.s.chests,data.chests)
     assert.ok(returned.s.glow>=0 && returned.s.relics[returned.s.glow]>0)
@@ -586,17 +591,43 @@ async function progression(browser,tag) {
 async function companions(browser,tag,touch) {
   const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
   const name = tag + (touch ? 'phone-' : 'pc-')
-  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const press = (sel,options) => touch ? page.tap(sel,options) : page.click(sel,options)
   const label = sel => page.locator(sel).textContent()
+  const save = async () => (await stored(page)).s
+  const price = i => fmt(FAMILIARS[i].gems)
+  const [first] = PAL_ORDER
   try {
     await press('#tab-3')
     await capture(page,name+'before-rebirth')
     await press('#companions')
-    assert.ok((await label('#dialog-body')).includes('まだ相棒はいません'))
-    assert.equal(await page.locator('[data-pick]').count(),0,'locked companions are not spoiled')
+    assert.equal(await page.locator('[data-pick].waiting').count(),FAMILIARS.length,'everybody stands there as a silhouette')
+    const body = await page.innerHTML('#dialog-body')
+    for (const ally of FAMILIARS) assert.ok(!body.includes(ally.name) && !body.includes(ally.effect),'a silhouette tells nothing')
+    assert.deepEqual(await page.locator('[data-pick]').allTextContents(),PAL_ORDER.map(price))
+    assert.equal(await label('#take'),'解放する'+price(first),'without enough gems the button is grey and shows the cost')
+    assert.equal(await page.getAttribute('#take','aria-disabled'),'true')
+    await press('#take',{force:true})
+    assert.deepEqual((await save()).pals,FAMILIARS.map(()=>0))
+    await capture(page,name+'companions-locked')
     await press('#close')
+
+    // The first one comes along at once.
+    await seed(page,level(12,{gems:FAMILIARS[first].gems+3}))
+    assert.equal(await page.isVisible('#expedition'),false)
+    await press('#tab-3')
+    assert.ok(await page.isVisible('#companions i'),'a dot tells that the gems are enough for somebody')
+    await press('#companions')
+    await press('#take')
+    assert.equal(await label('#take'),'一緒に冒険中')
+    assert.ok((await label('#familiar-card')).includes(FAMILIARS[first].name))
+    await press('#close')
+    const joined = await save()
+    assert.deepEqual([joined.gems,joined.familiar,joined.pals],[3,first,FAMILIARS.map((_,i)=>Number(i === first))])
+    assert.ok(await page.isVisible('#expedition'))
+    assert.equal(await page.isVisible('#companions i'),false)
+
     const s=level(320,{tower:2,best:2319,rebirths:10,hp:enemyLife(320,0,2),stars:1740,
-      familiar:3, gold:1.25e10,gems:110})
+      familiar:3, gold:1.25e10,gems:FAMILIARS[4].gems+110})
     s.levels=UNITS.map((u,i)=>canHire(s,i) ? 3 : 0)
     await seed(page,s)
     assert.ok((await page.getAttribute('#tower','aria-label')).includes('第2塔'))
@@ -604,7 +635,7 @@ async function companions(browser,tag,touch) {
     assert.ok(await page.isVisible('#expedition'))
     await capture(page,name+'companion-battle')
     await press('#expedition')
-    assert.equal(await page.locator('[data-pick]').count(),6,'only unlocked companions appear')
+    assert.equal(await page.locator('[data-pick].waiting').count(),4)
     await press('[data-pick="2"]')
     assert.ok((await label('#familiar-card')).includes('ボスへのダメージ +35%'))
     await capture(page,name+'companions')
@@ -619,22 +650,39 @@ async function companions(browser,tag,touch) {
     await press('#tab-3')
     await capture(page,name+'rebirth')
     assert.equal(await label('#star-gain'),'1,740 (+126)')
+    assert.ok(await page.isVisible('#companions i'))
     await press('#companions')
-    assert.equal(await label('#dialog-title'),'相棒')
+    assert.equal(await label('#dialog-title'),'相棒'+s.gems)
     assert.ok((await label('#familiar-card')).includes('不死鳥'))
+    await press('[data-pick="4"]')
+    assert.equal((await label('#familiar-card')).trim(),'？？？')
+    await press('#take')
+    let mine = await save()
+    assert.deepEqual([mine.gems,mine.pals[4],mine.familiar],[110,1,2],'the next one waits until the player takes it along')
+    assert.ok((await label('#familiar-card')).includes('会心率 +6%'))
+    assert.equal(await label('#take'),'花の妖精を連れていく')
+    await capture(page,name+'companion-joined')
+    await press('[data-pick="5"]')
+    assert.equal(await label('#take'),'解放する'+price(5))
+    await press('#take',{force:true})
+    mine = await save()
+    assert.deepEqual([mine.gems,mine.pals[5]],[110,0])
     await press('#close')
+    assert.equal(await page.isVisible('#companions i'),false,'the dot goes once they have been seen')
     await press('[data-contract="3"]')
     assert.equal(await label('[data-bless="0"] .verb'),'契約 +10')
     await press('[data-bless="0"]')
     assert.equal((await stored(page)).s.blessings[0],10)
     assert.equal((await stored(page)).s.gems,0)
+    await press('[data-bless="0"]',{force:true})
+    assert.equal(await label('#toast'),'魔晶石が足りません')
     await press('[data-reset]')
     await press('#accept')
     await page.locator('#evolve').waitFor()
     await press('#close')
     const after=(await stored(page)).s
     assert.equal(after.stars,1866)
-    assert.equal(after.familiar,2)
+    assert.deepEqual([after.familiar,after.pals],[2,mine.pals])
     assert.equal(after.tower,2)
     assert.equal(after.blessings[0],10)
     await press('[data-train="2"]')
@@ -645,7 +693,7 @@ async function companions(browser,tag,touch) {
     await press('#gold-info')
     assert.ok((await label('#dialog-body')).includes('8時間'))
     await press('#close')
-    console.log('✓', name, 'unlock conditions, companion selection and save, MAX contracts, higher tower')
+    console.log('✓', name, 'companions for gems, silhouettes, selection and save, contracts, higher tower')
   } catch (error) {
     await page.screenshot({path:resolve(destination,name+'companion-error.png')})
     throw error
@@ -812,7 +860,7 @@ async function growth(browser,tag,touch) {
     await page.locator('#chest-fab').waitFor()
     await press('#tab-3')
     await press('#evolution')
-    assert.ok((await label('#evolve')).includes(`魔晶石があと${EVOLVE_COSTS[1]}個`))
+    assert.equal(await label('#evolve'),'進化させる'+EVOLVE_COSTS[1])
     await press('#close')
     await press('#tab-0')
     await press('[data-inspect="1"].detail')
@@ -891,7 +939,7 @@ async function records(browser,tag,touch) {
     assert.equal(await dot('[data-list=trophies]'),false)
     assert.equal((await save()).gems,gems+ripe.reduce((n,t) => n + standing(busy,t).gems,0))
 
-    // The book: what has been found, one silhouette in each chapter, and marks on what is new until it has been seen.
+    // The book: what has been found, one silhouette in each chapter but the last, and marks on what is new until it has been seen.
     assert.ok(await dot('#book'))
     await press('#book')
     assert.equal(await label('#dialog-title'),`図鑑　${found(busy)}種`)
@@ -899,7 +947,7 @@ async function records(browser,tag,touch) {
       await press(`[data-chapter="${i}"]`)
       const pages = readable(busy,i), hidden = pages.filter(p => !p.known)
       assert.equal(await page.locator('#pages button').count(),pages.length)
-      assert.ok(hidden.length < 2)
+      assert.equal(hidden.length,CHAPTERS[i].name === '相棒' ? FAMILIARS.length - 1 : 1)
       assert.equal(await page.locator('#pages .waiting').count(),hidden.length)
       assert.equal(await page.locator('#pages .new-mark').count(),pages.filter(p => busy.news.includes(p.key)).length)
       if (hidden.length) {
@@ -1002,24 +1050,32 @@ async function leaf(page,label) {
   await page.locator('#close').evaluate(b=>b.click())
 }
 
-// The evolution dialog with every ally: its button is in sight, and nothing is cut off or covered.
-async function evolution(page,label) {
-  await page.locator('#evolution').evaluate(b=>b.click())
+// The dialogs that take gems, with everybody in them: the button is in sight, and nothing is cut off or covered.
+async function bargain(page,label,opener,card,button) {
+  await page.locator(opener).evaluate(b=>b.click())
   await page.evaluate(()=>Promise.all(document.querySelector('#sheet').getAnimations().map(a=>a.finished)))
-  const found = await page.evaluate(()=>{
-    const rect = node => node.getBoundingClientRect()
-    const [body,list,chosen,change,button] = ['#dialog-body','.evolvers','[data-evolve][aria-pressed=true]','#evolve-stage','#evolve']
-      .map(selector => rect(document.querySelector(selector)))
+  const found = await page.evaluate(([card,button])=>{
+    const node = selector => document.querySelector(selector), rect = selector => node(selector).getBoundingClientRect()
     const outside = (a,b) => a.left < b.left - 1 || a.right > b.right + 1
-    const found = []
-    if (button.bottom > body.bottom + 1) found.push('the evolve button is out of sight')
-    if (button.top < change.bottom) found.push('the evolve button covers the change')
-    if (chosen.top < list.top - 1 || chosen.bottom > list.bottom + 1) found.push('the chosen ally is out of sight')
-    if ([...document.querySelectorAll('#evolve-stage *')].some(node => outside(rect(node),change))) found.push('the change is cut off')
-    if ([list,change,button].some(box => outside(box,body))) found.push('the dialog is too wide')
-    if ([...document.querySelectorAll('[data-evolve]')].some(node => Math.min(node.offsetWidth,node.offsetHeight) < 44)) found.push('allies are hard to tap')
-    return found
-  })
+    const found = new Set(), everybody = [...document.querySelectorAll('.companion')]
+    const look = () => {
+      const body = rect('#dialog-body'), list = rect('.companions'), chosen = rect('.companion[aria-pressed=true]'), change = rect(card), deal = rect(button)
+      if (deal.bottom > body.bottom + 1) found.add('the button is out of sight')
+      if (deal.top < change.bottom) found.add('the button covers the card')
+      if (chosen.top < list.top - 1 || chosen.bottom > list.bottom + 1) found.add('the chosen one is out of sight')
+      if ([...node(card).querySelectorAll(':not(wbr)')].some(part => outside(part.getBoundingClientRect(),change))) found.add('the card is cut off')
+      if ([list,change,deal].some(box => outside(box,body))) found.add('the dialog is too wide')
+      if ([node(card),node(button)].some(part => part.scrollWidth > part.clientWidth + 2)) found.add('a text does not fit')
+    }
+    look()
+    if (everybody.length < 9) for (const one of [...everybody,document.querySelector('.companion.waiting')]) {
+      one.click()
+      look()
+    }
+    if (everybody.some(one => Math.min(one.offsetWidth,one.offsetHeight) < 44)) found.add('somebody is hard to tap')
+    if (everybody.some(one => one.scrollWidth > one.clientWidth + 2)) found.add('a name or a price does not fit')
+    return [...found]
+  },[card,button])
   const {width,height} = page.viewportSize()
   if (found.length) errors.push(`${label} ${width}x${height}: ${found.join(' | ')}`)
   if ([320,390,844].includes(width)) await page.screenshot({path:resolve(destination,`${label}-${width}.png`)})
@@ -1415,16 +1471,16 @@ async function skyRoute(browser,tag) {
 
 const SCREENS = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],[821,700],
   [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]
-// A late save with long numbers everywhere.
-const high = level(1459,{hp:enemyLife(1459)/3, summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:RELICS.map(r=>r.cap ? Math.min(r.cap,18) : 18),autoTrain:false,
-  ...daily([1,200,145],[4,5,3],[8,3,1]), evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1),
+// A late save with long numbers everywhere. None of its quests is met while the sizes are checked.
+const high = level(1459,{pals:[1,1,0,1,1,0,1,1], hp:enemyLife(1459)/3, summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:RELICS.map(r=>r.cap ? Math.min(r.cap,18) : 18),autoTrain:false,
+  ...daily([1,200,145],[4,5,0],[8,3,1]), evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1),
   kills:87654, raids:1999, gilded:1999, skies:999, earned:9.87e229, called:[0,9999,9999,9999,9999,9999], slain:Array(24).fill(123456),
   sent:UNITS.map(()=>123456), news:['ally2','foe7','relic3']})
 
 // Two pages share the work.
 async function sizes(browser,tag) {
   await Promise.all([0,1].map(part => fits(browser,tag,SCREENS.filter((_,i) => i%2 === part))))
-  console.log('✓',tag,'all 5 tabs and the evolution dialog across',SCREENS.length,'viewport sizes')
+  console.log('✓',tag,'all 5 tabs, the evolution and the companions across',SCREENS.length,'viewport sizes')
 }
 
 async function fits(browser,tag,screens) {
@@ -1449,7 +1505,8 @@ async function fits(browser,tag,screens) {
       for (const i of [0,1]) await spellCard(page,i,tag+'card')
       await page.locator('#tab-3').evaluate(b=>b.click())
       await settled(page)
-      await evolution(page,tag+'evolution')
+      await bargain(page,tag+'evolution','#evolution','#evolve-stage','#evolve')
+      await bargain(page,tag+'companions','#companions','#familiar-card','#take')
       if ([320,390,844,1440].includes(width)) {
         await page.click('#tab-0')
         await page.evaluate(()=>document.querySelector('#rows').scrollTo({top:1e5,behavior:'instant'}))

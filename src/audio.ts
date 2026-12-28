@@ -158,7 +158,7 @@ export class Sound {
       case 'raid': if (e.won) this.breakthrough(); else this.threat(); break
       case 'record': this.breakthrough(); break
       case 'goal': case 'trophy': this.goal(); break
-      case 'evolve': this.evolve(); break
+      case 'evolve': case 'befriend': this.evolve(); break
       case 'upgrade': this.effect(490, 935, 0.14, 0.048, 'triangle'); break
       case 'recruit': case 'blessing': case 'familiar': this.effect(250, 1220, 0.36, 0.065, 'triangle'); break
       case 'floor':

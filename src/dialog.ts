@@ -1,4 +1,4 @@
-import { el, setText, stagedName, svg } from './menu.ts'
+import { el, setAmount, stagedName, svg } from './menu.ts'
 import { BOOK, GEM, hydrateImages, icon, portrait, tinted } from './sprites.ts'
 import type { Art } from './sprites.ts'
 import { CHAPTERS, found, readable } from './book.ts'
@@ -8,11 +8,11 @@ import { DAILY } from './goals.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP,
+  CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
   REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, STAR_BONUS_PCT, offlinePercent, offlineReward, rebirthChests,
   relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, WORLD_NAMES,
-  bondPower, canEvolve, canHire, cleared, deploymentBonus, evolveCost, familiarCount, fmt, garrisonRate, isKnownUnit,
-  maxDemons, milestoneAt, movement, nextMilestone, pace, rebirthBonus, rebirthGems, rebirthStars, recordName,
+  bondPower, canBefriend, canEvolve, canHire, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, maxDemons,
+  milestoneAt, movement, nextMilestone, pace, rebirthBonus, rebirthGems, rebirthStars, recordName,
   relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, startingGold, swings, timeText, unitName,
   unitPower, unitCost, world,
 } from './rules.ts'
@@ -54,6 +54,13 @@ const sparksMarkup = Array.from({ length: 16 }, (_, i) => {
   const ty = Math.round(Math.sin(angle) * dist)
   return `<i style="--tx:${tx}px;--ty:${ty}px;--d:${(i % 4) * 25}ms"></i>`
 }).join('')
+
+// A picture that has just been earned, with a flash behind it.
+const celebrate = (image: string) => `<span class="chest-flash" aria-hidden="true"></span>
+  <span class="chest-sparks" aria-hidden="true">${sparksMarkup}</span><span class="relic-drop">${image}</span>`
+// A price in gems. A button shows it with or without enough of them, only grey.
+const gemPrice = (gems: number) => `<span class="price">${icon(GEM)}<b>${fmt(gems).replace(/\p{Script=Han}$/u, '<small class="magnitude">$&</small>')}</b></span>`
+const purse = `<span class="purse">${icon(GEM)}<b id="purse"></b></span>`
 
 export class Dialogs {
   readonly sheet = el<HTMLDialogElement>('sheet')
@@ -123,12 +130,13 @@ export class Dialogs {
       <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%になります。深い階へ進むほど、新しい秘宝が宝箱に加わります。</p>
       <h3>目標とデイリー</h3>
       <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。最初の目標を終えると、毎日${DAILY}つのデイリーが届きます。「記録」タブでは、デイリーのほかに実績と図鑑も見られます。</p>
-      <h3>仲間の進化</h3>
-      <p>ボス・目標・実績・転生で手に入る「魔晶石」は、永久契約のほか仲間の進化にも使えます。進化した仲間の攻撃力は大きく上がり、転生しても続きます。</p>
+      <h3>魔晶石の使い道</h3>
+      <p>ボス・目標・実績・転生で手に入る「魔晶石」は、「転生」タブの進化・相棒・永久契約に使えます。どれも転生しても続きます。</p>
+      <p>進化した仲間は、攻撃力が大きく上がります。相棒は、連れている1体だけが力を貸してくれます。</p>
       <h3>${PRESTIGE_FLOOR}階のボスを倒したら</h3>
       <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると5階突破ごとに星を1個獲得。全員の攻撃力に転生1回につき${REBIRTH_PCT}%、星1個につき${STAR_BONUS_PCT}%が加算されます。</p>
       <p>転生時に、この周で突破した200階ごとに宝箱を1個（最大5個）獲得。持っている秘宝のうち、レベル上限のない1つが光り、次の転生まで効果が2倍になります。</p>
-      <p>星を集めると新たな仲間を雇えるようになり、相棒が加わります。相棒は「転生」タブの「相棒」で交代できます。解放や交代で星は減りません。</p>
+      <p>星を集めると新たな仲間を雇えるようになります。解放で星は減りません。</p>
       <p>${fmt(SUMMIT)}階を突破して転生すると次の塔へ。第2塔は星が2倍、第3塔は3倍と、塔が上がるほど報酬が増え、上層の敵も強くなります。</p>
       <p>初回の転生で「自動強化」が解放されます。オンにすると、戦闘中は10秒ごとに所持金の半分までを使って、未雇用の魔物と安い強化を優先します。</p>
       <h3>留守中のゴールド</h3><p>${absence(s)}</p>
@@ -177,7 +185,7 @@ export class Dialogs {
       line('現在の階', `第${s.tower}塔　${s.floor}階　${WORLD_NAMES[world(s.floor, s.tower)]}`), line('最高記録', recordName(s.best) + '突破'),
       line('雇った仲間', `${s.levels.filter(Boolean).length - 1}体`),
       line('出撃中の仲間', (this.hooks.game().army.length - this.hooks.game().demons) + '体'),
-      line('相棒', FAMILIARS[s.familiar]?.name ?? '初回転生で解放'),
+      line('相棒', FAMILIARS[s.familiar]?.name ?? 'なし'),
       line('転生の星', '★ ' + fmt(s.stars)), line('転生による攻撃力', '+' + fmt(rebirthBonus(s)) + '%'),
       line('達成した目標', fmt(s.goal)),
       line('累計撃破数', fmt(s.kills) + '体'), line('倒した強敵', fmt(s.raids) + '体'), line('スライム召喚数', fmt(s.summons) + '体'),
@@ -227,46 +235,50 @@ export class Dialogs {
     el('import').onclick = () => el('reader').click()
   }
 
-  companions(previewIndex?: number) {
-    const game = this.hooks.game()
-    const s = game.s
-    const count = familiarCount(s.stars)
-    if (count === 0) {
-      this.show(`${icon(3)}相棒`, `
-        <p>まだ相棒はいません。転生すると相棒が同行するようになります。</p>
-        ${wide('ok', '閉じる')}`)
-      el('ok').onclick = () => this.sheet.close()
-      return
-    }
-    const unlocked = FAMILIARS.slice(0, count)
-    this.show(`${icon(3)}相棒`, `
+  // All of them stand there from the beginning. Whoever has not joined yet is a silhouette with a price.
+  companions() {
+    const game = this.hooks.game(), s = game.s
+    let chosen = s.familiar < 0 ? PAL_ORDER[0] : s.familiar
+    this.show(`${icon(3)}相棒${purse}`, `
       <div class="companions">
-        ${unlocked.map((f, i) => `<button data-pick="${i}" class="companion"
-          aria-label="${f.name}${i === s.familiar ? ' 同行中' : ''}">
-          ${portrait(f.sprite)}<span>${i === s.familiar ? '同行中' : f.name}</span>
-        </button>`).join('')}
+        ${PAL_ORDER.map(i => `<button data-pick="${i}" class="companion"></button>`).join('')}
       </div>
       <div class="familiar-card" id="familiar-card" aria-live="polite"></div>
       <button id="take" class="raised wide"></button>
-      <p class="fine">相棒は1体だけ同行します。転生を重ねると新たな相棒が加わります（現在 ★ ${fmt(s.stars)}）。</p>`)
+      <p class="fine">相棒は転生後も残ります。</p>`)
     const buttons = [...this.sheet.querySelectorAll<HTMLButtonElement>('[data-pick]')]
-    const preview = (index: number) => {
-      const f = unlocked[index], current = s.familiar === index
-      buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(index === i)))
-      const card = el('familiar-card')
-      card.innerHTML = `${portrait(f.sprite)}<div><b>${f.name}</b><span>${f.effect}</span></div>`
-      card.style.setProperty('--shine', f.color)
-      hydrateImages(card, this.art)
-      const take = el<HTMLButtonElement>('take')
-      take.disabled = current
-      take.setAttribute('aria-disabled', String(take.disabled))
-      take.textContent = current ? '一緒に冒険中' : `${f.name}を連れていく`
-      take.onclick = () => {
-        if (game.chooseFamiliar(index)) this.sheet.close()
+    const paint = (burst = false) => {
+      setAmount(el('purse'), fmt(s.gems))
+      for (const button of buttons) {
+        const i = Number(button.dataset.pick), { name, sprite, gems } = FAMILIARS[i]
+        const look = i === s.familiar ? '同行中' : s.pals[i] ? name : canBefriend(s, i) ? 'open' : 'poor'
+        button.setAttribute('aria-pressed', String(i === chosen))
+        if (button.dataset.look === look) continue
+        button.dataset.look = look
+        button.classList.toggle('waiting', !s.pals[i])
+        button.setAttribute('aria-label', s.pals[i] ? name + (i === s.familiar ? ' 同行中' : '') : `？？？　魔晶石${gems}個`)
+        button.innerHTML = portrait(sprite) + (s.pals[i] ? `<span>${look}</span>` : gemPrice(gems))
       }
+      const { name, sprite, gems, effect, color } = FAMILIARS[chosen], mine = s.pals[chosen] > 0, along = chosen === s.familiar
+      const card = el('familiar-card'), take = el('take'), face = portrait(sprite)
+      card.classList.toggle('waiting', !mine)
+      card.style.setProperty('--shine', mine ? color : '')
+      card.innerHTML = `<span class="pal-look">${burst ? celebrate(face) : face}</span>
+        <div>${mine ? `<b>${name}</b><span>${phrased(effect)}</span>` : '<b>？？？</b>'}</div>`
+      take.classList.toggle('gold', !mine)
+      take.setAttribute('aria-disabled', String(mine ? along : !canBefriend(s, chosen)))
+      take.innerHTML = !mine ? '解放する' + gemPrice(gems) : along ? '一緒に冒険中' : `${name}を連れていく`
+      hydrateImages(this.sheet, this.art)
     }
-    buttons.forEach((b, i) => b.onclick = () => preview(i))
-    preview(Math.min(count - 1, previewIndex ?? Math.max(0, s.familiar)))
+    for (const button of buttons) button.onclick = () => {
+      chosen = Number(button.dataset.pick)
+      paint()
+    }
+    el('take').onclick = () => {
+      if (game.befriend(chosen)) paint(this.options.motion)
+      else if (game.chooseFamiliar(chosen)) this.sheet.close()
+    }
+    paint()
   }
 
   // Everybody and everything the player has come across. A page counts as read once its chapter has been open.
@@ -315,7 +327,7 @@ export class Dialogs {
     // The one that has come furthest is the player's favourite. Until there is one, the bat makes the case.
     const favorite = met.reduce((best, i) => s.evolved[i] > s.evolved[best] ? i : best, 1)
     let chosen = index ?? favorite
-    this.show(`${icon(GEM)}進化<span id="evolve-gems"></span>`, `
+    this.show(`${icon(3)}進化${purse}`, `
       ${chests !== undefined ? `<div class="run-loot">${chests ? `<span>${icon(2)}宝箱 ＋${chests}個</span>` : ''}
         <span>${s.glow >= 0 ? icon(RELICS[s.glow].art) + RELICS[s.glow].name + ' がこの周だけ2倍' : '最初に開けた秘宝の効果が2倍'}</span></div>` : ''}
       <div class="companions evolvers">
@@ -323,10 +335,10 @@ export class Dialogs {
       </div>
       <div class="evolve-stage" id="evolve-stage" aria-live="polite"></div>
       <button id="evolve" class="raised gold wide"></button>
-      <p class="fine">進化は転生後も続きます。永久契約と同じ魔晶石を使います。</p>`)
+      <p class="fine">進化は転生後も続きます。</p>`)
     const buttons = [...this.sheet.querySelectorAll<HTMLButtonElement>('[data-evolve]')]
     const paint = (burst = false) => {
-      setText(el('evolve-gems'), fmt(s.gems) + '個')
+      setAmount(el('purse'), fmt(s.gems))
       for (const button of buttons) {
         const i = Number(button.dataset.evolve), stage = s.evolved[i]
         button.setAttribute('aria-pressed', String(i === chosen))
@@ -339,14 +351,13 @@ export class Dialogs {
       const power = (n: number) => '×' + Math.round(stagePower(n) * 10) / 10
       const now = portrait(sprite, stage)
       el('evolve-stage').innerHTML = `
-        <span class="evolve-look">${burst ? `<span class="chest-flash" aria-hidden="true"></span><span class="chest-sparks" aria-hidden="true">${sparksMarkup}</span>
-          <span class="relic-drop">${now}</span>` : now}</span>${svg('chevron')}
+        <span class="evolve-look">${burst ? celebrate(now) : now}</span>${svg('chevron')}
         <span class="evolve-look">${portrait(sprite, stage + 1)}</span>
         <strong>${stagedName(name, stage)}</strong><i></i><strong>${stagedName(name, stage + 1)}</strong>
         <b>${power(stage)}</b><span>攻撃力</span><b class="next">${power(stage + 1)}</b>`
       const price = evolveCost(s, chosen), button = el('evolve')
       button.setAttribute('aria-disabled', String(!canEvolve(s, chosen)))
-      button.innerHTML = !price ? '最大まで進化' : s.gems < price ? `魔晶石があと${fmt(price - s.gems)}個必要` : `進化させる　${icon(GEM)}${fmt(price)}`
+      button.innerHTML = price ? '進化させる' + gemPrice(price) : '最大まで進化'
       hydrateImages(this.sheet, this.art)
     }
     for (const button of buttons) button.onclick = () => {
