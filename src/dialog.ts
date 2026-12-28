@@ -26,6 +26,8 @@ const absence = (s: Progress) => `閉じている間は通常の放置収入の$
 // What a finished day still had to pay, in a few words.
 export const lateText = ({ gems, chests }: { gems: number, chests: number }) =>
   [gems ? `魔晶石 +${fmt(gems)}` : '', chests ? `宝箱 +${chests}` : ''].filter(Boolean).join('　')
+// A line may end after a comma, and where a new word begins: kanji or katakana after hiragana. Not every browser knows.
+const phrased = (text: string) => text.replace(/[、。・](?=.)|[ぁ-ん](?=[ァ-ヶ一-龠])/g, '$&<wbr>')
 const picture = ({ unit, stage, slime, art }: Page) =>
   slime !== undefined ? tinted('slime', slime) : unit !== undefined ? portrait(unit, stage) : icon(art!, 'portrait')
 const confirmButtons = (action: string) =>
@@ -287,7 +289,7 @@ export class Dialogs {
         const page = pages[index]
         buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)))
         el('page').innerHTML = `<span class="plate${page.known ? '' : ' waiting'}">${picture(page)}</span>
-          <div>${page.known ? `<b>${stagedName(page.name, page.stage ?? 0)}</b><span>${page.line}</span><small>${page.note}</small>` : '<b>？？？</b>'}</div>`
+          <div>${page.known ? `<b>${stagedName(page.name, page.stage ?? 0)}</b><span>${phrased(page.line)}</span><small>${page.note}</small>` : '<b>？？？</b>'}</div>`
         hydrateImages(el('page'), this.art)
       }
       buttons.forEach((b, i) => { b.onclick = () => read(i) })

@@ -155,7 +155,7 @@
 .plate img { width: var(--look); height: var(--look); filter: drop-shadow(0 4px 5px #0c0618b0); }
 .plate img[data-stage] { width: calc(var(--look) + 10px); height: calc(var(--look) + 10px); margin: -1px; }
 .page b { display: block; font-size: 18px; color: #ffe39f; }
-.page div > span { display: block; margin: 2px 0 3px; font-size: 14px; color: #efe7fa; text-wrap: balance; word-break: auto-phrase; overflow-wrap: anywhere; }
+.page div > span { display: block; margin: 2px 0 3px; font-size: 14px; color: #efe7fa; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
 .page small { font-size: 13px; color: #a4f6c3; }
 .pages {
   display: grid; grid-template-columns: repeat(auto-fill,minmax(max(46px,(100% - 25px) / 6),1fr)); gap: 5px; align-content: start;
@@ -321,6 +321,7 @@
   .pips { display: none; }
   .book { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .page b { font-size: 16px; }
+  .page div > span { font-size: 13px; }
 }
 @media (max-height: 625px) {
   .rebirth { padding: 7px 10px 9px; }
