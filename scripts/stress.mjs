@@ -20,7 +20,7 @@ try {
     page.on('console',m=> { if (m.type()==='error') errors.push(m.text().slice(0,200)) })
     const state = floor < 100 ? play({mode:'auto',goal:floor-1,seconds:2700,interval:15}).game.s :
       {...freshGame(81),started:true,floor,hp:enemyLife(floor),best:floor-1,levels:UNITS.map((_,i)=>2250-i*10),
-      gold:1e154,gems:142,rebirths:4,magic:[20,20,10,12],blessings:[12,10,10],relics:[66,67,66,65,25,65,66,67]}
+      gold:1e154,gems:142,rebirths:16,stars:5040,familiar:7,magic:[20,20,10,12,10,10],blessings:[12,10,10],relics:[66,67,66,65,25,65,66,67]}
     const seed = {key:SAVE_ID,raw:encode(state,{...newOptions(),panel})}
     await page.addInitScript(({key,raw})=>{
       localStorage.setItem(key,raw)

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, OFFLINE_CAP, RELICS, SUMMIT, TICK, UNITS, bounty,
+  BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS, SUMMIT, TICK, UNITS, bounty,
   cleared, enemyLife, fmt, formation, freshGame, garrisonRate, goldMultiplier, magicStep, maxDemons, nextRank, pace, quote,
   rankProgress, rebirthGems, spawnPeriod, spellPower, swings, unitCost, unitPower,
 } from '../src/rules.ts'
@@ -71,7 +71,7 @@ test('idle ally kills, earns gold and climbs with no more input', () => {
 
 test('bulk orders use the same rounded total as single orders and MAX never overdrafts', () => {
   for (let i = 0; i < UNITS.length; i++) {
-    const g = at(30, { gold: 1e27 })
+    const g = at(30, { gold: 1e60, rebirths: 14, stars: 5000, familiar: 0 })
     if (i >= 2) {
       assert.equal(g.train(i, Infinity), true)
       assert.equal(g.s.levels[i], 1)
@@ -106,26 +106,31 @@ test('level milestones make old allies relevant; spawn upgrades affect auto depl
   assert.equal(swings(s, 1), UNITS[1].swings * 2)
 })
 
-test('the march adds 5 points of deployment speed per level on top of the level bonus', () => {
+test('the march and ten-level milestones each add two points of deployment speed', () => {
   const s = freshGame(42)
   const speed = i => UNITS[i].cycle / spawnPeriod(s, i)
-  for (const [level, expected] of [[0, 1], [1, 1.05], [6, 1.3], [12, 1.6]]) {
+  for (const [level, expected] of [[0, 1], [1, 1.02], [6, 1.12], [12, 1.24]]) {
     s.magic[3] = level
     for (let i = 1; i < UNITS.length; i++) close(speed(i), expected)
   }
   assert.equal(MAGIC[3].cap, 12)
   s.levels[1] = 100
-  close(speed(1), 1 + 1.5 + 0.6)
+  close(speed(1), 1 + 0.2 + 0.24)
+  s.levels[1] = LEVEL_CAP
+  close(speed(1), 1 + 0.6 + 0.24)
+  assert.deepEqual(magicStep(s, 3), {effect:'仲間の出現速度',now:'+24%',next:''})
 })
 
 test('the shop text of a spell matches the rule it describes', () => {
   const s = freshGame(42)
   assert.deepEqual(magicStep(s, 0), { effect: '全員の攻撃力', now: '×' + spellPower(s, 0), next: '×' + spellPower({ ...s, magic: [1, 0, 0, 0] }, 0) })
   assert.deepEqual(magicStep(s, 2), { effect: '同時召喚数', now: '5体', next: '6体' })
-  assert.deepEqual(magicStep(s, 3), { effect: '魔物の出現速度', now: '+0%', next: '+5%' })
+  assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+0%', next: '+2%' })
+  assert.deepEqual(magicStep(s, 4), { effect: '全員の攻撃力', now: '+0%', next: '+10%' })
+  assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+0%', next: '+1%' })
   s.magic = MAGIC.map(spell => spell.cap)
   assert.deepEqual(magicStep(s, 2), { effect: '同時召喚数', now: maxDemons(s) + '体', next: '' })
-  assert.deepEqual(magicStep(s, 3), { effect: '魔物の出現速度', now: '+60%', next: '' })
+  assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+24%', next: '' })
 })
 
 test('the rank gauge fills up exactly where attack power jumps', () => {
@@ -166,7 +171,7 @@ test('magic upgrades stop exactly at their caps', () => {
   assert.ok(spawnPeriod(g.s, 2) < UNITS[2].cycle)
 })
 
-test('regular, chest and boss floors award different loot; missing the bonus cannot block progress', () => {
+test('regular, chest and boss floors award different loot; chests wait for the player to open', () => {
   for (const [floor, slow, gems] of [[4,false,0],[5,false,0],[10,false,2],[10,true,1]]) {
     const g = almostCleared(floor, { bossSeconds: slow ? BOSS_BONUS_TIME : 0 })
     g.summon()
@@ -174,23 +179,36 @@ test('regular, chest and boss floors award different loot; missing the bonus can
     assert.equal(g.s.floor, floor + 1)
     assert.equal(g.s.gems, gems)
     assert.equal(g.s.best, floor)
-    assert.equal(g.s.relics[0], floor === 4 ? 0 : 1)
+    assert.equal(g.s.chests, floor === 4 ? 0 : 1)
+    assert.equal(g.s.relics[0], 0, 'chests never open automatically')
+    if (floor !== 4) {
+      const reward = g.openChest()
+      assert.deepEqual(reward, { relic: 0, level: 1, first: true, remaining: 0 })
+      assert.equal(g.s.chests, 0)
+      assert.equal(g.s.relics[0], 1)
+      assert.equal(g.openChest(), null)
+    }
     if (gems) assert.ok(g.s.earned >= bounty(10) * (slow ? 3 : 5))
   }
 })
 
-test('relic draw keeps working after the speed cap', () => {
+test('relic draw keeps working after the speed cap and bulk opening grants all stored chests', () => {
   const relics = RELICS.map(() => 50)
   relics[4] = 25
-  const g = almostCleared(500, { relics })
+  const g = almostCleared(500, { relics, chests: 2 })
   g.summon()
   g.advance(1)
+  assert.equal(g.s.chests, 3)
+  const opened = g.openAllChests()
+  assert.equal(opened.length, 3)
+  assert.equal(g.s.chests, 0)
   assert.equal(g.s.relics[4], 25)
-  assert.equal(g.s.relics.reduce((a,b) => a + b), 376)
+  assert.equal(g.s.relics.reduce((a,b) => a + b), 378)
+  assert.deepEqual(g.openAllChests(), [])
 })
 
 test('prestige is optional, gated by cleared floors, and preserves permanent upgrades only', () => {
-  const g = almostCleared(30, { gold: 50000, gems: 8 })
+  const g = almostCleared(100, { gold: 50000, gems: 8, chests: 2 })
   assert.equal(g.rebirth(), false)
   assert.equal(g.toggleAutomation(), false)
   g.bless(0)
@@ -201,16 +219,20 @@ test('prestige is optional, gated by cleared floors, and preserves permanent upg
   g.summon()
   g.advance(1)
   const before = structuredClone(g.s)
-  assert.equal(rebirthGems(g.s), 9)
+  assert.equal(before.chests, 3)
+  assert.equal(rebirthGems(g.s), 100)
   assert.equal(g.rebirth(), true)
   assert.equal(g.s.floor, 1)
-  assert.equal(g.s.gems, before.gems + 9)
-  assert.equal(g.s.best, 30)
+  assert.equal(g.s.gems, before.gems + 100)
+  assert.equal(g.s.best, 100)
+  assert.equal(g.s.stars, 20)
+  assert.equal(g.s.familiar, 0)
   assert.equal(g.s.gold, 180)
   assert.deepEqual(g.s.relics, before.relics)
+  assert.equal(g.s.chests, 3, 'unopened chests survive rebirth')
   assert.deepEqual(g.s.blessings, before.blessings)
   assert.deepEqual(g.s.levels, freshGame().levels)
-  assert.deepEqual(g.s.magic, [0,0,0,0])
+  assert.deepEqual(g.s.magic, MAGIC.map(()=>0))
   assert.deepEqual(g.s.active, [0,0])
   assert.equal(g.s.summons, before.summons)
   assert.equal(g.army.length, 0)
@@ -236,14 +258,15 @@ test('automatic training is opt-in, spends at most half, and never spends during
   assert.deepEqual(g.s.levels, after)
 })
 
-test('offline rewards cap at eight hours, exclude spells and reject impossible time', () => {
+test('offline rewards cap at two hours at only 2%, exclude spells and reject impossible time', () => {
   const g = at(15)
   const rate = garrisonRate(g.s)
   g.cast(1)
   assert.equal(g.offline(-5), 0)
   assert.equal(g.offline(NaN), 0)
   assert.equal(g.offline(Infinity), 0)
-  assert.equal(g.offline(OFFLINE_CAP + 7777), Math.floor(rate * OFFLINE_CAP))
+  assert.equal(OFFLINE_CAP, 7200)
+  assert.equal(g.offline(OFFLINE_CAP + 7777), Math.floor(rate * 0.02 * OFFLINE_CAP))
   assert.deepEqual(g.s.cooldown, [0,0])
   assert.equal(g.s.floor, 15)
 })
@@ -334,7 +357,7 @@ test('every floor and level has finite costs, rewards and display strings', () =
 })
 
 test('the army stays bounded even during a prolonged run of instant wins', () => {
-  const g = at(1, { levels: UNITS.map(() => 1000), magic: [15, 15, 10, 12] })
+  const g = at(1, { levels: UNITS.map(() => 1000), magic: [15, 15, 10, 12, 10, 10] })
   for (let n = 0; n < 600; n++) {
     g.summon()
     g.advance(.3)
@@ -344,9 +367,10 @@ test('the army stays bounded even during a prolonged run of instant wins', () =>
 })
 
 test('balance smoke test: active play outpaces auto, both can reach the first prestige', () => {
-  const active = play({mode:'active',interval:15,seconds:600,goal:30})
-  const auto = play({mode:'auto',interval:15,seconds:600,goal:30})
-  assert.ok(active.times[30] > 45 && active.times[30] < auto.times[30])
-  assert.ok(auto.times[30] < 550)
+  const active = play({mode:'active',interval:15,seconds:1800,goal:PRESTIGE_FLOOR})
+  const auto = play({mode:'auto',interval:15,seconds:7200,goal:PRESTIGE_FLOOR})
+  assert.equal(PRESTIGE_FLOOR, 100)
+  assert.ok(active.times[100] > 300 && active.times[100] < auto.times[100])
+  assert.ok(auto.times[100] < 7200)
   assert.equal(auto.game.s.summons, 0)
 })

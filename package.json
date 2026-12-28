@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "balance": "node --experimental-strip-types scripts/balance.mjs",
     "journey": "node scripts/journey.mjs",
+    "journey:long": "node scripts/journey.mjs --extended",
     "qa": "node scripts/qa.mjs",
     "qa:all": "node scripts/qa.mjs --all",
     "stress": "node scripts/stress.mjs",

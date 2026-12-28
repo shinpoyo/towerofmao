@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdir } from 'node:fs/promises'
-import { freshGame, enemyLife } from '../src/rules.ts'
+import { canHire, freshGame, enemyLife } from '../src/rules.ts'
 import { encode, newOptions, SAVE_ID } from '../src/save.ts'
 import { play } from './balance.mjs'
 const root=pathToFileURL(resolve('index.html')).href
@@ -38,10 +38,14 @@ try {
   await page.click('#settings')
   await shot('settings')
   await page.keyboard.press('Escape')
-  for (const floor of [10,31,155,1287]) {
+  for (const floor of [10,101,155,1287]) {
     const g=play({mode:'auto',goal:Math.min(floor-1,99),seconds:3600,interval:15}).game.s
     const s={...freshGame(),...g,started:true,floor,hp:enemyLife(floor),best:floor-1,target:0,bossSeconds:0}
-    if(floor>100){s.gold=5.16e72;s.gems=1243;s.levels.fill(Math.floor((floor-1)*1.28));s.relics.fill(10)}
+    if (floor>101) {
+      Object.assign(s,{gold:5.16e72, gems:1243, rebirths:6, stars:520, familiar:2})
+      s.levels=s.levels.map((_,i)=>canHire(s,i)?Math.floor((floor-1)*1.28):0)
+      s.relics.fill(10)
+    }
     const frame=encode(s,{...newOptions(),sound:false},Date.now())
     await page.addInitScript(({id,frame})=>localStorage.setItem(id,frame),{id:SAVE_ID,frame})
     await page.reload()
@@ -55,7 +59,7 @@ try {
     }
     await shot('level'+floor)
     await page.mouse.up()
-    if(floor===31) {
+    if(floor===101) {
       await page.click('#tab-3')
       await shot('contract')
       await page.click('[data-reset]')

@@ -1,6 +1,7 @@
 import {
-  BATCHES, BLESSINGS, DURATION, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, RELICS, UNITS, batchName,
-  blessingCost, cleared, fmt, magicStep, nextRank, quote, rankProgress, rebirthGems, spawnPeriod, spellCost, unitPower,
+  BATCHES, BLESSINGS, DURATION, FAMILIARS, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, RELICS, UNITS, UNLOCKS, batchName,
+  canHire, cleared, contractQuote, familiarCount, fmt, magicStep, nextRank, quote, rankProgress, rebirthBonus,
+  rebirthGems, rebirthStars, shopOrder, spawnPeriod, spellCost, starsNeeded, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -61,6 +62,8 @@ interface Hooks {
   notify: (text: string) => void
   inspect: (i: number) => void
   rebirth: () => void
+  companions: (previewIndex?: number) => void
+  chest: () => void
   click: () => void
   autoChanged: () => void
   folded: (closed: boolean) => void
@@ -71,6 +74,7 @@ interface Hooks {
 export class Menu {
   tab = 0
   batch = 1
+  private contractBatch = 1
   layout: Layout = 'wide'
   folded: boolean
   private game: () => Game
@@ -105,6 +109,18 @@ export class Menu {
       })
     }
     this.tools.addEventListener('click', e => {
+      if ((e.target as Element).closest('#companions')) {
+        this.hooks.click()
+        this.hooks.companions()
+        return
+      }
+      if ((e.target as Element).closest('#next-ally')) {
+        this.hooks.click()
+        const s = this.game().s
+        const row = this.roster.find(row => !s.levels[Number(row.dataset.unitIndex)])
+        this.rows.scrollTo({ top: row ? row.offsetTop : 0 })
+        return
+      }
       if ((e.target as Element).closest('#auto-train')) {
         if (this.game().toggleAutomation()) {
           this.hooks.click()
@@ -233,6 +249,10 @@ export class Menu {
   private order({ train, learn }: DOMStringMap, quiet = false) {
     const game = this.game(), s = game.s
     const i = Number(train ?? learn)
+    if (train !== undefined && !canHire(s, i)) {
+      if (!quiet) this.hooks.notify(`転生の星をあと ${starsNeeded(i) - s.stars} 個集めると雇えます`)
+      return false
+    }
     const joining = train !== undefined && !s.levels[i]
     if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) return !joining
     const price = train !== undefined ? quote(s, i, this.batch).price : s.magic[i] < MAGIC[i].cap ? spellCost(s, i) : 0
@@ -276,9 +296,22 @@ export class Menu {
       this.hooks.inspect(Number(d.inspect))
     } else if (d.train !== undefined || d.learn !== undefined) {
       this.order(d)
+    } else if (d.contract !== undefined) {
+      this.hooks.click()
+      this.contractBatch = BATCHES[Number(d.contract)]
+    } else if (d.road !== undefined) {
+      this.hooks.click()
+      const unit = UNITS.findIndex(u => u.sprite === Number(d.road))
+      const companion = FAMILIARS.findIndex(f => f.sprite === Number(d.road))
+      if (unit >= 0) this.hooks.inspect(unit)
+      else this.hooks.companions(companion >= 0 ? companion : undefined)
     } else if (d.bless !== undefined) {
       const i = Number(d.bless)
-      if (!game.bless(i)) this.hooks.notify(`魔晶石があと${blessingCost(s, i) - s.gems}個必要です`)
+      const { price } = contractQuote(s, i, this.contractBatch)
+      if (!game.bless(i, this.contractBatch)) this.hooks.notify(price ? `魔晶石があと${fmt(price - s.gems)}個必要です` : '最高レベルです')
+    } else if (d.openChest !== undefined) {
+      this.hooks.click()
+      this.hooks.chest()
     } else if (d.reset !== undefined) {
       if (rebirthGems(s)) this.hooks.rebirth()
       else this.hooks.notify(`${PRESTIGE_FLOOR}階を突破すると転生できます`)
@@ -289,6 +322,7 @@ export class Menu {
   // A new adventure starts every list from the top again.
   restart() {
     this.seen.clear()
+    this.batch = this.contractBatch = 1
     this.open(0)
     this.offsets.fill(0)
     this.rows.scrollTop = 0
@@ -306,20 +340,24 @@ export class Menu {
     }
     set(el('pane'), 'aria-labelledby', 'tab-' + index)
     if (index === 0) {
-      const choice = this.game().s.rebirths ? '<button id="auto-train" aria-label="自動強化" title="10秒ごとに所持金の半分まで自動で強化">自動強化 <b></b></button>' : '<span>強化数</span>'
+      const s = this.game().s
+      const choice = s.rebirths ? '<button id="auto-train" aria-label="自動強化" title="10秒ごとに所持金の半分まで自動で強化">自動強化 <b></b></button>'
+        : `<button id="next-ally" aria-label="次に雇える仲間へ" title="未雇用の仲間へ移動">仲間 <em></em>${svg('chevron')}</button>`
       this.tools.innerHTML = `${choice}<div class="batches" aria-label="まとめて強化">
         ${BATCHES.map((n, j) => `<button data-batch="${j}">${batchName(n)}</button>`).join('')}</div>`
-      this.rows.innerHTML = UNITS.map((u, i) => `
-        <div class="row ${i === 0 ? 'starter' : i === UNITS.length - 1 ? 'lord' : ''}">
+      this.rows.innerHTML = shopOrder(s).map(i => {
+        const u = UNITS[i], locked = !canHire(s, i)
+        return `<div data-unit-index="${i}" class="row ${i === 0 ? 'starter' : u.sprite === 0 ? 'lord' : ''}${locked ? ' unknown sealed' : ''}">
           <button class="face" data-inspect="${i}" tabindex="-1" aria-label="${u.name}の能力">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
           <button class="detail" data-inspect="${i}" aria-label="${u.name}の詳細">
-            ${title(u.name)}
-            <span class="summary">${svg('sword')}<b class="num"></b>
+            ${locked ? `<span class="title">${u.name}</span><span class="summary">転生で解放</span>` : title(u.name)}
+            <span class="summary" ${locked ? 'hidden' : ''}>${svg('sword')}<b class="num"></b>
               <span class="interval">${i ? svg('clock') + '<span class="num"></span>' : '<span class="mode">タップ召喚</span>'}</span>
             </span>
           </button>
-          ${buy('train', i)}
-        </div>`).join('')
+          ${locked ? `<button class="buy" data-train="${i}" aria-disabled="true" aria-label="${u.name} 解放に転生の星 ${starsNeeded(i)} 個が必要">${svg('lock')}<span>★ ${fmt(starsNeeded(i))}</span></button>` : buy('train', i)}
+        </div>`
+      }).join('')
       set(this.rows, 'aria-label', 'スライムと仲間の強化')
     }
     if (index === 1) {
@@ -330,34 +368,60 @@ export class Menu {
           <div class="detail">${title(m.name)}<span class="summary">${step}</span></div>
           ${buy('learn', i)}
         </div>`).join('') +
-        `<p class="tip">召喚ボタンの両側から発動し、「魔王の怒り」は${DURATION[0]}秒間、「黄金の雨」は${DURATION[1]}秒間続きます。召喚レベルと魔物の行進は、強化すると常に効果が発動します。</p>`
+        `<p class="tip">「魔王の怒り」は${DURATION[0]}秒、「黄金の雨」は${DURATION[1]}秒。召喚ボタンの両側から発動します。ほかの魔法は常に有効です。</p>
+        <p class="tip">「群れの絆」は雇った仲間の攻撃力を各種1体分ずつ合計し、表示された割合をスライムの攻撃力に加えます。</p>`
       set(this.rows, 'aria-label', '魔法の強化')
     }
     if (index === 2) {
       this.tools.innerHTML = '<span>秘宝 <em id="found"></em></span><span id="next-drop"></span>'
-      this.rows.innerHTML = RELICS.map((r, i) => `
+      this.rows.innerHTML = `<div id="chest-banner" class="chest-banner" hidden>
+          <figure class="face">${icon(2)}</figure>
+          <div class="detail">
+            <span class="title">未開封の宝箱 <span class="chest-qty">×<b id="chest-banner-count">0</b></span></span>
+            <span class="summary">タップして中の秘宝を手に入れよう</span>
+          </div>
+          <button class="buy chest-cta" data-open-chest="1"><span class="verb">開ける</span></button>
+        </div>` + RELICS.map((r, i) => `
         <div class="row extra">
           <figure class="face">${icon(r.art)}</figure>
           <div class="detail"><span class="title"><span class="relic-name"></span><span class="level">Lv.<b></b></span></span>
           <span class="summary" data-relic="${i}"></span></div>
         </div>`).join('') +
-        '<p class="tip">5階突破するたびに秘宝を1つ獲得。持っているだけで効果があり、同じ秘宝を手に入れるとさらに強くなります。転生しても失いません。</p>'
+        '<p class="tip">5階突破するたびに宝箱を1つ獲得。宝箱を開けると秘宝が手に入り、同じ秘宝を重ねるとさらに強くなります。未開封の宝箱と秘宝は転生しても失いません。</p>'
       set(this.rows, 'aria-label', '収集した秘宝')
     }
     if (index === 3) {
-      this.tools.innerHTML = '<span>転生 <em id="runs"></em></span><span>最高記録 <em id="best"></em></span>'
+      const s = this.game().s
+      this.tools.innerHTML = `<span>第${s.tower}塔　転生 <em>${fmt(s.rebirths)}回</em></span>
+        <button id="companions" aria-label="相棒図鑑を開く"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}/${FAMILIARS.length}</em>${svg('chevron')}</button>`
+      const upcoming = UNLOCKS.filter(u => u.stars > s.stars)
+      const next = upcoming[0]
+      const count = upcoming.filter(u => u.stars === next.stars).length
       this.rows.innerHTML = `<div class="rebirth">
-        ${icon(3, 'soul')}<h3>魔王の転生</h3>
-        <p>秘宝と契約、魔晶石を持って1階へ。<br>転生するたび全員の攻撃力が25%加算されます。</p>
-        ${this.game().s.rebirths === 0 ? '<p>初回転生で魔王軍の自動強化も解放！</p>' : ''}
+        <button data-road="${next?.sprite ?? -1}" class="milestone">
+          <span class="goal-art">${next ? portrait(next.sprite) : icon(8)}</span>
+          <span class="goal-main">
+            <span class="goal-text">${next ? `<span>次は <b>${next.name}</b>${count > 1 ? ' ほか' + (count - 1) + '体' : ''}</span>
+              <span class="stars">★ ${fmt(s.stars)} / ${fmt(next.stars)}</span>` : '<b>仲間と相棒をすべて解放！</b>'}</span>
+            <span class="goal-track"><i id="future"></i><i style="width:${next ? 100 * s.stars / next.stars : 100}%"></i></span>
+          </span>${svg('chevron')}
+        </button>
+        <div class="forecast" data-threshold="${next?.stars ?? 0}">
+          <span id="forecast-label"></span><span>転生の星 <b id="star-gain"></b></span>
+          <span>攻撃力 <b id="bonus-gain"></b></span>
+        </div>
         <button class="raised wide" data-reset="1"></button>
-        </div><p class="tip">ボス撃破と転生で手に入る魔晶石で、永久に残る契約を結べます。</p>`
+        ${s.rebirths ? '' : '<p class="first-perk">初回は自動強化も解放</p>'}
+        </div>
+        <div class="contracts"><span>永久契約</span><div class="batches" aria-label="まとめて契約">
+        ${BATCHES.map((n, i) => `<button data-contract="${i}">${batchName(n)}</button>`).join('')}</div></div>`
         + BLESSINGS.map((b, i) => `<div class="row talent">
           <figure class="face">${icon(b.art)}</figure>
           <div class="detail">${title(b.name)}<span class="summary">${step}</span></div>
           ${buy('bless', i, true)}
-        </div>`).join('')
-      set(this.rows, 'aria-label', '転生と契約')
+        </div>`).join('') +
+        '<p class="tip">ボス撃破と転生で得た魔晶石で契約できます。秘宝、契約、魔晶石、星、相棒は次の冒険に引き継げます。</p>'
+      set(this.rows, 'aria-label', '転生と相棒と永久契約')
     }
     this.roster = [...this.rows.querySelectorAll<HTMLElement>('.row')]
     hydrateImages(this.rows, this.art)
@@ -375,13 +439,14 @@ export class Menu {
   // Marks a tab when the gold reaches something new there: an ally to hire or a spell to raise.
   private offers(s: Progress) {
     const found = [
-      UNITS.flatMap((u, i) => !s.levels[i] && s.gold >= u.hire ? ['ally' + i] : []),
+      UNITS.flatMap((u, i) => !s.levels[i] && canHire(s, i) && s.gold >= u.hire ? ['ally' + i] : []),
       MAGIC.flatMap((m, i) => s.magic[i] < m.cap && s.gold >= spellCost(s, i) ? [`spell${i}-${s.magic[i]}`] : []),
     ]
     found.forEach((names, tab) => {
       if (tab === this.tab && this.shown) for (const name of names) this.seen.add(name)
       this.badge(tab, names.some(name => !this.seen.has(name)))
     })
+    if (s.chests > 0) this.badge(2, true)
   }
 
   private updateArmy(s: Progress) {
@@ -389,11 +454,13 @@ export class Menu {
     if (auto) {
       set(auto, 'aria-pressed', s.autoTrain)
       setText(auto.querySelector('b')!, s.autoTrain ? 'ON' : 'OFF')
-    }
+    } else setText(el('next-ally').querySelector('em')!, `${s.levels.filter(Boolean).length - 1}/${UNITS.length - 1}`)
     for (const node of this.tools.querySelectorAll<HTMLButtonElement>('[data-batch]')) {
       set(node, 'aria-pressed', this.batch === BATCHES[Number(node.dataset.batch)])
     }
-    this.roster.forEach((row, i) => {
+    this.roster.forEach(row => {
+      const i = Number(row.dataset.unitIndex)
+      if (!canHire(s, i)) return
       const current = s.levels[i]
       const { price, amount } = quote(s, i, this.batch)
       const power = unitPower(s, i, current || 1)
@@ -402,8 +469,8 @@ export class Menu {
       row.classList.toggle('hire', hire)
       setText(row.querySelector('.level b')!, current)
       setAmount(desc.querySelector('b')!, fmt(power))
-      const interval = i ? spawnPeriod(s, i).toFixed(1) : ''
-      if (i) setText(desc.querySelector('.interval .num')!, interval + 's')
+      const interval = i ? spawnPeriod(s, i).toFixed(2).replace(/0$/, '') : ''
+      if (i) setAmount(desc.querySelector('.interval .num')!, interval + '秒')
       const stats = i ? `攻撃力 ${fmt(power)}　${interval}秒ごとに出現` : `攻撃力 ${fmt(power)}　タップで召喚`
       const next = nextRank(current)
       const bonus = next > LEVEL_CAP ? '' : `　Lv.${next}で攻撃力${next === 10 ? 1.6 : 2}倍`
@@ -429,9 +496,12 @@ export class Menu {
           cost(row.querySelector('.buy')!, next ? '強化' : 'MAX', next ? spellCost(s, i) : 0, s.gold, MAGIC[i].name)
         })
         break
-      case 2:
+      case 2: {
         setText(el('found'), `${s.relics.filter(Boolean).length} / ${RELICS.length}`)
         setText(el('next-drop'), s.summit ? '登頂達成' : `次の宝箱　${Math.ceil(s.floor / 5) * 5}階`)
+        const banner = el('chest-banner')
+        banner.hidden = s.chests <= 0
+        if (!banner.hidden) setText(el('chest-banner-count'), fmt(s.chests))
         this.roster.forEach((row, i) => {
           const r = RELICS[i], level = s.relics[i]
           row.classList.toggle('unknown', !level)
@@ -441,21 +511,44 @@ export class Menu {
           setText(row.querySelector('.summary')!, level ? `${r.effect} +${r.pct * level}%` : '未発見')
         })
         break
+      }
       case 3: {
-        const gems = rebirthGems(s)
-        const reset = this.rows.querySelector('[data-reset]')!
-        set(reset, 'aria-disabled', !gems)
-        setText(reset, gems ? `転生する　魔晶石 +${gems}` : `${PRESTIGE_FLOOR}階突破で解放（あと${PRESTIGE_FLOOR - cleared(s)}階）`)
-        setText(el('runs'), s.rebirths + '回')
-        setText(el('best'), s.best + '階突破')
+        this.updateRebirth(s)
+        for (const node of this.rows.querySelectorAll<HTMLButtonElement>('[data-contract]')) {
+          set(node, 'aria-pressed', this.contractBatch === BATCHES[Number(node.dataset.contract)])
+        }
         this.roster.forEach((row, i) => {
           const m = BLESSINGS[i]
+          const { amount, price } = contractQuote(s, i, this.contractBatch)
           setText(row.querySelector('.level b')!, s.blessings[i])
-          showStep(row, m.effect, `+${m.pct * s.blessings[i]}%`, `+${m.pct * (s.blessings[i] + 1)}%`)
-          cost(row.querySelector('.buy')!, '契約', blessingCost(s, i), s.gems, m.name, true)
+          showStep(row, m.effect, `+${fmt(m.pct * s.blessings[i])}%`, amount ? `+${fmt(m.pct * (s.blessings[i] + amount))}%` : '')
+          cost(row.querySelector('.buy')!, amount > 1 ? `契約 +${amount}` : amount ? '契約' : 'MAX', price, s.gems, m.name, true)
         })
         break
       }
     }
+  }
+
+  private updateRebirth(s: Progress) {
+    const face = el('travel-face')
+    if (face.dataset.show !== String(s.familiar)) {
+      face.dataset.show = String(s.familiar)
+      face.innerHTML = portrait(FAMILIARS[s.familiar]?.sprite ?? FAMILIARS[0].sprite)
+      hydrateImages(face, this.art)
+    }
+    const gems = rebirthGems(s)
+    const stars = rebirthStars(s, true)
+    const threshold = Number(this.rows.querySelector<HTMLElement>('.forecast')!.dataset.threshold)
+    const future = el('future')
+    const pending = Math.floor(cleared(s) / 5) * s.tower
+    future.style.width = (threshold ? Math.min(100, 100 * (s.stars + pending) / threshold) : 100) + '%'
+    future.classList.toggle('ready', !!gems && s.stars + stars >= threshold)
+    setText(el('forecast-label'), gems ? '転生後' : PRESTIGE_FLOOR + '階で')
+    setText(el('star-gain'), '+' + fmt(stars))
+    setText(el('bonus-gain'), `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)
+    const reset = this.rows.querySelector('[data-reset]')!
+    set(reset, 'aria-disabled', !gems)
+    const action = s.summit ? `第${s.tower + 1}塔へ` : '転生する'
+    setText(reset, gems ? `${action}　魔晶石 +${gems.toLocaleString('en-US')}` : `${PRESTIGE_FLOOR}階突破で転生（あと${PRESTIGE_FLOOR - cleared(s)}階）`)
   }
 }

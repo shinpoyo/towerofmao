@@ -3,7 +3,7 @@ import {
 } from './castle.ts'
 import { Game, enemyX } from './game.ts'
 import type { GameEvent } from './game.ts'
-import { BOSS_BONUS_TIME, SUMMIT, UNITS, enemyLife, fmt, formation } from './rules.ts'
+import { BOSS_BONUS_TIME, FAMILIARS, SUMMIT, UNITS, enemyLife, fmt, formation, isRanged } from './rules.ts'
 import type { Options } from './save.ts'
 import type { Art } from './sprites.ts'
 
@@ -19,10 +19,12 @@ const bound = (n: number, low: number, high: number) => Math.min(high, Math.max(
 const heights = [
   27, 15, 16, 21, 20, 23, 23, 24, 22, 21, 22, 24, 31, 31, 30, 30,
   20, 24, 20, 25, 24, 23, 24, 27, 22, 22, 22, 24, 30, 31, 31, 31,
+  17, 15, 18, 17, 19, 18, 19, 24, 18, 16, 24, 25, 26, 25, 26, 27,
+  17, 16, 16, 16, 17, 16, 16, 17, 30, 31, 31, 30, 30, 31, 31, 32,
 ]
 
 interface Effect {
-  kind: 'damage' | 'reward' | 'cut' | 'spark' | 'coin'
+  kind: 'damage' | 'reward' | 'cut' | 'spark' | 'coin' | 'star' | 'chest'
   x: number
   y: number
   vx: number
@@ -38,6 +40,7 @@ interface Effect {
 }
 const blood = ['#f8b885', '#ff694d', '#feedb4']
 const purple = ['#fff1fb', '#e38bff', '#ae5bfc']
+const treasure = ['#fffbe0', '#ffe174', '#ffae3d', '#ffffff']
 
 // What the interface covers on a board that is filled by the tower, in CSS pixels.
 export interface Cover {
@@ -141,6 +144,7 @@ export class Scene {
 
   clear() {
     this.effects = []
+    this.tiles.clear()
     this.scroll = this.flare = this.shake = 0
     this.lastBottom = this.bottom()
     this.cut = true
@@ -176,6 +180,12 @@ export class Scene {
     if (event.type === 'hit') {
       const { floor, target, critical } = event
       const x = xAt(enemyX(floor, target))
+      if (event.kind === -1 && this.options.motion) {
+        const ally = FAMILIARS[s.familiar]
+        const start = xAt(0.17)
+        this.emit('star', floor, start, WALK - 32, (x - start) / 0.2, 95, 0.25, ally.color, 3)
+        this.scatter(floor, start, WALK - 32, [ally.color, '#ffeda7'], 5)
+      }
       if (this.time - this.lastHit > 0.105) {
         this.flash.set(`${floor}-${target}`, 0.06)
         if (this.options.motion) {
@@ -225,10 +235,18 @@ export class Scene {
       }
     }
     if (event.type === 'floor') {
+      if (event.chest) {
+        const cx = event.floor % 10 === 0 ? 201 : 212
+        this.scatter(event.floor, cx, WALK - 8, treasure, 18)
+        this.emit('chest', event.floor, cx, WALK, 0, -28, 1.05, '#ffe47a', 14)
+        this.emit('reward', event.floor, cx - 14, WALK - 30, 0, -14, 1.15, '#ffe97d', 10, '宝箱 GET!')
+        this.shake = Math.max(this.shake, 0.14)
+      }
       if (event.gems) this.shake = 0.25
       this.pulse = 0.45
     }
     if (event.type === 'rebirth') this.clear()
+    if (event.type === 'familiar') this.scatter(s.floor, xAt(0.17), WALK - 32, [FAMILIARS[event.index].color, '#fff'], 16)
   }
 
   private rect(x: number, y: number, w: number, h: number, color: string) {
@@ -266,7 +284,7 @@ export class Scene {
 
   private figure(id: number, x: number, y: number, height: number, bob: number, flash = 0, flip = false) {
     const c = this.ctx
-    const floating = id === 2 || id === 15 || id === 16 || id === 31
+    const floating = id === 2 || id === 15 || id === 16 || id === 31 || id === 33 || id === 41
     this.rect(Math.round(x - height * 0.44), Math.round(y - 1), Math.round(height * 0.88), 2, '#08071382')
     const lift = floating ? 5 + bob * 1.6 : bob
     const by = y - lift
@@ -285,7 +303,7 @@ export class Scene {
     const cached = this.tiles.get(key)
     if (cached) return cached
     if (this.tiles.size > 28) this.tiles.delete(this.tiles.keys().next().value!)
-    const bitmap = room(floor, active, cleared)
+    const bitmap = room(floor, active, cleared, this.getGame().s.tower)
     this.tiles.set(key, bitmap)
     return bitmap
   }
@@ -344,7 +362,7 @@ export class Scene {
       const x = xAt(enemyX(floor, i)) + stride + flash * 21
       const bob = this.options.motion ? Math.max(0, Math.sin(phase)) * 1.2 : 0
       this.figure(id, x, WALK, h, bob, flash)
-      const pct = active && i === first ? s.hp / enemyLife(floor, i) : 1
+      const pct = active && i === first ? s.hp / enemyLife(floor, i, s.tower) : 1
       this.bar(x, boss ? 4 : WALK - h - 6, boss ? 45 : 22, pct, boss)
     }
     if (floor % 5 === 0) this.sprite(this.art.items[2], boss ? 201 : 212, WALK, 12)
@@ -390,7 +408,7 @@ export class Scene {
         this.ctx.save()
         this.ctx.globalAlpha = 1 - rise * 0.6
         this.figure(id, x, y - rise * 4, h, stride * (id === 1 ? 4 : 1.6))
-        if (swing && (id === 5 || id === 6 || id === 20 || id === 23 || (pos < goal - 0.26 && (id === 0 || id === 1)))) {
+        if (swing && (isRanged(id) || (pos < goal - 0.26 && (id === 0 || id === 1)))) {
           const fx = this.snap(x + (xAt(goal) - x) * (1 - swing))
           const fy = this.snap(y - 13 - 7 * Math.sin(swing * Math.PI))
           this.rect(fx, fy, 6, 2, id === 5 ? '#ff8048' : id === 0 ? '#cd6dff' : id === 1 ? '#64e5ff' : '#58f4ff')
@@ -398,6 +416,18 @@ export class Scene {
         }
         this.ctx.restore()
       }
+    }
+    // A companion keeps its own place above the gate, even when the floor is crowded.
+    const ally = FAMILIARS[g.s.familiar]
+    if (ally) {
+      const x = Math.round(xAt(0.17))
+      const y = WALK - 24 + Math.round(Math.sin(t * 3) * 1.4)
+      this.rect(x - 7, y + 1, 14, 1, '#5d337c')
+      this.rect(x - 5, y + 1, 10, 1, ally.color)
+      this.sprite(this.art.units[ally.sprite], x, y, heights[ally.sprite])
+      const sparkle = 2 + Math.round(Math.sin(t * 4))
+      this.rect(x + 10, y - 10 - sparkle, 1, sparkle * 2 + 1, ally.color)
+      this.rect(x + 8, y - 10, 5, 1, '#fffbd4')
     }
   }
 
@@ -501,6 +531,27 @@ export class Scene {
         this.text(e.text, x, y, e.size, e.color, 1.65)
       } else if (e.kind === 'coin') {
         this.sprite(this.art.items[6], x, y + age * age * 125, e.size)
+      } else if (e.kind === 'chest') {
+        const lift = Math.sin(Math.min(1, age * 2.4) * Math.PI * 0.5) * 20
+        const scale = e.size * (1 + Math.sin(Math.min(1, age * 3) * Math.PI) * 0.32)
+        const gy = this.storyY(e.floor) + e.y - lift
+        const glow = c.createRadialGradient(x, gy - scale / 2, 1, x, gy - scale / 2, scale * 1.1)
+        glow.addColorStop(0, '#fff7c4dd')
+        glow.addColorStop(0.55, '#ffc84a66')
+        glow.addColorStop(1, '#ffc84a00')
+        c.fillStyle = glow
+        c.fillRect(x - scale * 1.2, gy - scale * 1.6, scale * 2.4, scale * 2.4)
+        this.sprite(this.art.items[2], x, gy, scale)
+      } else if (e.kind === 'star') {
+        for (let k = 0; k < 5; k++) {
+          const px = Math.round(x - e.vx * k * 0.012)
+          const py = Math.round(y - e.vy * k * 0.012 - 5 * Math.sin(Math.PI * u))
+          this.rect(px - 2, py - 1, 5, 2, e.color)
+          if (!k) {
+            this.rect(px - 4, py - 1, 9, 1, '#fff6e7')
+            this.rect(px, py - 5, 1, 9, '#fff6e7')
+          }
+        }
       } else if (e.kind === 'cut') {
         for (let k = -e.size; k <= e.size; k++) {
           this.rect(Math.round(x + k), Math.round(y - k - k * k * 0.04), 2, Math.abs(k) < 5 ? 3 : 1, e.color)
@@ -678,8 +729,8 @@ export class Scene {
     else this.framed(dt, t)
     this.effectsLayer(dt)
     c.restore()
-    const label = s.summit ? `${SUMMIT}階を突破。登頂達成！` :
-      `${s.floor}階を攻略中。敵の残りHP ${fmt(s.hp)}。${this.getGame().canSummon ? '押すとスライムを召喚' : '召喚上限のためロック中'}`
+    const label = `第${s.tower}塔 ${s.floor}階` + (s.summit ? 'を突破。登頂達成！' :
+      `を攻略中。敵の残りHP ${fmt(s.hp)}。${this.getGame().canSummon ? '押すとスライムを召喚' : '召喚上限のためロック中'}`)
     if (label !== this.label) {
       this.canvas.setAttribute('aria-label', label)
       this.label = label

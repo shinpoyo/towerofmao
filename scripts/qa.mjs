@@ -3,7 +3,9 @@ import { chromium, firefox, webkit } from 'playwright'
 import { resolve } from 'node:path'
 import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { freshGame, enemyLife, formation, OFFLINE_CAP, SUMMIT, UNITS, garrisonRate } from '../src/rules.ts'
+import {
+  FAMILIARS, MAGIC, OFFLINE_CAP, SUMMIT, UNITS, canHire, enemyLife, formation, freshGame, offlineReward,
+} from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
 import { play } from './balance.mjs'
 
@@ -44,7 +46,7 @@ async function layout(page, label) {
     const intersect = (a,b) => Math.min(a.right,b.right) > Math.max(a.left,b.left)+1 &&
       Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top)+1
     const menu = folded ? '.tabs' : '.menu'
-    for (const [a,b] of [['h1','.wallet'],['.wallet','.utilities'],['#summon',menu],['.actions',menu]]) {
+    for (const [a,b] of [['h1','.wallet'],['.wallet','.utilities'],['.utilities','.tabs'],['#summon',menu],['.actions',menu]]) {
       if (a === 'h1' && !parts.includes(a)) continue
       if (intersect(rect(a),rect(b))) results.errors.push(a + ' overlaps ' + b)
     }
@@ -205,9 +207,9 @@ async function exercise(browser, tag, touch) {
     assert.ok(combat.summons >= 5)
     await capture(page,name+'-battle')
     await hit('#tab-1')
-    assert.equal(await page.locator('[data-learn]').count(),4)
+    assert.equal(await page.locator('[data-learn]').count(), MAGIC.length)
     assert.equal(await page.locator('.row:nth-child(4) .now').textContent(),'+0%')
-    assert.equal(await page.locator('.row:nth-child(4) .next').textContent(),'+5%')
+    assert.equal(await page.locator('.row:nth-child(4) .next').textContent(),'+2%')
     await capture(page,name+'-magic')
     await hit('#tab-2')
     assert.equal(await page.locator('[data-relic]').count(),8)
@@ -262,9 +264,15 @@ async function pull(page, distance, { moves = 10, pause = 50, rest = 0 } = {}) {
   const cdp = await page.context().newCDPSession(page)
   const box = await page.locator('.toolbar').boundingBox()
   const x = box.x + 40, y = box.y + 20
-  const touch = (type, dy) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd' ? [] : [{x,y:y+dy}]})
+  // Supply input timestamps so the gesture speed isn't set by the test runner's rendering load.
+  const start = Date.now()/1000
+  let elapsed = 0
+  const touch = (type, dy) => cdp.send('Input.dispatchTouchEvent',{
+    type,timestamp:start+elapsed/1000,touchPoints:type==='touchEnd' ? [] : [{x,y:y+dy}],
+  })
   await touch('touchStart',0)
   for (let i = 1; i <= moves; i++) {
+    elapsed += pause || 24
     await touch('touchMove',distance*i/moves)
     if (pause) await sleep(pause)
   }
@@ -273,6 +281,7 @@ async function pull(page, distance, { moves = 10, pause = 50, rest = 0 } = {}) {
     await sleep(rest)
     followed = (await page.locator('.toolbar').boundingBox()).y - box.y
   }
+  elapsed += rest + (pause || 24)
   await touch('touchEnd')
   await settled(page)
   await cdp.detach()
@@ -396,8 +405,8 @@ async function holds(browser,tag) {
 async function progression(browser,tag) {
   const page = await fresh(browser,390,844,true)
   try {
-    const data = play({mode:'auto',goal:30,seconds:720,interval:15}).game.s
-    assert.equal(data.floor,31)
+    const data = play({mode:'auto',goal:100,seconds:7200,interval:15}).game.s
+    assert.equal(data.floor,101)
     data.gems=10
     data.gold=50000
     await seed(page,data)
@@ -407,6 +416,7 @@ async function progression(browser,tag) {
     assert.equal(await page.locator('#tab-1 i').isVisible(),false,'the dot goes once they have been seen')
     await capture(page,tag+'treasure')
     await page.tap('#tab-3')
+    await capture(page,tag+'rebirth-tab')
     await page.tap('[data-bless="0"]')
     assert.equal((await stored(page)).s.blessings[0], 1)
     await page.tap('[data-reset]')
@@ -418,8 +428,10 @@ async function progression(browser,tag) {
     const returned = await stored(page)
     assert.equal(returned.s.floor,1)
     assert.equal(returned.s.rebirths,1)
-    assert.equal(returned.s.gems,17)
-    assert.equal(returned.s.best,30)
+    assert.equal(returned.s.gems,108)
+    assert.equal(returned.s.stars,20)
+    assert.equal(returned.s.familiar,0)
+    assert.equal(returned.s.best,100)
     assert.deepEqual(returned.s.relics,data.relics)
     assert.equal(returned.s.levels[2],0)
     await page.tap('#auto-train')
@@ -440,16 +452,46 @@ async function progression(browser,tag) {
     const away = level(12)
     await seed(page,away,OFFLINE_CAP+120)
     assert.ok(await page.isVisible('#continue'))
-    assert.equal((await stored(page)).s.gold,away.gold + Math.floor(garrisonRate(away)*OFFLINE_CAP))
+    assert.equal((await stored(page)).s.gold,away.gold + offlineReward(away,OFFLINE_CAP))
     await capture(page,tag+'offline')
     await page.tap('#continue')
     await page.reload()
     await ready(page)
     assert.equal(await page.isVisible('#continue'),false,'offline award cannot be claimed again')
+    await seed(page,level(5,{hp:1,target:formation(5).length-1}))
+    await page.tap('#tower')
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.floor===6,SAVE_ID)
+    assert.equal((await stored(page)).s.chests,1,'clearing a 5th floor stores a chest without auto-opening')
+    assert.equal((await stored(page)).s.relics[0],0)
+    await page.locator('#chest-fab').waitFor({state:'visible'})
+    assert.equal(await page.textContent('#chest-count'),'1')
+    await capture(page,tag+'chest-fab')
+    await page.tap('#chest-fab')
+    await page.locator('#chest-open').waitFor({state:'visible'})
+    await capture(page,tag+'chest-closed')
+    await page.tap('#chest-open')
+    await page.locator('#chest-done').waitFor({state:'visible'})
+    await capture(page,tag+'chest-opened')
+    assert.equal((await stored(page)).s.chests,0)
+    assert.equal((await stored(page)).s.relics[0],1,'player tap opens the chest and grants the relic')
+    await page.tap('#chest-done')
+    await page.locator('#chest-fab').waitFor({state:'hidden'})
+    await seed(page,level(16,{chests:4}))
+    await page.tap('#tab-2')
+    await page.locator('#chest-banner').waitFor({state:'visible'})
+    await page.tap('[data-open-chest]')
+    await page.locator('#chest-open-all').waitFor({state:'visible'})
+    await page.tap('#chest-open-all')
+    await page.locator('.chest-loot-grid').waitFor({state:'visible'})
+    await capture(page,tag+'chest-summary')
+    assert.equal((await stored(page)).s.chests,0)
+    assert.equal((await stored(page)).s.relics.reduce((a,b)=>a+b,0),4,'bulk open grants all stored chests')
+    await page.tap('#chest-done')
     await seed(page,level(10,{hp:1,target:formation(10).length-1}))
     await page.tap('#tower')
     await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.floor===11,SAVE_ID)
     assert.equal((await stored(page)).s.gems,2)
+    assert.equal((await stored(page)).s.chests,1)
     await seed(page,level(SUMMIT,{hp:1}))
     await page.tap('#tower')
     await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).s.summit,SAVE_ID)
@@ -459,6 +501,8 @@ async function progression(browser,tag) {
     await page.tap('#accept')
     assert.equal((await stored(page)).s.floor,1)
     assert.equal((await stored(page)).s.best,SUMMIT)
+    assert.equal((await stored(page)).s.tower,2)
+    assert.equal((await stored(page)).s.stars,400)
     console.log('✓',tag,'relics, contract, cancel, rebirth, automation, export/import, offline, boss, summit')
   } catch (err) {
     await page.screenshot({path:resolve(destination,tag+'progress-error.png')})
@@ -466,10 +510,84 @@ async function progression(browser,tag) {
   } finally { await page.close() }
 }
 
+async function companions(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const label = sel => page.locator(sel).textContent()
+  try {
+    await press('#tab-3')
+    await capture(page,name+'before-rebirth')
+    await press('[data-road]')
+    assert.ok((await label('#familiar-card')).includes('角ウサギ'))
+    assert.equal(await page.locator('[data-pick]').count(),FAMILIARS.length)
+    await press('[data-pick="7"]')
+    assert.equal(await page.locator('#take').isDisabled(),true)
+    assert.ok((await label('#take')).includes('4,800'))
+    assert.ok((await label('#familiar-card')).includes('太陽獅子'))
+    await press('#close')
+    const s=level(320,{tower:2,best:2319,rebirths:10,hp:enemyLife(320,0,2),stars:1740,
+      familiar:3, gold:1.25e10,gems:110})
+    s.levels=UNITS.map((u,i)=>canHire(s,i) ? 3 : 0)
+    await seed(page,s)
+    assert.ok((await page.getAttribute('#tower','aria-label')).includes('第2塔'))
+    assert.equal(await page.locator('.sealed').count(),2)
+    assert.ok(await page.isVisible('#expedition'))
+    await capture(page,name+'companion-battle')
+    await press('#expedition')
+    await press('[data-pick="2"]')
+    assert.ok((await label('#familiar-card')).includes('ボスへのダメージ ×2'))
+    await capture(page,name+'companions')
+    await press('#take')
+    assert.equal((await stored(page)).s.familiar,2)
+    await page.reload()
+    await ready(page)
+    assert.equal((await stored(page)).s.familiar,2)
+    assert.equal(await page.getAttribute('#expedition img','data-unit'),'50')
+    await press('[data-inspect="30"].detail')
+    assert.ok((await label('#dialog-body')).includes('460個'))
+    assert.equal(await page.locator('#single-buy').count(),0)
+    await press('#see-unlocks')
+    await capture(page,name+'unlock-list')
+    await press('#close')
+    await press('#tab-3')
+    await capture(page,name+'rebirth')
+    assert.equal(await label('#star-gain'),'+126')
+    await press('[data-road]')
+    assert.ok((await label('#dialog-title')).includes('骨竜'))
+    await press('#close')
+    await press('#companions')
+    assert.ok((await label('#familiar-card')).includes('不死鳥'))
+    await press('#close')
+    await press('[data-contract="3"]')
+    assert.equal(await label('[data-bless="0"] .verb'),'契約 +10')
+    await press('[data-bless="0"]')
+    assert.equal((await stored(page)).s.blessings[0],10)
+    assert.equal((await stored(page)).s.gems,0)
+    await press('[data-reset]')
+    await press('#accept')
+    const after=(await stored(page)).s
+    assert.equal(after.stars,1866)
+    assert.equal(after.familiar,2)
+    assert.equal(after.tower,2)
+    assert.equal(after.blessings[0],10)
+    await press('[data-train="20"]')
+    assert.equal((await stored(page)).s.levels[20],1)
+    await press('#gold-info')
+    assert.ok((await label('#dialog-body')).includes('2%'))
+    assert.ok((await label('#dialog-body')).includes('2時間'))
+    await press('#close')
+    console.log('✓', name, 'unlock conditions, companion selection and save, MAX contracts, higher tower')
+  } catch (error) {
+    await page.screenshot({path:resolve(destination,name+'companion-error.png')})
+    throw error
+  } finally { await page.close() }
+}
+
 async function sizes(browser,tag) {
   const page = await fresh(browser,1280,720)
   try {
-    const high = level(1459,{gold:2.18e122, gems:14896, rebirths:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false})
+    const high = level(1459,{gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false})
     await seed(page,high)
     const dimensions = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],
       [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]
@@ -502,6 +620,7 @@ for (const engine of engines) {
   const browser = await engine.launch()
   try {
     await Promise.all([exercise(browser,label,false),exercise(browser,label,true)])
+    await Promise.all([companions(browser,label,false),companions(browser,label,true)])
     if (engine===chromium) {
       await Promise.all([holds(browser,label),progression(browser,label),sizes(browser,label)])
     }

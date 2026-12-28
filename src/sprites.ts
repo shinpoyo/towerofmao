@@ -21,8 +21,9 @@ export async function loadArt(): Promise<Art> {
     canvas.getContext('2d')!.drawImage(atlas, x, y, w, h, 0, 0, w, h)
     return canvas
   })
-  const sprites = frames.slice(0, 32)
-  const gear = frames.slice(32)
+  // The equipment sheet is always last, after the characters and their opponents.
+  const sprites = frames.slice(0, -16)
+  const gear = frames.slice(-16)
   const bright = sprites.map(sprite => {
     const canvas = surface(sprite.width, sprite.height)
     const ctx = canvas.getContext('2d')!

@@ -1,4 +1,7 @@
-import { COOLDOWN, DURATION, LEVEL_CAP, MAGIC, SUMMIT, UNITS, enemyLife, formation, freshGame } from './rules.ts'
+import {
+  CONTRACT_CAP, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, SUMMIT, UNITS,
+  canHire, cleared, enemyLife, familiarCount, formation, freshGame,
+} from './rules.ts'
 import type { Progress } from './rules.ts'
 
 export const SAVE_ID = 'mao.tower.progress.v1'
@@ -43,24 +46,40 @@ export function decode(raw: string | null): Snapshot | null {
   try {
     const data = JSON.parse(raw)
     const s = data.s
-    if (!s || s.version !== 1 || !valid(data.saved, Number.MAX_SAFE_INTEGER)) return null
+    if (!s || (s.version !== 1 && s.version !== 2) || !valid(data.saved, Number.MAX_SAFE_INTEGER)) return null
     if (typeof s.summit !== 'boolean' || typeof s.started !== 'boolean') return null
     if (!valid(s.floor, SUMMIT, true, 1) || !valid(s.target, formation(s.floor).length - 1)) return null
     if (s.summit && (s.floor !== SUMMIT || s.hp !== 0)) return null
-    if (!valid(s.hp, enemyLife(s.floor, s.target), false, s.summit ? 0 : Number.MIN_VALUE)) return null
-    if (!valid(s.best, SUMMIT, true, s.summit ? SUMMIT : s.floor - 1)) return null
     if (!valid(s.bossSeconds, 1e12, false) || !valid(s.seconds, 1e12, false)) return null
     if (!valid(s.gold, 1e280, false) || !valid(s.earned, 1e280, false)) return null
     if (![s.gems, s.kills, s.summons, s.rebirths].every(v => valid(v, Number.MAX_SAFE_INTEGER))) return null
     s.autoTrain = s.autoTrain === true && s.rebirths > 0
     if (!valid(s.seed, 0xffffffff)) return null
-    if (Array.isArray(s.levels) && s.levels.length === 8) {
-      s.levels.push(...Array(UNITS.length - 8).fill(0))
-    }
-    if (!vector(s.levels, UNITS.map(() => LEVEL_CAP)) || !s.levels[0] || !s.levels[1]) return null
-    if (!vector(s.magic, MAGIC.map(m => m.cap)) || !vector(s.relics, Array(8).fill(1e9))) return null
-    if (!vector(s.blessings, [1e8, 1e8, 1e8])) return null
+    if (!vector(s.relics, Array(8).fill(1e9))) return null
+    if (s.chests === undefined) s.chests = 0
+    if (!valid(s.chests, 1e9)) return null
+    if (!vector(s.blessings, Array(3).fill(CONTRACT_CAP))) return null
     if (!vector(s.active, DURATION, false) || !vector(s.cooldown, COOLDOWN, false)) return null
+    const minimumStars = s.rebirths * (PRESTIGE_FLOOR / 5)
+    if (s.version === 1) {
+      if (!Array.isArray(s.levels) || ![8, 16].includes(s.levels.length)) return null
+      if (!Array.isArray(s.magic) || s.magic.length !== 4) return null
+      s.levels.push(...Array(UNITS.length - s.levels.length).fill(0))
+      s.magic.push(...Array(MAGIC.length - s.magic.length).fill(0))
+      // One permanent relic drops every five floors. Only past runs pay out stars here.
+      const prior = s.relics.reduce((a: number, b: number) => a + b, 0) + s.chests - Math.floor(cleared(s) / 5)
+      s.stars = s.rebirths ? Math.max(minimumStars, prior) : 0
+      s.tower = 1
+      s.familiar = s.rebirths ? 0 : -1
+      s.version = 2
+    }
+    if (!vector(s.magic, MAGIC.map(m => m.cap))) return null
+    if (!valid(s.stars, s.rebirths ? Number.MAX_SAFE_INTEGER : 0, true, minimumStars)) return null
+    if (!valid(s.tower, Math.min(s.rebirths + 1, Math.floor(Number.MAX_SAFE_INTEGER / SUMMIT)), true, 1)) return null
+    if (!valid(s.familiar, familiarCount(s.stars) - 1, true, s.rebirths ? 0 : -1)) return null
+    if (!valid(s.best, SUMMIT * s.tower, true, SUMMIT * (s.tower - 1) + cleared(s))) return null
+    if (!valid(s.hp, enemyLife(s.floor, s.target, s.tower), false, s.summit ? 0 : Number.MIN_VALUE)) return null
+    if (!vector(s.levels, UNITS.map((_, i) => canHire(s, i) ? LEVEL_CAP : 0)) || !s.levels[0] || !s.levels[1]) return null
     const state = freshGame()
     for (const key of Object.keys(state)) Object.assign(state, { [key]: s[key] })
     const options = newOptions()

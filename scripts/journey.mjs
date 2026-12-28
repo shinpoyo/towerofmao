@@ -1,7 +1,10 @@
 // A whole playthrough, accelerated by advancing the production simulation instead of wall time.
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
-import { SUMMIT, UNITS, blessingCost, freshGame, maxDemons } from '../src/rules.ts'
+import {
+  FAMILIARS, PRESTIGE_FLOOR, SUMMIT, UNITS, blessingCost, canHire, familiarCount,
+  freshGame, maxDemons, rebirthBonus, rebirthStars,
+} from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
 import { spend } from './balance.mjs'
 
@@ -9,14 +12,26 @@ let game = new Game(freshGame(271))
 game.start()
 let peak = 0
 const report = []
-for (const target of [30, 100, 250, 500, 1000, SUMMIT]) {
+const extended = process.argv.includes('--extended')
+const goals = [PRESTIGE_FLOOR, 150, 250, 400, 600, 850, 1150, 1450, 1750, SUMMIT]
+if (extended) goals.push(...Array(5).fill(SUMMIT))
+const traveled = new Set()
+const deployed = new Set()
+for (const [run,target] of goals.entries()) {
   if (game.s.rebirths && !game.s.autoTrain) game.toggleAutomation()
+  const newest = familiarCount(game.s.stars)-1
+  if (newest !== game.s.familiar) assert.ok(game.chooseFamiliar(newest))
+  if (newest >= 0) traveled.add(newest)
   const start = game.s.seconds
   const events = []
-  game.emit = e => { if (e.type === 'floor') events.push(e.floor) }
+  game.emit = e => {
+    if (e.type === 'floor') events.push(e.floor)
+    if (e.type === 'spawn' && e.kind > 0) deployed.add(e.kind)
+  }
   for (let tick = 0; tick < 4 * 18000 && !game.s.summit && game.s.floor <= target; tick++) {
     if (tick % 4 === 0) game.summon()
     if (tick % 40 === 0) {
+      if (game.s.chests > 0) game.openAllChests()
       if (tick % 120 === 0) {
         while (game.s.gems >= Math.min(...game.s.blessings.map((_, i) => blessingCost(game.s, i)))) {
           for (const i of [1,0,2]) game.bless(i)
@@ -35,14 +50,28 @@ for (const target of [30, 100, 250, 500, 1000, SUMMIT]) {
   const snap = decode(encode(game.s, newOptions()))
   assert.deepEqual(snap.s, game.s)
   game = new Game(snap.s)
+  assert.ok(game.s.levels.every((lv,i) => !lv || canHire(game.s,i)))
   report.push({
-    転生数: game.s.rebirths, 突破階: target, 経過秒: Math.round(game.s.seconds - start),
-    雇用種: game.s.levels.filter(Boolean).length - 1, 残り魔晶石: game.s.gems,
+    転生数: game.s.rebirths, 塔: game.s.tower, 突破階: target, 経過秒: Math.round(game.s.seconds - start),
+    雇用種: game.s.levels.filter(Boolean).length - 1, 星: game.s.stars, 相棒: FAMILIARS[game.s.familiar]?.name ?? 'なし',
   })
-  if (target < SUMMIT) assert.ok(game.rebirth())
+  if (run + 1 < goals.length) {
+    const old = game.s
+    assert.ok(game.rebirth())
+    assert.equal(game.s.tower, old.tower + Number(old.summit))
+    assert.equal(game.s.stars, old.stars + rebirthStars(old))
+    assert.equal(rebirthBonus(game.s), rebirthBonus(old, true))
+    assert.equal(game.s.familiar, Math.max(0, old.familiar))
+    assert.deepEqual(decode(encode(game.s,newOptions())).s, game.s)
+  }
 }
 console.table(report)
 assert.ok(game.s.summit)
-assert.equal(game.s.best,SUMMIT)
-assert.equal(game.s.rebirths,5)
+assert.equal(game.s.best,game.s.tower * SUMMIT)
+assert.equal(game.s.rebirths, goals.length - 1)
+if (extended) {
+  assert.equal(game.s.tower,6)
+  assert.equal(traveled.size, FAMILIARS.length)
+  assert.equal(deployed.size, UNITS.length - 1)
+}
 console.log('登頂と再読込を確認。累計', Math.round(game.s.seconds), '秒、同時出撃の最大数',peak)

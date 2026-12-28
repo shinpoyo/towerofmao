@@ -1,15 +1,15 @@
 import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
-  BOSS_NAMES, COOLDOWN, DURATION, MAGIC, PRESTIGE_FLOOR, RELICS, UNITS, WORLD_NAMES, fmt, maxDemons, nextRank,
-  relicPower, world,
+  BOSS_NAMES, COOLDOWN, DURATION, FAMILIARS, MAGIC, PRESTIGE_FLOOR, UNITS, UNLOCKS, WORLD_NAMES,
+  bossIndex, fmt, maxDemons, nextRank, relicPower, world,
 } from './rules.ts'
 import { encode, newOptions, readSave, writeSave } from './save.ts'
 import type { Snapshot } from './save.ts'
 import { Sound } from './audio.ts'
 import { Scene } from './scene.ts'
 import type { Cover } from './scene.ts'
-import { hydrateImages, loadArt, icon } from './sprites.ts'
+import { hydrateImages, loadArt, icon, portrait } from './sprites.ts'
 import { Menu, el, setAmount, setText } from './menu.ts'
 import { Dialogs } from './dialog.ts'
 
@@ -27,6 +27,7 @@ async function boot() {
   let noticeKind: 'info' | 'warn' = 'info'
   let toastTimer = 0
   let denyTimer = 0
+  let chestPopTimer = 0
   let now = performance.now()
   let held = false, repeatAt = 0
   let captured: number | null = null
@@ -46,9 +47,14 @@ async function boot() {
   const sheet = new Dialogs(options, art, {
     game: () => game, beforeOpen: release, toast, syncOptions, load: restore,
     reincarnate: () => game.rebirth(), canSave: () => storageReady,
+    chestOpened: () => { save(); renderHud() },
+    chestShake: () => sound.chestShake(),
+    chestFanfare: first => sound.chestOpen(first),
   })
   const menu = new Menu(() => game, art, !options.panel, {
     notify: toast, inspect: i => sheet.inspect(i), rebirth: () => sheet.confirmRebirth(), click: () => sound.click(),
+    companions: index => sheet.companions(index),
+    chest: () => sheet.chest(),
     autoChanged: () => {
       toast(game.s.autoTrain ? '10秒ごとに所持金の半分まで自動で雇用・強化します' : '自動強化をオフにしました')
       save()
@@ -146,6 +152,7 @@ async function boot() {
 
   function restore(data: Snapshot) {
     release()
+    if (sheet.sheet.open) sheet.sheet.close()
     game = new Game(data.s)
     game.emit = react
     // The sheet belongs to this screen, not to the save that was brought over from another one.
@@ -182,33 +189,49 @@ async function boot() {
     const s = game.s
     switch (event.type) {
       case 'floor': {
-        if (event.relic >= 0) {
-          const reward = RELICS[event.relic]
+        if (event.chest) {
           const more = event.gems ? `　魔晶石 +${event.gems}` : ''
-          notice(reward.art, `${reward.name} Lv.${s.relics[event.relic]}${more}`)
+          notice(2, `宝箱をゲット！${more}`, 2200)
           menu.badge(2)
+          const fab = el('chest-fab')
+          fab.classList.add('pop')
+          clearTimeout(chestPopTimer)
+          chestPopTimer = window.setTimeout(() => fab.classList.remove('pop'), 240)
         }
         if (s.summit) {
-          notice(8, '登頂達成！　転生で新たな冒険へ', 10000)
+          notice(8, `登頂達成！　転生で第${s.tower + 1}塔へ`, 10000)
           release()
         } else if (s.floor % 10 === 0) {
-          const name = BOSS_NAMES[(s.floor / 10 - 1) % BOSS_NAMES.length]
+          const name = BOSS_NAMES[bossIndex(s.floor)]
           notice(0, `${name} が現れた！`, 1600)
         }
         if (event.floor === PRESTIGE_FLOOR) {
           menu.badge(3)
           toast('転生が解放されました')
         }
-        if (!s.summit && world(s.floor) !== world(event.floor)) toast(WORLD_NAMES[world(s.floor)] + ' に到達！')
+        if (!s.summit && world(s.floor, s.tower) !== world(event.floor, s.tower)) toast(WORLD_NAMES[world(s.floor, s.tower)] + ' に到達！')
         if (event.gems > 0) menu.badge(3)
-        if (event.relic >= 0) save()
+        if (event.chest) save()
         break
       }
-      case 'rebirth':
+      case 'chest':
+        break
+      case 'rebirth': {
         lockedUntil = 0
         menu.restart()
-        notice(3, `転生しました　魔晶石 +${event.gems}`)
-        if (s.rebirths === 1) toast('魔王軍の「自動強化」が使えるようになりました')
+        const unlocked = UNLOCKS.filter(u => u.stars > s.stars - event.stars && u.stars <= s.stars)
+        notice(3, `${event.climbed ? '第' + s.tower + '塔へ' : '転生！'}　★ +${event.stars}　魔晶石 +${fmt(event.gems)}`, 2200)
+        if (unlocked.length) {
+          const names = unlocked.slice(0, 2).map(u => u.name).join('・')
+          toast(names + (unlocked.length > 2 ? ` ほか${unlocked.length - 2}体` : '') + ' を解放！')
+          menu.badge(3)
+        }
+        save()
+        break
+      }
+      case 'familiar':
+        toast(FAMILIARS[event.index].name + ' が仲間に加わった！')
+        renderHud()
         save()
         break
       case 'spell':
@@ -238,7 +261,7 @@ async function boot() {
   function renderHud() {
     const s = game.s
     const gold = fmt(s.gold)
-    const area = String(world(s.floor))
+    const area = String(world(s.floor, s.tower))
     // A free place fills up again within moments while the player keeps pressing. The lock lingers instead of blinking.
     if (!s.summit && !game.canSummon) lockedUntil = performance.now() + 380
     const locked = !s.summit && performance.now() < lockedUntil
@@ -262,8 +285,28 @@ async function boot() {
     document.body.classList.toggle('large-wallet', gold.length > 6 || s.gems > 9999)
     setAmount(el('gold'), gold)
     setAmount(el('gems'), fmt(s.gems))
+    const team = el('expedition')
+    const identity = s.tower + '-' + s.familiar
+    if (team.dataset.identity !== identity) {
+      team.dataset.identity = identity
+      team.hidden = s.familiar < 0
+      if (!team.hidden) {
+        const companion = FAMILIARS[s.familiar]
+        team.classList.toggle('higher', s.tower > 1)
+        team.innerHTML = `${portrait(companion.sprite)}<span><i>第</i>${s.tower}塔</span>`
+        team.title = `第${s.tower}塔　${companion.name}　相棒を交代`
+        team.setAttribute('aria-label', team.title)
+        hydrateImages(team, art)
+      }
+    }
     setText(el('summoned'), game.demons)
     setText(el('capacity'), maxDemons(s))
+    const chestFab = el('chest-fab')
+    chestFab.hidden = s.chests <= 0
+    if (!chestFab.hidden) {
+      setText(el('chest-count'), s.chests > 99 ? '99+' : s.chests)
+      chestFab.setAttribute('aria-label', `未開封の宝箱が${s.chests}個あります。開ける`)
+    }
     for (let i = 0; i < 2; i++) {
       const b = el('spell-' + i)
       const active = s.active[i] > 0
@@ -328,6 +371,8 @@ async function boot() {
   el('spell-0').onclick = () => cast(0)
   el('spell-1').onclick = () => cast(1)
   el('gem-info').onclick = () => { menu.show(3); sound.click() }
+  el('expedition').onclick = () => { sheet.companions(); sound.click() }
+  el('chest-fab').onclick = () => { sound.unlock(); sound.click(); sheet.chest() }
   const full = el('full')
   full.hidden = !document.fullscreenEnabled || !matchMedia('(pointer: coarse)').matches
   full.onclick = () => {
@@ -394,7 +439,8 @@ async function boot() {
     if (!hiddenSince && dt >= 1 / 65) {
       now = stamp
       if (dt > 5) returnFromAbsence(dt)
-      else game.advance(dt)
+      // Lock the quoted floor and rewards while the player decides whether to reset.
+      else if (!sheet.confirmingRebirth) game.advance(dt)
       if (held && stamp >= repeatAt && game.canSummon) {
         game.summon()
         repeatAt = stamp + 245

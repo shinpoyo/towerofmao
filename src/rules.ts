@@ -16,13 +16,75 @@ export const UNITS = [
   { name: 'ケルベロス',   sprite: 22, hire: 3e13,   baseCost: 4.7e12, attack: 1.05e13, interval: 0.65, cycle: 4.8, swings: 7 },
   { name: '古竜',         sprite: 23, hire: 3.2e15, baseCost: 5.0e14, attack: 1.5e15,  interval: 0.78, cycle: 5.4, swings: 7 },
   { name: '魔王',         sprite: 0,  hire: 7e17,   baseCost: 1.02e17, attack: 5.2e17, interval: 1.14, cycle: 5.9, swings: 6 },
+  // Preserve the indices of the original roster. Only the shop sorts by hiring cost.
+  { name: 'マタンゴ',     sprite: 32, hire: 140,    baseCost: 45,      attack: 28,     interval: 0.72, cycle: 3.9, swings: 5, stars: 0 },
+  { name: 'キラービー',   sprite: 33, hire: 720,    baseCost: 156,     attack: 118,    interval: 0.49, cycle: 4.2, swings: 7, stars: 0 },
+  { name: 'パンプキン',   sprite: 34, hire: 3900,   baseCost: 740,     attack: 660,    interval: 1.02, cycle: 4.4, swings: 5, stars: 0 },
+  { name: '鉄カブト',     sprite: 35, hire: 22000,  baseCost: 4000,    attack: 4300,   interval: 1.15, cycle: 4.9, swings: 5, stars: 0 },
+  { name: '火トカゲ',     sprite: 36, hire: 120,    baseCost: 36,      attack: 35,     interval: 0.72, cycle: 3.6, swings: 6, stars: 20 },
+  { name: '忍びガエル',   sprite: 37, hire: 2800,   baseCost: 510,     attack: 545,    interval: 0.45, cycle: 4.3, swings: 8, stars: 40 },
+  { name: 'マミー',       sprite: 38, hire: 1.6e5,  baseCost: 2.8e4,   attack: 36400,  interval: 1.01, cycle: 4.5, swings: 6, stars: 75 },
+  { name: 'トレント',     sprite: 39, hire: 9.6e5,  baseCost: 1.7e5,   attack: 2.7e5,  interval: 1.26, cycle: 4.8, swings: 5, stars: 140 },
+  { name: '大サソリ',     sprite: 40, hire: 9.4e7,  baseCost: 1.6e7,   attack: 3.1e7,  interval: 0.66, cycle: 4.3, swings: 6, stars: 180 },
+  { name: '魔眼',         sprite: 41, hire: 5.4e10, baseCost: 8.6e9,   attack: 2.3e10, interval: 0.75, cycle: 5.1, swings: 7, stars: 270 },
+  { name: '氷マンモス',   sprite: 42, hire: 4.5e14, baseCost: 7e13,     attack: 3.6e14, interval: 1.35, cycle: 5.6, swings: 5, stars: 350 },
+  { name: '赤鬼',         sprite: 43, hire: 5.6e16, baseCost: 8.2e15,   attack: 4.7e16, interval: 0.93, cycle: 5.3, swings: 7, stars: 520 },
+  { name: '海竜',         sprite: 44, hire: 6.2e21, baseCost: 8.3e20,   attack: 5.7e21, interval: 0.94, cycle: 5.1, swings: 7, stars: 720 },
+  { name: '吸血伯爵',     sprite: 45, hire: 3.5e27, baseCost: 4.2e26,   attack: 3.9e27, interval: 0.61, cycle: 4.8, swings: 8, stars: 1200 },
+  { name: '骨竜',         sprite: 46, hire: 7.5e33, baseCost: 8.4e32,   attack: 1.4e34, interval: 1.24, cycle: 5.6, swings: 7, stars: 2200 },
+  { name: '魔神騎士',     sprite: 47, hire: 2.8e40, baseCost: 3.4e39,   attack: 8.5e40, interval: 0.94, cycle: 5.5, swings: 8, stars: 3600 },
 ] as const
+
+export function starsNeeded(i: number) {
+  const unit = UNITS[i]
+  return 'stars' in unit ? unit.stars : 0
+}
+
+export function canHire(s: Progress, i: number) {
+  return s.stars >= starsNeeded(i)
+}
+
+export function shopOrder(s: Progress) {
+  return [...UNITS.keys()].sort((a, b) => {
+    const unlockA = canHire(s, a) ? 0 : starsNeeded(a)
+    const unlockB = canHire(s, b) ? 0 : starsNeeded(b)
+    return unlockA - unlockB || UNITS[a].hire - UNITS[b].hire || a - b
+  })
+}
+
+export function isRanged(sprite: number) {
+  return [5, 6, 20, 23, 34, 36, 41, 44, 45, 46].includes(sprite)
+}
+
+// The first familiar joins on the first rebirth. Only the chosen one's ability is active.
+export const FAMILIAR_PERIOD = 2.4
+export const FAMILIARS = [
+  { name: '角ウサギ', sprite: 48, stars: 20,    effect: 'スライムの攻撃力 ×3',        color: '#ffd0ec' },
+  { name: '星ネコ',   sprite: 49, stars: 50,   effect: '撃破ゴールド +50%',          color: '#ffdb66' },
+  { name: '不死鳥',   sprite: 50, stars: 100,   effect: 'ボスへのダメージ ×2',        color: '#ff904a' },
+  { name: '氷の子竜', sprite: 51, stars: 200,  effect: '通常の敵へのダメージ +75%', color: '#69faff' },
+  { name: '花の妖精', sprite: 52, stars: 450,  effect: '会心率 10% → 22%',          color: '#9bff86' },
+  { name: '雷狼',     sprite: 53, stars: 1000,  effect: '仲間の攻撃力 +60%',         color: '#fff97d' },
+  { name: '星ダコ',   sprite: 54, stars: 2300, effect: '怒りと黄金の雨の効果 ×1.6', color: '#eaa1ff' },
+  { name: '太陽獅子', sprite: 55, stars: 4800, effect: '全員の攻撃力・撃破ゴールド +35%', color: '#ffe5a1' },
+] as const
+
+export function familiarCount(stars: number) {
+  return FAMILIARS.filter(f => stars >= f.stars).length
+}
+
+export const UNLOCKS = [
+  ...FAMILIARS.map(f => ({ stars: f.stars, name: f.name, sprite: f.sprite, type: '相棒' })),
+  ...UNITS.map((u, i) => ({ stars: starsNeeded(i), name: u.name, sprite: u.sprite, type: '仲間' })).filter(u => u.stars),
+].sort((a, b) => a.stars - b.stars)
 
 export const MAGIC = [
   { name: '魔王の怒り', art: 4, cost: 180, scale: 4.2, cap: 20 },
   { name: '黄金の雨',   art: 5, cost: 260, scale: 4.2, cap: 20 },
   { name: '召喚レベル', art: 8, cost: 600, scale: 6.8, cap: 10 },
   { name: '魔物の行進', art: 12, cost: 900, scale: 5.2, cap: 12 },
+  { name: '魔軍の紋章', art: 9,  cost: 42000,  scale: 6.5, cap: 10 },
+  { name: '群れの絆',   art: 11, cost: 640000, scale: 9,   cap: 10 },
 ] as const
 
 export const RELICS = [
@@ -42,18 +104,27 @@ export const BLESSINGS = [
   { name: '眷属の契約', art: 13, effect: '魔物の攻撃力', pct: 80 },
 ] as const
 
-export const BOSS_NAMES = ['聖王レオル', '氷妃セレナ', '闘将ガルド', '天使長ルミナ', '炎姫ベルナ', '翠弓のエルダ', '賢者オルド', '光の騎士アステル']
+export const BOSS_NAMES = [
+  '聖王レオル', '氷妃セレナ', '闘将ガルド', '天使長ルミナ', '炎姫ベルナ', '翠弓のエルダ', '賢者オルド', '光の騎士アステル',
+  '紅蓮の剣聖', '樹海の祭司', '氷晶の守護者', '砂漠の双剣士', '星詠みの魔女', '三日月の将軍', '天空の聖槍', '太陽皇帝',
+]
 export const WORLD_NAMES = ['黄昏の王国', '極光の雪山', '暁の浮島']
-export function world(floor: number) { return Math.floor((floor - 1) / 40) % WORLD_NAMES.length }
-export const PRESTIGE_FLOOR = 30
+export function world(floor: number, tower = 1) { return (Math.floor((floor - 1) / 40) + tower - 1) % WORLD_NAMES.length }
+export const PRESTIGE_FLOOR = 100
 export const BOSS_BONUS_TIME = 30
 // A summit keeps even the largest level and reward multipliers within finite JS numbers.
 export const SUMMIT = 2000
 export const LEVEL_CAP = 3300
 export const CYCLE_COST = 1.16
 // Percentage points of deployment speed that one level of the march adds to every ally.
-export const MARCH_PCT = 5
-export const OFFLINE_CAP = 8 * 3600
+export const MARCH_PCT = 2
+export const LEVEL_SPEED_PCT = 2
+export const LEVEL_SPEED_CAP = 60
+export const EMBLEM_PCT = 10
+export const BOND_PCT = 1
+export const OFFLINE_CAP = 2 * 3600
+export const OFFLINE_PCT = 2
+export const OFFLINE_FLOORS = 3
 export const TICK = 1 / 30
 export const COOLDOWN = [55, 70]
 export const DURATION = [12, 18]
@@ -61,7 +132,7 @@ export const BATCHES = [1, 10, 100, Infinity]
 export const batchName = (n: number) => n === Infinity ? 'MAX' : `×${n}`
 
 export interface Progress {
-  version: 1
+  version: 2
   started: boolean
   autoTrain: boolean
   floor: number
@@ -72,6 +143,7 @@ export interface Progress {
   levels: number[]
   magic: number[]
   relics: number[]
+  chests: number
   blessings: number[]
   active: number[]
   cooldown: number[]
@@ -79,6 +151,9 @@ export interface Progress {
   gems: number
   best: number
   rebirths: number
+  stars: number
+  familiar: number
+  tower: number
   kills: number
   summons: number
   earned: number
@@ -88,30 +163,41 @@ export interface Progress {
 
 const squads = [[8,8], [8,9], [8,8,10], [11,9], [8,10,9], [11,8], [8,9,9], [11,10,8], [11,10,11]]
 const highSquads = squads.map(group => group.map(i => i + 16))
-const bossSquads = [[12],[13],[14],[15],[28],[29],[30],[31]]
+const bossSquads = [[12],[13],[14],[15],[28],[29],[30],[31],[56],[57],[58],[59],[60],[61],[62],[63]]
+
+export function bossIndex(floor: number) {
+  return floor === SUMMIT ? BOSS_NAMES.length - 1 : (floor / 10 - 1) % BOSS_NAMES.length
+}
 
 export function formation(floor: number): readonly number[] {
-  if (floor % 10 === 0) return bossSquads[(floor / 10 - 1) % BOSS_NAMES.length]
+  if (floor % 10 === 0) return bossSquads[bossIndex(floor)]
   const groups = Math.floor((floor - 1) / 40) % 2 ? highSquads : squads
   return groups[floor % 5 === 0 ? 8 : (floor - 1) % 8]
 }
 
-function standardLife(floor: number) {
+function standardLife(floor: number, tower = 1) {
   const n = floor - 1
   // Late floors grow more slowly to keep the exponential gold economy viable.
   const growth = 1.26 ** Math.min(n, 150)
     * 1.237 ** Math.min(350, Math.max(0, n - 150))
     * 1.229 ** Math.min(500, Math.max(0, n - 500))
     * 1.225 ** Math.max(0, n - 1000)
-  return 180 * growth * (1 + 0.105 * Math.min(n, 115))
+  // Keep the first 100 floors intact. Past that point, encourage another run as income
+  // falls behind HP. Ease off near the summit where the base curve already dominates.
+  const depth = Math.max(0, floor - PRESTIGE_FLOOR)
+  const ascent = (1 + depth / 100) ** 4.6 / (1 + (depth / 1200) ** 5)
+  const challenge = ascent * tower ** (6 * (n / (SUMMIT - 1)) ** 1.5)
+  return 180 * growth * (1 + 0.105 * Math.min(n, 115)) * challenge
 }
 
-export function enemyLife(floor: number, index = 0) {
+export function enemyLife(floor: number, index = 0, tower = 1) {
   const squad = formation(floor)
-  const bossHp = 5.4 * (1 + 0.009 * Math.max(0, floor - 30))
+  const guardian = floor % 100 === 0 ? 1 + (floor - 100) / 360 : 1
+  const bossHp = 5.4 * (1 + 0.009 * Math.max(0, floor - 30)) * guardian
   const factor = floor % 10 === 0 ? bossHp : floor % 5 === 0 ? 1.48 : 1
-  const armor = [1, 0.88, 0.94, 1.19][squad[index] % 16 - 8] ?? 1
-  return Math.ceil(standardLife(floor) * factor / squad.length * armor)
+  // Boss portraits 56–59 share their low bits with regular enemies. Boss HP never uses armor.
+  const armor = floor % 10 === 0 ? 1 : [1, 0.88, 0.94, 1.19][squad[index] % 16 - 8]
+  return Math.ceil(standardLife(floor, tower) * factor / squad.length * armor)
 }
 
 export function bounty(floor: number) {
@@ -120,10 +206,11 @@ export function bounty(floor: number) {
 
 export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Progress {
   return {
-    version: 1, started: false, autoTrain: false, floor: 1, target: 0, hp: enemyLife(1), bossSeconds: 0, summit: false,
-    levels: UNITS.map((_, i) => Number(i < 2)), magic: [0, 0, 0, 0], relics: Array(RELICS.length).fill(0),
+    version: 2, started: false, autoTrain: false, floor: 1, target: 0, hp: enemyLife(1), bossSeconds: 0, summit: false,
+    levels: UNITS.map((_, i) => Number(i < 2)), magic: MAGIC.map(() => 0), relics: Array(RELICS.length).fill(0), chests: 0,
     blessings: [0, 0, 0], active: [0, 0], cooldown: [0, 0],
-    gold: 80, gems: 0, best: 0, rebirths: 0, kills: 0, summons: 0, earned: 0, seconds: 0, seed,
+    gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, familiar: -1, tower: 1,
+    kills: 0, summons: 0, earned: 0, seconds: 0, seed,
   }
 }
 
@@ -136,7 +223,8 @@ export function blessingPower(s: Progress, i: number) {
 }
 
 export function spellPower(s: Progress, i: number) {
-  return (i === 0 ? 2.5 : 2) + s.magic[i] * 0.25
+  const base = (i === 0 ? 2.5 : 2) + s.magic[i] * 0.25
+  return s.familiar === 6 ? Math.round(base * 160) / 100 : base
 }
 
 export function goldMultiplier(s: Progress, withMagic = true) {
@@ -157,9 +245,20 @@ export function swings(s: Progress, i: number) {
   return Math.round(UNITS[i].swings * Math.min(3.5, relicPower(s, 4)))
 }
 
+export function deploymentBonus(s: Progress, i: number) {
+  return Math.min(LEVEL_SPEED_CAP, Math.floor(s.levels[i] / 10) * LEVEL_SPEED_PCT) + s.magic[3] * MARCH_PCT
+}
+
 export function spawnPeriod(s: Progress, i: number) {
-  const speed = 1 + Math.min(1.5, Math.floor(s.levels[i] / 10) * 0.15) + s.magic[3] * MARCH_PCT / 100
-  return UNITS[i].cycle / speed
+  return UNITS[i].cycle / (1 + deploymentBonus(s, i) / 100)
+}
+
+export function movement(i: number) {
+  if (!i) return 0.89
+  const sprite = UNITS[i].sprite
+  if ([2, 17, 22, 33, 37, 45].includes(sprite)) return 0.65
+  if ([7, 19, 35, 39, 42, 43].includes(sprite)) return 0.43
+  return 0.52
 }
 
 export function unitPower(s: Progress, i: number, level = s.levels[i], boosted = true) {
@@ -167,10 +266,20 @@ export function unitPower(s: Progress, i: number, level = s.levels[i], boosted =
   const n = level - 1
   const curve = (1 + 0.14 * n) * 1.09 ** Math.min(n, 59) * 1.123 ** Math.max(0, n - 59)
   const rank = (level >= 10 ? 1.6 : 1) * 2 ** Math.floor(level / 20)
-  const multiplier = relicPower(s, 0) * blessingPower(s, 0) * (1 + s.rebirths * 0.25)
+  const familiar = s.familiar === 7 ? 1.35 : (i === 0 && s.familiar === 0) ? 3 : (i > 0 && s.familiar === 5) ? 1.6 : 1
+  const multiplier = relicPower(s, 0) * blessingPower(s, 0) * (1 + rebirthBonus(s) / 100) * familiar
     * (i === 0 ? relicPower(s, 1) : relicPower(s, 3) * blessingPower(s, 2))
-    * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
-  return Math.round(UNITS[i].attack * curve * rank * multiplier)
+    * (1 + s.magic[4] * EMBLEM_PCT / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
+  // One contribution per hired species, independent of how many copies happen to be on screen.
+  const bond = i === 0 ? bondPower(s, boosted) : 0
+  return Math.round(UNITS[i].attack * curve * rank * multiplier + bond)
+}
+
+export function bondPower(s: Progress, boosted = true) {
+  if (!s.magic[5]) return 0
+  let power = 0
+  for (let i = 1; i < UNITS.length; i++) power += unitPower(s, i, s.levels[i], boosted)
+  return Math.round(power * s.magic[5] * BOND_PCT / 100 * (s.familiar === 0 ? 3 : 1))
 }
 
 // Attack power multiplies at level 10, 20, 40, 60 and so on.
@@ -191,7 +300,7 @@ export function unitCost(i: number, level: number) {
 
 export function quote(s: Progress, i: number, batch: number) {
   const level = s.levels[i]
-  if (level >= LEVEL_CAP) return { amount: 0, price: 0 }
+  if (level >= LEVEL_CAP || !canHire(s, i)) return { amount: 0, price: 0 }
   // Recruiting and upgrading are distinct. MAX always shows at least the next price.
   const limit = level ? Math.min(batch, LEVEL_CAP - level) : 1
   let amount = 1
@@ -211,15 +320,28 @@ export function spellCost(s: Progress, i: number) {
 
 // What the shop says about a spell: the effect, its strength now, and its strength one level later.
 export function magicStep(s: Progress, i: number) {
-  const effect = ['全員の攻撃力', '獲得ゴールド', '同時召喚数', '魔物の出現速度'][i]
+  const effect = ['全員の攻撃力', '獲得ゴールド', '同時召喚数', '仲間の出現速度', '全員の攻撃力', '仲間からスライムへ'][i]
   const strength = (p: Progress) =>
-    i < 2 ? `×${spellPower(p, i)}` : i === 2 ? maxDemons(p) + '体' : `+${p.magic[3] * MARCH_PCT}%`
+    i < 2 ? `×${spellPower(p, i)}` : i === 2 ? maxDemons(p) + '体' :
+      `+${p.magic[i] * (i === 3 ? MARCH_PCT : i === 4 ? EMBLEM_PCT : BOND_PCT)}%`
   const next = { ...s, magic: s.magic.map((level, j) => i === j ? level + 1 : level) }
   return { effect, now: strength(s), next: s.magic[i] < MAGIC[i].cap ? strength(next) : '' }
 }
 
 export function blessingCost(s: Progress, i: number) {
   return 2 + s.blessings[i] * 2
+}
+
+export const CONTRACT_CAP = 1e8
+
+// Each next contract costs two more gems. Sum that sequence even for a very large MAX order.
+export function contractQuote(s: Progress, i: number, batch: number) {
+  const level = s.blessings[i]
+  const bias = 2 * level + 1
+  const affordable = Math.floor(2 * s.gems / (Math.sqrt(bias * bias + 4 * s.gems) + bias))
+  const limit = batch === Infinity ? Math.max(1, affordable) : batch
+  const amount = Math.min(CONTRACT_CAP - level, limit)
+  return { amount, price: amount * (amount + bias) }
 }
 
 export function cleared(s: Progress) {
@@ -231,17 +353,50 @@ export function rebirthGems(s: Progress) {
   return cleared(s) >= PRESTIGE_FLOOR ? n * n : 0
 }
 
+export function rebirthStars(s: Progress, preview = false) {
+  const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
+  return floors >= PRESTIGE_FLOOR ? Math.floor(floors / 5) * s.tower : 0
+}
+
+export const REBIRTH_PCT = 25
+export function rebirthBonus(s: Progress, preview = false) {
+  return REBIRTH_PCT * s.rebirths + s.stars + (preview ? REBIRTH_PCT + rebirthStars(s, true) : 0)
+}
+
+export function unlocksOnRebirth(s: Progress) {
+  const after = s.stars + rebirthStars(s)
+  return UNLOCKS.filter(u => u.stars > s.stars && u.stars <= after)
+}
+
+export function startingGold(rebirths: number) {
+  return 80 + 100 * rebirths
+}
+
+export function recordName(best: number) {
+  return best <= SUMMIT ? best + '階' :
+    `第${Math.ceil(best / SUMMIT)}塔 ${(best - 1) % SUMMIT + 1}階`
+}
+
 // Income from held floors is tied to permanent troop strength, not temporary buffs.
 // The cap prevents late-game idling from becoming more valuable than pushing upward.
 export function garrisonRate(s: Progress) {
-  if (!s.started) return 0
+  if (!s.started || s.summit) return 0
   let dps = 0
   for (let i = 1; i < UNITS.length; i++) {
     if (s.levels[i] > 0) dps += unitPower(s, i, s.levels[i], false) * swings(s, i) / spawnPeriod(s, i)
   }
-  const standardHp = standardLife(s.floor)
+  const standardHp = standardLife(s.floor, s.tower)
   const ratio = Math.min(0.16, 0.005 + 0.32 * dps / standardHp)
   return bounty(s.floor) * ratio * goldMultiplier(s, false)
+}
+
+// Leaving the tab never pays for hours of full-speed combat. The final ceiling is independent
+// of coins, spells, relics and the number of past rebirths, even on a repeat of floor one.
+export function offlineReward(s: Progress, seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0 || !s.started || s.summit) return 0
+  const reduced = garrisonRate(s) * OFFLINE_PCT / 100
+  const rate = Math.min(reduced, bounty(s.floor) * OFFLINE_FLOORS / OFFLINE_CAP)
+  return Math.floor(rate * Math.min(OFFLINE_CAP, seconds))
 }
 
 const suffix = ['', '万', '億', '兆', '京', '垓', '秭', '穣', '溝', '澗', '正', '載', '極']

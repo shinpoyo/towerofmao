@@ -40,6 +40,7 @@
         <button class="resource" id="gem-info" aria-label="魔晶石と転生">
           <img class="crystal" alt="" data-art="7"><b id="gems">0</b>
         </button>
+        <button id="expedition" hidden aria-label="相棒を交代する"></button>
       </div>
       <nav class="utilities" aria-label="メニュー">
         <button class="square" id="guide" aria-label="遊び方" title="遊び方"><svg><use href="#help"/></svg></button>
@@ -55,6 +56,11 @@
       <div class="board">
         <canvas id="tower" width="792" height="771" role="img" aria-label="塔の戦闘画面"></canvas>
         <div id="notice" class="notice" role="status" hidden></div>
+        <button id="chest-fab" class="chest-fab frame" hidden aria-label="未開封の宝箱を開ける">
+          <img draggable="false" data-art="2" alt="">
+          <span class="chest-fab-label">開ける</span>
+          <b id="chest-count">0</b>
+        </button>
       </div>
       <div class="actions">
         <button class="quick frame" id="spell-0" data-cast="0" aria-label="魔王の怒りを発動" aria-keyshortcuts="1">

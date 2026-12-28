@@ -1,6 +1,8 @@
 import { Game } from '../src/game.ts'
-import { UNITS, fmt, unitCost, unitPower, spawnPeriod, pace, swings, maxDemons, BATCHES, quote, spellCost } from '../src/rules.ts'
+import { LEVEL_CAP, MAGIC, UNITS, canHire, fmt, unitCost, unitPower, spawnPeriod, pace, swings, maxDemons, BATCHES, quote, spellCost } from '../src/rules.ts'
 import { pathToFileURL } from 'node:url'
+
+const byPrice = [...UNITS.keys()].sort((a, b) => UNITS[b].hire - UNITS[a].hire || b - a)
 
 function weight(s, i, n, hold) {
   const level = s.levels[i]
@@ -17,18 +19,19 @@ export function spend(game, mode) {
   const hold = mode === 'active'
   if (mode === 'none') return
   if (mode === 'simple') {
-    for (let i = UNITS.length - 1; i >= 0; i--) if (!s.levels[i] && game.train(i)) return
-    const i = s.levels.findLastIndex(n => n > 0)
+    for (const i of byPrice) if (!s.levels[i] && game.train(i)) return
+    const i = byPrice.find(i => s.levels[i] > 0)
     game.train(i, Infinity)
     return
   }
-  for (let i = 0; i < 4; i++) {
-    if (s.gold > 4 * spellCost(s, i) && (i === 3 || hold)) game.learn(i)
+  for (let i = 0; i < MAGIC.length; i++) {
+    if (s.gold > 4 * spellCost(s, i) && (i === 3 || i === 4 || hold)) game.learn(i)
   }
   for (let n = 0; n < 80; n++) {
     let best = 0, unit = -1
-    for (let i = UNITS.length - 1; i >= (hold ? 0 : 1); i--) {
+    for (const i of byPrice) {
       const lvl = s.levels[i]
+      if ((!hold && i === 0) || !canHire(s, i) || lvl >= LEVEL_CAP) continue
       const price = unitCost(i, lvl)
       if (price > s.gold) continue
       const score = (weight(s, i, lvl + 1, hold) - weight(s, i, lvl, hold)) / price
@@ -67,7 +70,10 @@ export function play({ mode = 'active', seed = 91, seconds = 3600, goal = 100, i
       game.cast(0)
       game.cast(1)
     }
-    if (i % (interval * 4) === 0) spend(game, mode)
+    if (i % (interval * 4) === 0) {
+      if (mode !== 'none' && game.s.chests > 0) game.openAllChests()
+      spend(game, mode)
+    }
     game.advance(0.25)
   }
   if (log) console.log(mode, '到達', game.s.floor, '最長',slow, Math.round(longest), '秒')

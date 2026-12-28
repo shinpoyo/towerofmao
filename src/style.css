@@ -361,11 +361,7 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 .unknown .title { color: #b5a8c4; }
 .unknown .summary { color: #aaa0b8; }
 .tip { padding: 14px 17px; color: #d6cadf; font-size: 14px; background: #211b33; line-height: 1.7; }
-.rebirth { text-align: center; padding: 18px; background: radial-gradient(ellipse at top, #342659,#211c35); }
-.rebirth p { font-size: 14px; line-height: 1.65; margin: 7px auto; max-width: 24em; color: #e0d7ee; }
-.rebirth img.soul { margin: 0 auto 6px; width: 70px; height: 64px; }
-.rebirth .raised, .wide { width: 100%; margin: 12px 0 0; min-height: 46px; flex-direction: row; gap: 8px; }
-.rebirth h3 { color: #ffdd8a; }
+.wide { width: 100%; margin: 12px 0 0; min-height: 46px; flex-direction: row; gap: 8px; }
 
 /* Temporary messages take no space away from the playfield. */
 .notice, #toast {
@@ -608,10 +604,6 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .price img { width: 15px; height: 15px; }
   .buy .price.large { font-size: 18px; gap: 3px; }
   .tip { padding: 12px 14px; }
-  .rebirth { padding: 8px 14px 12px; }
-  .rebirth h3, .rebirth img.soul { display: none; }
-  .rebirth p { margin: 3px auto; line-height: 1.5; }
-  .rebirth .raised { margin-top: 8px; }
   .notice, #toast { font-size: 14px; padding: 6px 12px; }
   .notice { top: calc(var(--head) + var(--north) + 8px); }
   .notice img { width: 24px; height: 24px; }

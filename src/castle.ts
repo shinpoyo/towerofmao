@@ -341,13 +341,14 @@ class Brush {
   }
 }
 
-export function room(floor: number, lit: boolean, cleared: boolean) {
-  const theme = world(floor) === 0 ? Math.floor((floor - 1) / 10) % 4 : 3 + world(floor)
+export function room(floor: number, lit: boolean, cleared: boolean, tower = 1) {
+  const area = world(floor, tower)
+  const theme = area === 0 ? Math.floor((floor - 1) / 10) % 4 : 3 + area
   const b = new Brush(WIDTH, STORY, floor % 13)
   const boss = floor % 10 === 0
   b.wall()
   for (let i = 0; i < 3; i++) b.window(76 + i * 56, boss ? 2 : theme, i === 1)
-  const color = world(floor) === 1 ? 2 : Math.floor((floor - 1) / 10) % 3
+  const color = area === 1 ? 2 : Math.floor((floor - 1) / 10) % 3
   for (const x of [104, 160]) b.standard(x, -1, boss ? 0 : color)
   b.sconce(46)
   if (cleared) b.stairs()
