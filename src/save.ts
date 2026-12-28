@@ -1,10 +1,12 @@
 import {
-  CONTRACT_CAP, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS, STAGE_CAP,
-  STONE_TO_GEMS, SUMMIT, UNITS, canHire, cleared, enemyLife, familiarCount, formation, freshGame, frontierLife, opponentLife,
-  opponents, skyTime, starsNeeded,
+  CONTRACT_CAP, COOLDOWN, DURATION, FOES, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS, SLIME_VARIANTS,
+  STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, canHire, cleared, enemyLife, familiarCount, formation, freshGame, frontierLife,
+  opponentLife, opponents, provenVictims, skyTime, starsNeeded,
 } from './rules.ts'
-import type { Progress } from './rules.ts'
-import { RETURNING, goalAt } from './goals.ts'
+import type { Daily, Progress } from './rules.ts'
+import { CHAPTERS } from './book.ts'
+import { DAILY, GUIDE, QUESTS, RETURNING, guided } from './goals.ts'
+import { TROPHIES } from './trophies.ts'
 
 export const SAVE_ID = 'mao.tower.progress.v1'
 const PREVIOUS = SAVE_ID + '.previous'
@@ -53,6 +55,34 @@ function addEvolution(s: Progress) {
   s.goal = s.rebirths || s.reached > 10 ? RETURNING : 0
   s.tally = s.laps = s.raids = s.morale = s.woundHp = s.woundTime = 0
   s.golden = -1
+}
+
+// Saves from before the book know whom they must have beaten. Everything else begins to count now.
+function addRecords(s: Progress) {
+  s.slain = provenVictims(s)
+  s.called = SLIME_VARIANTS.map(() => 0)
+  s.sent = UNITS.map(() => 0)
+  s.gilded = s.skies = 0
+}
+
+function validDaily(list: unknown): list is Daily[] {
+  return Array.isArray(list) && list.length === DAILY && list.every(q => q && valid(q.id, QUESTS.length - 1)
+    && valid(q.need, 1e6, true, 1) && valid(q.done, q.need) && typeof q.paid === 'boolean' && (!q.paid || q.done === q.need))
+}
+
+// Nothing in here is worth losing a game over: whatever does not fit is dropped, and the quests of a day are drawn anew.
+function tidyRecords(s: Progress) {
+  if (guided(s) || !valid(s.day, 1e9) || !validDaily(s.daily)) {
+    s.day = 0
+    s.daily = []
+  }
+  s.daily = s.daily.map(({ id, need, done, paid }) => ({ id, need, done, paid }))
+  s.trophies = Object.fromEntries(TROPHIES.flatMap(({ key, steps }) => {
+    const taken = s.trophies?.[key]
+    return valid(taken, steps.length, true, 1) ? [[key, taken]] : []
+  }))
+  const known = new Set(CHAPTERS.flatMap(chapter => chapter.pages(s)).filter(page => page.known).map(page => page.key))
+  s.news = Array.isArray(s.news) ? [...new Set(s.news)].filter(key => known.has(key)) : []
 }
 
 function validClimb(s: Progress) {
@@ -124,7 +154,14 @@ export function decode(raw: string | null): Snapshot | null {
     }
     if (!vector(s.met, UNITS.map(() => 1))) return null
     if (!vector(s.evolved, UNITS.map(() => STAGE_CAP))) return null
-    if (!valid(s.goal, 1e9) || !valid(s.tally, goalAt(s.goal).need) || !validClimb(s)) return null
+    if (!valid(s.goal, 1e9) || !valid(s.tally, guided(s) ? GUIDE[s.goal].need : Number.MAX_SAFE_INTEGER) || !validClimb(s)) return null
+    // Goals used to repeat without an end, and the last one still counted here.
+    if (!guided(s)) s.tally = 0
+    if (s.slain === undefined) addRecords(s)
+    const endless = (list: readonly unknown[]) => list.map(() => Number.MAX_SAFE_INTEGER)
+    if (!vector(s.slain, endless(FOES)) || !vector(s.called, endless(SLIME_VARIANTS)) || !vector(s.sent, endless(UNITS))) return null
+    if (!valid(s.gilded, Number.MAX_SAFE_INTEGER) || !valid(s.skies, Number.MAX_SAFE_INTEGER)) return null
+    tidyRecords(s)
     if (!valid(s.hp, opponentLife(s), false, s.summit ? 0 : Number.MIN_VALUE)) return null
     const state = freshGame()
     for (const key of Object.keys(state)) Object.assign(state, { [key]: s[key] })

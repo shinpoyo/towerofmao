@@ -1,7 +1,10 @@
 import { el, setText, stagedName, svg } from './menu.ts'
-import { GEM, hydrateImages, icon, portrait } from './sprites.ts'
+import { BOOK, GEM, hydrateImages, icon, portrait, tinted } from './sprites.ts'
 import type { Art } from './sprites.ts'
+import { CHAPTERS, found, readable } from './book.ts'
+import type { Page } from './book.ts'
 import type { ChestReward, Game } from './game.ts'
+import { DAILY } from './goals.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
@@ -20,6 +23,11 @@ const line = (label: string, detail: string | number) =>
 const wide = (id: string, name: string) => `<button class="raised wide" id="${id}">${name}</button>`
 const awayHours = OFFLINE_CAP / 3600
 const absence = (s: Progress) => `閉じている間は通常の放置収入の${Math.round(offlinePercent(s) * 10) / 10}%が最大${awayHours}時間まで貯まります。戦闘と自動強化は止まり、魔法の効果は含みません。`
+// What a finished day still had to pay, in a few words.
+export const lateText = ({ gems, chests }: { gems: number, chests: number }) =>
+  [gems ? `魔晶石 +${fmt(gems)}` : '', chests ? `宝箱 +${chests}` : ''].filter(Boolean).join('　')
+const picture = ({ unit, stage, slime, art }: Page) =>
+  slime !== undefined ? tinted('slime', slime) : unit !== undefined ? portrait(unit, stage) : icon(art!, 'portrait')
 const confirmButtons = (action: string) =>
   `<div class="button-pair"><button class="raised secondary" id="cancel">キャンセル</button>
     <button class="raised gold" id="accept">${action}</button></div>`
@@ -111,12 +119,14 @@ export class Dialogs {
       <h3>宝箱と秘宝</h3>
       <p>羽のついた宝箱はプレイ中に${SKY_PERIOD / 60}分ごとに現れます。${SKY_WINDOW}秒以内に押すと、その階の基本報酬3回分のゴールドを獲得。見送っても次はまた飛んできます。</p>
       <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%になります。深い階へ進むほど、新しい秘宝が宝箱に加わります。</p>
-      <h3>目標と進化</h3>
-      <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。ボス・目標・転生で手に入る「魔晶石」は、永久契約のほか仲間の進化にも使えます。進化した仲間の攻撃力は大きく上がり、転生しても続きます。</p>
+      <h3>目標とデイリー</h3>
+      <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。最初の目標を終えると、毎日${DAILY}つのデイリーが届きます。「記録」タブでは、デイリーのほかに実績と図鑑も見られます。</p>
+      <h3>仲間の進化</h3>
+      <p>ボス・目標・実績・転生で手に入る「魔晶石」は、永久契約のほか仲間の進化にも使えます。進化した仲間の攻撃力は大きく上がり、転生しても続きます。</p>
       <h3>${PRESTIGE_FLOOR}階のボスを倒したら</h3>
       <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると5階突破ごとに星を1個獲得。全員の攻撃力に転生1回につき${REBIRTH_PCT}%、星1個につき${STAR_BONUS_PCT}%が加算されます。</p>
       <p>転生時に、この周で突破した200階ごとに宝箱を1個（最大5個）獲得。持っている秘宝のうち、レベル上限のない1つが光り、次の転生まで効果が2倍になります。</p>
-      <p>星を集めると新たな仲間を雇えるようになり、相棒が加わります。相棒は「転生」の相棒図鑑から1体を選んで交代できます。解放や交代で星は減りません。</p>
+      <p>星を集めると新たな仲間を雇えるようになり、相棒が加わります。相棒は「転生」タブの「相棒」で交代できます。解放や交代で星は減りません。</p>
       <p>${fmt(SUMMIT)}階を突破して転生すると次の塔へ。第2塔は星が2倍、第3塔は3倍と、塔が上がるほど報酬が増え、上層の敵も強くなります。</p>
       <p>初回の転生で「自動強化」が解放されます。オンにすると、戦闘中は10秒ごとに所持金の半分までを使って、未雇用の魔物と安い強化を優先します。</p>
       <h3>留守中のゴールド</h3><p>${absence(s)}</p>
@@ -220,14 +230,14 @@ export class Dialogs {
     const s = game.s
     const count = familiarCount(s.stars)
     if (count === 0) {
-      this.show(`${icon(3)}相棒図鑑`, `
+      this.show(`${icon(3)}相棒`, `
         <p>まだ相棒はいません。転生すると相棒が同行するようになります。</p>
         ${wide('ok', '閉じる')}`)
       el('ok').onclick = () => this.sheet.close()
       return
     }
     const unlocked = FAMILIARS.slice(0, count)
-    this.show(`${icon(3)}相棒図鑑`, `
+    this.show(`${icon(3)}相棒`, `
       <div class="companions">
         ${unlocked.map((f, i) => `<button data-pick="${i}" class="companion"
           aria-label="${f.name}${i === s.familiar ? ' 同行中' : ''}">
@@ -255,6 +265,45 @@ export class Dialogs {
     }
     buttons.forEach((b, i) => b.onclick = () => preview(i))
     preview(Math.min(count - 1, previewIndex ?? Math.max(0, s.familiar)))
+  }
+
+  // Everybody and everything the player has come across. A page counts as read once its chapter has been open.
+  book() {
+    const s = this.hooks.game().s, fresh = new Set(s.news)
+    this.show(`${icon(BOOK)}図鑑　${found(s)}種`, `
+      <div class="book">
+        <div class="chapters">${CHAPTERS.map((c, i) => `<button data-chapter="${i}">${c.name}<i hidden></i></button>`).join('')}</div>
+        <div class="page" id="page" aria-live="polite"></div>
+        <div class="pages" id="pages"></div>
+      </div>`)
+    const tabs = [...this.sheet.querySelectorAll<HTMLButtonElement>('[data-chapter]')]
+    const unread = (chapter: number) => CHAPTERS[chapter].pages(s).some(page => s.news.includes(page.key))
+    const turn = (chapter: number) => {
+      const pages = readable(s, chapter), grid = el('pages')
+      grid.innerHTML = pages.map(page => `<button class="companion${page.known ? '' : ' waiting'}" aria-label="${page.known ? page.name : '？？？'}">
+        ${picture(page)}${fresh.has(page.key) ? '<em class="new-mark">NEW</em>' : ''}</button>`).join('')
+      const buttons = [...grid.children] as HTMLElement[]
+      const read = (index: number) => {
+        const page = pages[index]
+        buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)))
+        el('page').innerHTML = `<span class="plate${page.known ? '' : ' waiting'}">${picture(page)}</span>
+          <div>${page.known ? `<b>${stagedName(page.name, page.stage ?? 0)}</b><span>${page.line}</span><small>${page.note}</small>` : '<b>？？？</b>'}</div>`
+        hydrateImages(el('page'), this.art)
+      }
+      buttons.forEach((b, i) => { b.onclick = () => read(i) })
+      hydrateImages(grid, this.art)
+      const first = Math.max(0, pages.findIndex(page => fresh.has(page.key)))
+      read(first)
+      grid.scrollTop = 0
+      buttons[first].scrollIntoView({ block: 'nearest' })
+      s.news = s.news.filter(key => !pages.some(page => page.key === key))
+      tabs.forEach((tab, i) => {
+        tab.setAttribute('aria-pressed', String(i === chapter))
+        tab.querySelector('i')!.hidden = !unread(i)
+      })
+    }
+    tabs.forEach((tab, i) => { tab.onclick = () => turn(i) })
+    turn(Math.max(0, CHAPTERS.findIndex((_, i) => unread(i))))
   }
 
   // Gems make a chosen unit stronger for good. The dialog stays open while the player decides how far to go.
@@ -487,11 +536,12 @@ export class Dialogs {
     }
   }
 
-  offline(seconds: number, amount: number) {
+  offline(seconds: number, amount: number, late: string) {
     this.show(`${icon(5)}おかえりなさい`, `
       <p>留守の間、魔物たちがゴールドを集めてくれました。</p>
       ${line('放置時間', timeText(Math.min(OFFLINE_CAP, seconds)) + (seconds > OFFLINE_CAP ? '（上限）' : ''))}
       ${line('ゴールド獲得', '＋' + fmt(amount) + ' G')}
+      ${late ? line('前回のデイリー', late) : ''}
       <p class="fine">${absence(this.hooks.game().s)}</p>
       ${wide('continue', '塔へ戻る')}`)
     el('continue').onclick = () => this.sheet.close()

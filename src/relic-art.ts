@@ -1,4 +1,4 @@
-// Draw the deep-floor relics once on a fine grid, then snap their contours to 48 pixels.
+// Draw the deep-floor relics and the picture book once on a fine grid, then snap their contours to 48 pixels.
 // Each drawing uses a 32-unit square. The order follows the 32 icons of the atlas.
 export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
   const ink = '#160d2b', bronze = '#9e471a', gold = '#ffb329', lemon = '#ffe668', light = '#fffbd7'
@@ -159,7 +159,20 @@ export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
     glint(23, 10, 2.4)
   }
 
-  return [flag, moon, hammer, twins, bell, coin, key, map].map(draw => {
+  function book() {
+    // An open picture book: a slime on the left page, the words about it on the right one.
+    paint(wine, 'M1 8 L15 10 H17 L31 8 V27 L18 29 H14 L1 27Z', ink, 1.6)
+    paint(ruby, 'M2 23 L14 26 H18 L30 23 V25 L18 28 H14 L2 25Z')
+    paint('#d4aa6a', 'M3 8 Q10 6 16 11 Q22 6 29 8 V25 Q22 22 16 27 Q10 22 3 25Z', ink)
+    paint('#fff2cc', 'M3 6 Q10 3 16 8 V25 Q10 20 3 23Z', ink)
+    paint('#f2d79a', 'M29 6 Q22 3 16 8 V25 Q22 20 29 23Z', ink)
+    paint(light, 'M4 7 Q10 4.4 15 8.4 V11 Q10 7 4 9.4Z M28 7 Q24 5.4 20 6.6 V8.4 Q24 7.2 28 8.6Z')
+    c.drawImage(slimes[0], 3.6, 7.8, 11.6, 11.2)
+    paint(bronze, 'M19 11 Q23 9 27 10.4 V12 Q23 10.6 19 12.6Z M19 14.6 Q23 12.6 27 14 V15.6 Q23 14.2 19 16.2Z M19 18.2 Q21 17 24 17 V18.6 Q21 18.6 19 19.8Z')
+    paint(ruby, 'M22 4.6 H26 V9 L24 7.4 22 9Z', ink, 0.9)
+  }
+
+  return [flag, moon, hammer, twins, bell, coin, key, map, book].map(draw => {
     c.clearRect(0, 0, 32, 32)
     c.save()
     c.translate(0.5, 0.5)

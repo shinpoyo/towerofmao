@@ -18,7 +18,7 @@ try {
     const page = await browser.newPage({viewport:{width,height}, deviceScaleFactor, hasTouch:phone, isMobile:phone})
     page.on('pageerror',e => errors.push(e.message))
     page.on('console',m=> { if (m.type()==='error') errors.push(m.text().slice(0,200)) })
-    const state = floor < 100 ? play({mode:'auto',goal:floor-1,seconds:2700,interval:15}).game.s :
+    const state = floor < 100 ? play({mode:'auto',goal:floor-1,seconds:3600,interval:15}).game.s :
       {...freshGame(81),started:true,floor,reached:floor,hp:enemyLife(floor),best:floor-1,levels:UNITS.map((_,i)=>2250-i*10),
       met:UNITS.map(()=>1),evolved:UNITS.map((_,i)=>1+i%7),
       gold:1e154,gems:142,rebirths:16,stars:5040,familiar:7,magic:[20,20,10,12,10,10],blessings:[12,10,10],relics:[66,67,66,65,25,65,66,67]}

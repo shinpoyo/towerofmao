@@ -68,7 +68,9 @@ for (const [run,target] of goals.entries()) {
     assert.equal(rebirthBonus(game.s), rebirthBonus(old, true))
     assert.equal(game.s.familiar, Math.max(0, old.familiar))
     assert.equal(game.s.gems, old.gems + rebirthGems(old))
-    assert.deepEqual([game.s.evolved, game.s.met, game.s.goal, game.s.raids], [old.evolved, old.met, old.goal, old.raids])
+    for (const kept of ['evolved', 'met', 'goal', 'raids', 'slain', 'called', 'sent', 'gilded', 'skies', 'day', 'daily', 'trophies']) {
+      assert.deepEqual(game.s[kept], old[kept], kept)
+    }
     assert.deepEqual(decode(encode(game.s,newOptions())).s, game.s)
   }
 }

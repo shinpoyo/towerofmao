@@ -9,6 +9,9 @@ import {
   unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
+import { GUIDE, QUESTS, questGems, questsOf } from '../src/goals.ts'
+import { CHAPTERS, found, readable } from '../src/book.ts'
+import { TROPHIES, standing } from '../src/trophies.ts'
 import { play } from './balance.mjs'
 
 const entry = process.env.QA_URL || pathToFileURL(resolve('index.html')).href
@@ -170,6 +173,10 @@ function level(n, changes={}) {
   }
 }
 
+// Quests as [id, need, done, paid]. The page would replace those of any other day.
+const now = new Date(), today = Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()) / 864e5
+const daily = (...quests) => ({goal:GUIDE.length, day:today, daily:quests.map(([id,need,done,paid = false]) => ({id,need,done,paid}))})
+
 async function exercise(browser, tag, touch) {
   const page = await fresh(browser, touch ? 390 : 1440, touch ? 844 : 900, touch)
   const name = tag + (touch ? 'mobile' : 'desktop')
@@ -252,6 +259,10 @@ async function exercise(browser, tag, touch) {
     assert.equal(await page.locator('[data-relic]').count(), RELICS.length)
     await hit('#tab-3')
     assert.equal(await page.locator('[data-reset]').getAttribute('aria-disabled'),'true')
+    await hit('#tab-4')
+    assert.equal(await page.locator('[data-trophy]').count(), TROPHIES.length)
+    assert.equal(await page.locator('[data-quest],[data-list]').count(), 0, 'quests of the day wait until the first goals are done')
+    await capture(page,name+'-records')
     await hit('#tab-0')
     await hit('[data-inspect="1"].detail')
     assert.ok(await page.locator('#sheet').isVisible())
@@ -609,7 +620,7 @@ async function companions(browser,tag,touch) {
     await capture(page,name+'rebirth')
     assert.equal(await label('#star-gain'),'1,740 (+126)')
     await press('#companions')
-    assert.ok((await label('#dialog-title')).includes('相棒図鑑'))
+    assert.equal(await label('#dialog-title'),'相棒')
     assert.ok((await label('#familiar-card')).includes('不死鳥'))
     await press('#close')
     await press('[data-contract="3"]')
@@ -765,7 +776,9 @@ async function growth(browser,tag,touch) {
   const label = sel => page.locator(sel).textContent()
   const ready = () => page.locator('#quest.ready').waitFor()
   try {
-    await seed(page,level(51,{goal:11}))
+    // The other two quests of the day are done, so that the one about a strong enemy hangs above the summon button.
+    const hunt = daily([1,30,30,true],[4,1,0],[7,2,2,true])
+    await seed(page,level(51,hunt))
     await press('#quest')
     assert.ok((await label('#toast')).includes(RAID_LAPS + 'つ突破'),'an unfinished goal says where to go')
     assert.equal(await label('#floor-down-label'),'49F','the way down passes the floor of a beaten boss')
@@ -773,14 +786,16 @@ async function growth(browser,tag,touch) {
     await press('#quest')
     assert.ok((await label('#toast')).includes(`強敵まで あと${RAID_LAPS}階`))
     await capture(page,name+'lamps')
-    await seed(page,level(49,{reached:50,laps:RAID_LAPS,best:49,hp:1,goal:11}))
+    await seed(page,level(49,{reached:50,laps:RAID_LAPS,best:49,hp:1,...hunt}))
     await press('#summon')
     await ready()
     assert.ok((await label('#toast')).includes(`+${MORALE_PCT}%`),'a strong enemy strengthens the attack on the next boss')
     await press('#quest')
     let s = (await stored(page)).s
-    assert.deepEqual([s.raids,s.morale,s.goal,s.gems],[1,1,12,1])
+    assert.deepEqual([s.raids,s.morale,s.goal,s.chests],[1,1,GUIDE.length+1,1])
     assert.equal(s.floor,50,'the army is back at the boss, with its bonus')
+    assert.ok((await label('#toast')).includes('デイリー完了'))
+    assert.equal(await page.locator('#quest').isVisible(),false,'nothing hangs there once the day is done')
     await capture(page,name+'morale')
 
     await seed(page,level(30,{goal:10,gems:EVOLVE_COSTS[0]}))
@@ -791,7 +806,9 @@ async function growth(browser,tag,touch) {
     await ready()
     await press('#quest')
     s = (await stored(page)).s
-    assert.deepEqual([s.evolved[1],s.gems,s.chests,s.goal],[1,0,1,11])
+    assert.deepEqual([s.evolved[1],s.gems,s.chests,s.goal],[1,0,1,GUIDE.length])
+    await page.waitForFunction(() => document.querySelectorAll('#quest-pips i').length === 3)
+    assert.equal((await label('#quest-count')).split('/')[0],'0','the quests of the day follow the last of the first goals')
     await page.locator('#chest-fab').waitFor()
     await press('#tab-3')
     await press('#evolution')
@@ -821,6 +838,168 @@ async function growth(browser,tag,touch) {
     await page.screenshot({path:resolve(destination,name+'growth-error.png')})
     throw error
   } finally { await page.close() }
+}
+
+// Quests of the day, achievements and the book: what can be collected, where the rest leads, and what midnight brings.
+async function records(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const label = sel => page.locator(sel).textContent()
+  const dot = sel => page.locator(sel+' i').last().isVisible()
+  const save = async () => (await stored(page)).s
+  try {
+    const grown = level(121,{best:120,rebirths:1,stars:24,familiar:0,summons:900,kills:400,earned:2e30,raids:7,skies:1,gilded:1,called:[0,9,4,0,0,0],
+      relics:RELICS.map((_,i)=>Number(i < 5)),levels:UNITS.map((_,i)=>i < 9 ? 90 : 0),met:UNITS.map((_,i)=>Number(i < 9)),
+      slain:Array.from({length:24},(_,i)=>i < 12 ? 40 - i : 0),news:['ally3','foe11'],trophies:{floor:3,kills:2}})
+    const busy = {...grown,...daily([0,100,38],[4,2,1],[6,5,5])}
+    await seed(page,busy,30)
+    assert.ok(await dot('#tab-4'),'a finished quest marks the tab')
+    assert.equal(await label('#quest-text'),'魔法を使う','the finished quest comes first')
+    await press('#tab-4')
+    assert.equal(await page.locator('.row').count(),3)
+    assert.equal(await dot('#tab-4'),false)
+    await capture(page,name+'quests')
+
+    // A finished one pays, an unfinished one leads to its place, and one that has paid does neither.
+    const gems = questGems(busy)
+    assert.equal(await label('[data-quest="2"] .price'),String(gems))
+    await press('[data-quest="2"]')
+    assert.deepEqual([(await save()).gems,(await save()).daily.map(q => q.paid)],[gems,[false,false,true]])
+    assert.ok((await label('#gain')).includes('+'+gems))
+    await page.locator('[data-quest="2"][aria-disabled=true]').waitFor()
+    assert.equal(await label('#quest-text'),'敵を倒す','the next one takes its place')
+    await page.locator('[data-quest="2"]').click({force:true})
+    assert.equal((await save()).gems,gems,'nothing pays twice')
+    await press('[data-quest="1"]')
+    assert.ok((await label('#toast')).includes('下の階'))
+
+    // Achievements: one press collects every step that has been reached.
+    assert.ok(await dot('[data-list=trophies]'))
+    await press('[data-list=trophies]')
+    const known = TROPHIES.filter(t => standing(busy,t).state !== 'hidden'), ripe = known.filter(t => standing(busy,t).state === 'ready')
+    assert.equal(await page.locator('.row:visible').count(),known.length,'only those the player has come across')
+    assert.equal(await page.locator('.row.ready').count(),ripe.length)
+    assert.deepEqual(await page.locator('.row').evaluateAll(rows => rows.map(row => row.classList.contains('ready')).lastIndexOf(true)),ripe.length-1,'on top')
+    await capture(page,name+'trophies')
+    const floor = standing(busy,TROPHIES.find(t => t.key === 'floor'))
+    assert.equal(await label('[data-trophy=floor] .price'),String(floor.gems))
+    await press('[data-trophy=floor]')
+    assert.deepEqual([(await save()).gems,(await save()).trophies.floor],[gems+floor.gems,floor.reached])
+    assert.equal(await page.locator('[data-trophy=floor]').getAttribute('aria-disabled'),'true')
+    for (const { key } of ripe) if (key !== 'floor') await press(`[data-trophy=${key}]`)
+    assert.equal(await dot('[data-list=trophies]'),false)
+    assert.equal((await save()).gems,gems+ripe.reduce((n,t) => n + standing(busy,t).gems,0))
+
+    // The book: what has been found, one silhouette in each chapter, and marks on what is new until it has been seen.
+    assert.ok(await dot('#book'))
+    await press('#book')
+    assert.equal(await label('#dialog-title'),`図鑑　${found(busy)}種`)
+    for (let i = 0; i < CHAPTERS.length; i++) {
+      await press(`[data-chapter="${i}"]`)
+      const pages = readable(busy,i), hidden = pages.filter(p => !p.known)
+      assert.equal(await page.locator('#pages button').count(),pages.length)
+      assert.ok(hidden.length < 2)
+      assert.equal(await page.locator('#pages .waiting').count(),hidden.length)
+      assert.equal(await page.locator('#pages .new-mark').count(),pages.filter(p => busy.news.includes(p.key)).length)
+      if (hidden.length) {
+        await press('#pages .waiting')
+        assert.equal((await label('#page')).trim(),'？？？','a silhouette tells nothing')
+      }
+      await press('#pages button')
+      assert.ok((await label('#page')).includes(pages[0].name) && (await label('#page')).includes(pages[0].line))
+      await capture(page,name+'book-'+i)
+    }
+    await press('#close')
+    assert.equal(await dot('#book'),false)
+    await page.reload()
+    await ready(page)
+    assert.deepEqual((await save()).news,[])
+
+    // Every unfinished quest leads somewhere.
+    const places = [[2,'#tab-0[aria-selected=true]'],[7,'#tab-1[aria-selected=true]'],[6,'#hint'],[8,'#toast']]
+    for (const [id,target] of places) {
+      await seed(page,{...grown,...daily([0,100,100,true],[3,2,2,true],[id,5,0])})
+      await press('#tab-4')
+      await press('[data-list=quests]')
+      await press('[data-quest="2"]')
+      await page.locator(target).waitFor()
+    }
+
+    // Midnight while the game is open: what was finished pays, and three other quests are there.
+    await seed(page,busy)
+    await press('#tab-4')
+    await page.evaluate(() => {
+      const date = Date.prototype.getDate
+      Date.prototype.getDate = function () { return date.call(this) + 1 }
+    })
+    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('前回のデイリー'))
+    let next = await save()
+    assert.deepEqual([next.day,next.gems,next.goal],[today+1,gems,GUIDE.length+1])
+    assert.deepEqual(next.daily.map(q => q.id),questsOf(busy,today+1).map(q => q.id))
+    assert.ok(next.daily.every(q => !busy.daily.some(old => old.id === q.id)),'none of them is the same as before')
+    assert.deepEqual(await page.locator('.row .title').allTextContents(),next.daily.map(q => QUESTS[q.id].text))
+    // After a longer absence the dialog says the same.
+    await seed(page,{...busy,day:today-2},7200)
+    assert.ok((await label('#dialog-body')).includes('前回のデイリー魔晶石 +'+gems))
+    await capture(page,name+'late')
+    next = await save()
+    assert.deepEqual([next.day,next.gems],[today,gems])
+    console.log('✓',name,'quests of the day, achievements, book, midnight')
+  } catch (error) {
+    await page.screenshot({path:resolve(destination,name+'records-error.png')})
+    throw error
+  } finally { await page.close() }
+}
+
+// The book at its fullest: everything stays inside the dialog, every text fits, and only the pages scroll.
+async function library(browser,tag) {
+  const page = await fresh(browser,1280,720)
+  try {
+    await seed(page,high)
+    await page.locator('#tab-4').evaluate(b=>b.click())
+    for (const [width,height] of SCREENS) {
+      await page.setViewportSize({width,height})
+      await sleep(60)
+      await leaf(page,tag+'library')
+    }
+    console.log('✓',tag,'every page of the book across',SCREENS.length,'viewport sizes')
+  } finally { await page.close() }
+}
+
+async function leaf(page,label) {
+  await page.locator('#book').evaluate(b=>b.click())
+  await page.evaluate(()=>Promise.all(document.querySelector('#sheet').getAnimations().map(a=>a.finished)))
+  const {width,height} = page.viewportSize()
+  let place
+  for (let i = 0; i < CHAPTERS.length; i++) {
+    await page.locator(`[data-chapter="${i}"]`).evaluate(b=>b.click())
+    const {found,at} = await page.evaluate(()=>{
+      const rect = selector => document.querySelector(selector).getBoundingClientRect()
+      const body = document.querySelector('#dialog-body'), box = body.getBoundingClientRect(), found = []
+      for (const part of ['.chapters','#page','#pages']) {
+        const b = rect(part)
+        if (b.left < box.left || b.right > box.right + 1 || b.bottom > box.bottom + 1) found.push(part+' is cut off')
+      }
+      if (body.scrollHeight > body.clientHeight + 1) found.push('the whole dialog scrolls')
+      if (rect('#pages').height < 110) found.push('hardly any pages in sight')
+      const card = document.querySelector('#page'), pages = [...document.querySelectorAll('#pages button')], heights = new Set()
+      for (const page of pages) {
+        page.click()
+        heights.add(card.offsetHeight)
+        if (card.scrollWidth > card.clientWidth || card.scrollHeight > card.clientHeight) found.push('no room for the text about '+page.getAttribute('aria-label'))
+      }
+      if (heights.size > 1) found.push('the card changes its height: '+[...heights])
+      if (pages.some(node => Math.min(node.offsetWidth,node.offsetHeight) < 40)) found.push('pages are hard to tap')
+      if ([...document.querySelectorAll('.chapters button')].some(node => node.scrollWidth > node.clientWidth + 2)) found.push('a name does not fit')
+      return {found,at:Math.round(rect('#pages').top)}
+    })
+    place ??= at
+    if (at !== place) found.push('the pages jump between chapters')
+    if (found.length) errors.push(`${label} ${i} ${width}x${height}: ${found.join(' | ')}`)
+  }
+  if ([320,390,844].includes(width)) await page.screenshot({path:resolve(destination,`${label}-${width}.png`)})
+  await page.locator('#close').evaluate(b=>b.click())
 }
 
 // The evolution dialog with every ally: its button is in sight, and nothing is cut off or covered.
@@ -1089,7 +1268,7 @@ async function calm(browser,tag,touch) {
         .observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true}))
     })
     // A boss, a busy army and a finished goal: as much as the screen ever shows without the player.
-    await seed(page,level(60,{gold:5.3e6,goal:12,tally:30,chests:1,rebirths:1,stars:48,familiar:0,levels:UNITS.map((_,i)=>i<8?8:0),met:UNITS.map((_,i)=>Number(i<8))}))
+    await seed(page,level(60,{gold:5.3e6,...daily([0,100,30],[4,2,1],[6,5,5]),chests:1,rebirths:1,stars:48,familiar:0,levels:UNITS.map((_,i)=>i<8?8:0),met:UNITS.map((_,i)=>Number(i<8))}))
     await page.locator('#quest.ready').waitFor()
     await sleep(700)
     const measure = async () => {
@@ -1234,22 +1413,35 @@ async function skyRoute(browser,tag) {
   } finally { await page.close() }
 }
 
+const SCREENS = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],[821,700],
+  [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]
+// A late save with long numbers everywhere.
+const high = level(1459,{hp:enemyLife(1459)/3, summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:RELICS.map(r=>r.cap ? Math.min(r.cap,18) : 18),autoTrain:false,
+  ...daily([1,200,145],[4,5,3],[8,3,1]), evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1),
+  kills:87654, raids:1999, gilded:1999, skies:999, earned:9.87e229, called:[0,9999,9999,9999,9999,9999], slain:Array(24).fill(123456),
+  sent:UNITS.map(()=>123456), news:['ally2','foe7','relic3']})
+
+// Two pages share the work.
 async function sizes(browser,tag) {
+  await Promise.all([0,1].map(part => fits(browser,tag,SCREENS.filter((_,i) => i%2 === part))))
+  console.log('✓',tag,'all 5 tabs and the evolution dialog across',SCREENS.length,'viewport sizes')
+}
+
+async function fits(browser,tag,screens) {
   const page = await fresh(browser,1280,720)
   try {
-    const high = level(1459,{summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false,
-      goal:22, tally:1, evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1)})
     await seed(page,high)
-    const dimensions = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],[821,700],
-      [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]
-    for (const [width,height] of dimensions) {
+    for (const [width,height] of screens) {
       await page.setViewportSize({width,height})
       await page.waitForTimeout(60)
-      for (const tab of [1,2,3,0]) {
+      for (const tab of [1,2,3,4,0]) {
         await page.locator('#tab-'+tab).evaluate(b=>b.click())
-        await page.evaluate(()=>Promise.all(Array.from(document.images,i=>i.decode())))
-        await settled(page)
-        await layout(page,tag+'menu-'+tab)
+        for (const list of tab === 4 ? ['trophies','quests'] : ['']) {
+          if (list) await page.locator(`[data-list=${list}]`).evaluate(b=>b.click())
+          await page.evaluate(()=>Promise.all(Array.from(document.images,i=>i.decode())))
+          await settled(page)
+          await layout(page,tag+'menu-'+tab+list)
+        }
       }
       await page.locator('#tab-0').evaluate(b=>b.click())
       await settled(page)
@@ -1264,7 +1456,6 @@ async function sizes(browser,tag) {
         await capture(page,tag+'advanced-'+width)
       }
     }
-    console.log('✓',tag,'all 4 tabs and the evolution dialog across',dimensions.length,'viewport sizes')
   } finally { await page.close() }
 }
 
@@ -1272,10 +1463,10 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    for (const flow of [exercise,companions,growth,floors,melee,hints,treasures,calm].filter(wanted)) {
+    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,calm].filter(wanted)) {
       await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
-    if (engine===chromium) await Promise.all([holds,progression,sizes,skyRoute].filter(wanted).map(flow => flow(browser,label)))
+    if (engine===chromium) await Promise.all([holds,progression,sizes,library,skyRoute].filter(wanted).map(flow => flow(browser,label)))
   } finally { await browser.close() }
 }
 console.log('Layouts checked:',audit.length)

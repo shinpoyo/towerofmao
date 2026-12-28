@@ -7,6 +7,7 @@ import {
   offlineReward, opponentLife, rebirthChests, relicFloor, relicPercent, relicPower, relicStatText, repeatChestChance,
   travelFactor, unitPower,
 } from '../src/rules.ts'
+import { GUIDE } from '../src/goals.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
 
 function at(floor, best = floor - 1) {
@@ -132,10 +133,11 @@ test('the hammer updates a live fight and a wounded boss, leaving an unbeaten bo
 test('twin slimes count individually, never exceed capacity, and a giant hits for 20 times normal power', () => {
   const g=at(50)
   g.s.relics[DEEP.twins]=10
-  g.s.goal=18
+  g.s.goal=GUIDE.length
+  g.s.daily=[{id:1,need:30,done:0,paid:false}]
   for (const total of [2,4,5]) {
     assert.ok(g.summon())
-    assert.deepEqual([g.s.summons,g.demons,g.s.tally],[total,total,total])
+    assert.deepEqual([g.s.summons,g.demons,g.s.daily[0].done],[total,total,total])
   }
   assert.equal(g.summon(),false)
   assert.equal(g.demons,maxDemons(g.s))

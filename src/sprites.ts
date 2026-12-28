@@ -12,8 +12,9 @@ export function surface(width: number, height: number) {
 
 // Pixels by which an evolved or golden figure is larger on every side, for its outline.
 export const RIM = 7
-// The gem icon on the atlas, shared by contracts and evolution.
+// The gem icon on the atlas, shared by contracts and evolution, and the picture book after the last relic.
 export const GEM = 7
+export const BOOK = 40
 const ATLAS_ICONS = 32
 
 export interface Art {
@@ -167,9 +168,10 @@ export async function loadArt(): Promise<Art> {
 
 const urls = new WeakMap<HTMLCanvasElement, string>()
 export function hydrateImages(root: ParentNode, art: Art) {
-  for (const img of root.querySelectorAll<HTMLImageElement>('img[data-art],img[data-unit]')) {
-    const { art: item, unit, stage } = img.dataset
-    const sprite = item ? art.items[Number(item)] : stage ? art.evolved(Number(unit), Number(stage)) : art.units[Number(unit)]
+  for (const img of root.querySelectorAll<HTMLImageElement>('img[data-art],img[data-unit],img[data-slime],img[data-golden]')) {
+    const { art: item, unit, stage, slime, golden } = img.dataset
+    const sprite = item ? art.items[Number(item)] : slime ? art.slimes[Number(slime)] : golden ? art.golden(Number(golden))
+      : stage ? art.evolved(Number(unit), Number(stage)) : art.units[Number(unit)]
     if (!urls.has(sprite)) urls.set(sprite, sprite.toDataURL())
     img.src = urls.get(sprite)!
   }
@@ -179,4 +181,8 @@ export function icon(i: number, cls = 'icon') {
 }
 export function portrait(i: number, stage = 0) {
   return `<img alt="" draggable="false" class="portrait" data-unit="${i}"${stage ? ` data-stage="${stage}"` : ''}>`
+}
+// A slime of another colour, and an enemy made of gold.
+export function tinted(kind: 'slime' | 'golden', i: number) {
+  return `<img alt="" draggable="false" class="portrait" data-${kind}="${i}">`
 }

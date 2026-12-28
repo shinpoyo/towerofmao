@@ -7,7 +7,10 @@ import {
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
-import { GEM, hydrateImages, icon, portrait } from './sprites.ts'
+import { guided, tasks } from './goals.ts'
+import type { Place, Prize } from './goals.ts'
+import { TROPHIES, standing } from './trophies.ts'
+import { BOOK, GEM, hydrateImages, icon, portrait, tinted } from './sprites.ts'
 import type { Art } from './sprites.ts'
 
 export const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -28,6 +31,13 @@ export function setAmount(node: Element, formatted: string) {
 function set(node: Element, name: string, value: string | number | boolean) {
   if (node.getAttribute(name) !== String(value)) node.setAttribute(name, String(value))
 }
+
+export const PRIZES: Record<Prize, { art: number, name: string }> = {
+  gold: { art: 6, name: 'ゴールド' },
+  gem: { art: GEM, name: '魔晶石' },
+  chest: { art: 2, name: '宝箱' },
+}
+export const prizeTag = (prize: Prize, amount: number, sign = '') => `${icon(PRIZES[prize].art)}<b>${sign}${fmt(amount)}</b>`
 
 function buy(action: string, i: number, gem = false) {
   return `<button class="buy" data-${action}="${i}">
@@ -61,6 +71,24 @@ function showStep(row: Element, effect: string, now: string, next: string) {
   row.querySelector('.step')!.classList.toggle('full', !next)
 }
 
+// The faces of the quests, in the order of QUESTS, and of the achievements.
+const flying = `<svg class="wings" viewBox="0 0 34 18" shape-rendering="crispEdges" aria-hidden="true"><use href="#sky-wing"/><use href="#sky-wing" transform="translate(34 0) scale(-1 1)"/></svg>${icon(2)}`
+const QUEST_FACES = [
+  portrait(8), portrait(1), icon(0), portrait(12), portrait(12), tinted('golden', 8), icon(4), icon(1), flying,
+]
+const TROPHY_FACES: Record<string, string> = {
+  floor: icon(8), kills: portrait(8), raids: portrait(12), golden: tinted('golden', 8), summons: portrait(1), colors: tinted('slime', 1),
+  stages: portrait(2, 1), pacts: icon(29), lives: icon(3), gold: icon(5), skies: flying, goals: icon(27), book: icon(BOOK),
+}
+
+function taskRow(action: 'quest' | 'trophy', key: string | number, face: string, text: string) {
+  return `<div class="row talent task">
+    <figure class="face">${face}</figure>
+    <div class="detail">${action === 'trophy' ? title(text) : `<span class="title">${text}</span>`}<span class="meter"><i></i><span class="num"></span></span></div>
+    <button class="buy" data-${action}="${key}"><span class="verb"></span><span class="price"></span></button>
+  </div>`
+}
+
 // The stylesheet decides which arrangement fits the screen. Only `sheet` lets the menu slide out of view.
 export type Layout = 'wide' | 'sheet' | 'split'
 
@@ -71,12 +99,19 @@ interface Hooks {
   companions: (previewIndex?: number) => void
   evolve: () => void
   chest: () => void
+  book: () => void
+  lead: (place: Place) => void
+  // Shows a reward that has just been collected with this button.
+  reward: (from: Element, prize: Prize, amount: number) => void
   click: () => void
   autoChanged: () => void
   folded: (closed: boolean) => void
   // The sheet hangs this many pixels below its place while a finger pulls it.
   pulled: (offset: number) => void
 }
+
+const TABS = 5
+const RECORDS = 4
 
 export class Menu {
   tab = 0
@@ -90,7 +125,10 @@ export class Menu {
   private rows = el('rows')
   private tools = el('tools')
   private roster: HTMLElement[] = []
-  private offsets = [0, 0, 0, 0]
+  private offsets = Array<number>(TABS).fill(0)
+  // Which list the last tab shows, and the day that it was made for.
+  private list: 'quests' | 'trophies' = 'quests'
+  private made = ''
   private seen = new Set<string>()
   private holding = 0
   private ordered = false
@@ -110,7 +148,7 @@ export class Menu {
       tab.addEventListener('keydown', e => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
         e.preventDefault()
-        const next = e.key === 'Home' ? 0 : e.key === 'End' ? 3 : (this.tab + (e.key === 'ArrowLeft' ? 3 : 1)) % 4
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? TABS - 1 : (this.tab + (e.key === 'ArrowLeft' ? TABS - 1 : 1)) % TABS
         this.open(next)
         el('tab-' + next).focus()
       })
@@ -124,6 +162,19 @@ export class Menu {
       if ((e.target as Element).closest('#evolution')) {
         this.hooks.click()
         this.hooks.evolve()
+        return
+      }
+      if ((e.target as Element).closest('#book')) {
+        this.hooks.click()
+        this.hooks.book()
+        return
+      }
+      const list = (e.target as Element).closest<HTMLElement>('[data-list]')?.dataset.list
+      if (list) {
+        this.hooks.click()
+        this.list = list as typeof this.list
+        this.rows.scrollTop = 0
+        this.open(RECORDS)
         return
       }
       if ((e.target as Element).closest('#next-ally')) {
@@ -230,6 +281,7 @@ export class Menu {
   show(index: number) {
     const closed = this.folded
     this.folded = false
+    if (index === RECORDS) this.findReady()
     this.open(index)
     if (closed) this.hooks.folded(false)
   }
@@ -247,6 +299,13 @@ export class Menu {
     this.rows.scrollTo({ top: this.rows.querySelector<HTMLElement>('.contracts')!.offsetTop })
   }
 
+  // The last tab opens with the list in which something waits to be collected.
+  private findReady() {
+    const s = this.game().s
+    const quests = tasks(s).some(t => t.state === 'ready'), trophies = TROPHIES.some(t => standing(s, t).state === 'ready')
+    if (quests !== trophies) this.list = quests ? 'quests' : 'trophies'
+  }
+
   private fold() {
     if (this.folded) return
     this.letGo()
@@ -258,7 +317,7 @@ export class Menu {
   private reveal() {
     document.body.classList.toggle('folded', this.folded)
     el('pane').inert = !this.shown
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < TABS; i++) {
       if (this.layout === 'sheet') set(el('tab-' + i), 'aria-expanded', this.shown && i === this.tab)
       else el('tab-' + i).removeAttribute('aria-expanded')
     }
@@ -335,6 +394,16 @@ export class Menu {
       const i = Number(d.bless)
       const { price } = contractQuote(s, i, this.contractBatch)
       if (!game.bless(i, this.contractBatch)) this.hooks.notify(price ? `魔晶石があと${fmt(price - s.gems)}個必要です` : '最高レベルです')
+    } else if (d.quest !== undefined) {
+      const task = game.claim(Number(d.quest))
+      if (task) this.hooks.reward(node, task.prize, task.amount)
+      else {
+        const { state, place } = tasks(s)[Number(d.quest)]
+        if (state === 'open') this.hooks.lead(place)
+      }
+    } else if (d.trophy !== undefined) {
+      const gems = game.collect(d.trophy)
+      if (gems) this.hooks.reward(node, 'gem', gems)
     } else if (d.openChest !== undefined) {
       this.hooks.click()
       this.hooks.chest()
@@ -358,7 +427,7 @@ export class Menu {
     this.letGo()
     this.offsets[this.tab] = this.rows.scrollTop
     this.tab = index
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < TABS; i++) {
       const tab = el('tab-' + i)
       set(tab, 'aria-selected', index === i)
       tab.tabIndex = index === i ? 0 : -1
@@ -412,7 +481,7 @@ export class Menu {
     if (index === 3) {
       const s = this.game().s
       this.tools.innerHTML = `<button id="evolution" aria-label="仲間を進化させる">${icon(GEM)}進化 <em id="gem-count"></em>${svg('chevron')}</button>
-        <button id="companions" aria-label="相棒図鑑を開く"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}体</em>${svg('chevron')}</button>`
+        <button id="companions" aria-label="相棒を選ぶ"><span id="travel-face"></span>相棒 <em>${familiarCount(s.stars)}体</em>${svg('chevron')}</button>`
       this.rows.innerHTML = `<div class="rebirth">
         <div class="forecast">
           <span class="gain" title="転生の星">★<b id="star-gain"></b></span>
@@ -430,6 +499,7 @@ export class Menu {
         </div>`).join('')
       set(this.rows, 'aria-label', '転生と相棒と永久契約')
     }
+    if (index === RECORDS) this.openRecords()
     this.roster = [...this.rows.querySelectorAll<HTMLElement>('.row')]
     hydrateImages(this.tools, this.art)
     hydrateImages(this.rows, this.art)
@@ -438,6 +508,30 @@ export class Menu {
     this.rows.scrollTo({ top: this.offsets[index], behavior: 'instant' })
     this.showMore()
     this.reveal()
+  }
+
+  // During the first goals, which come one by one above the summon button, only the achievements are listed.
+  private openRecords() {
+    const s = this.game().s, first = guided(s)
+    if (first) this.list = 'trophies'
+    this.made = this.recordsKey(s)
+    const choice = (list: string, name: string) => `<button data-list="${list}" aria-pressed="${this.list === list}">${name}<i hidden></i></button>`
+    this.tools.innerHTML = `${first ? '<span>実績</span>' : `<div class="lists">${choice('quests', 'デイリー')}${choice('trophies', '実績')}</div>`}
+      <button id="book">${icon(BOOK)}図鑑${svg('chevron')}<i hidden></i></button>`
+    if (this.list === 'quests') {
+      this.rows.innerHTML = tasks(s).map(t => taskRow('quest', t.slot, QUEST_FACES[s.daily[t.slot].id], t.text)).join('')
+      set(this.rows, 'aria-label', '今日のデイリー')
+    } else {
+      // What can be collected comes first, and what is complete last. The order holds as long as the list is open.
+      const rank = { ready: 0, open: 1, hidden: 1, done: 2 }
+      const sorted = TROPHIES.map(t => ({ ...t, rank: rank[standing(s, t).state] })).sort((a, b) => a.rank - b.rank)
+      this.rows.innerHTML = sorted.map(t => taskRow('trophy', t.key, TROPHY_FACES[t.key], t.text)).join('')
+      set(this.rows, 'aria-label', '実績')
+    }
+  }
+
+  private recordsKey(s: Progress) {
+    return guided(s) ? 'first' : s.day + this.list
   }
 
   badge(index: number, on = true) {
@@ -484,6 +578,16 @@ export class Menu {
       this.badge(tab, names.some(name => !this.seen.has(name)))
     })
     this.badge(2, s.chests > 0)
+    const quests = !guided(s) && tasks(s).some(t => t.state === 'ready'), trophies = TROPHIES.some(t => standing(s, t).state === 'ready')
+    this.badge(RECORDS, quests || trophies)
+    if (this.tab === RECORDS) {
+      const marks = { quests, trophies }
+      for (const button of this.tools.querySelectorAll<HTMLElement>('[data-list]')) {
+        const list = button.dataset.list as typeof this.list
+        button.querySelector('i')!.hidden = !marks[list] || list === this.list
+      }
+      el('book').querySelector('i')!.hidden = !s.news.length
+    }
     // Gems ask for attention when more of them have arrived, not for as long as some are left.
     const wealth = 'gems' + s.gems
     if (this.tab === 3 && this.shown) this.seen.add(wealth)
@@ -548,6 +652,44 @@ export class Menu {
     })
   }
 
+  private updateRecords(s: Progress) {
+    // At midnight, and after the last of the first goals, there is another list.
+    if (this.made !== this.recordsKey(s)) {
+      this.open(RECORDS)
+      return
+    }
+    const paint = (row: Element, have: number, need: number, share: number, state: string, prize: Prize, amount: number, open: string) => {
+      const button = row.querySelector('.buy')!, price = button.querySelector<HTMLElement>('.price')!
+      const name = row.querySelector('.title')!.firstChild!.textContent!, done = state === 'done' || state === 'paid'
+      row.classList.toggle('ready', state === 'ready')
+      row.classList.toggle('done', done)
+      setText(row.querySelector('.meter span')!, `${fmt(have)}/${fmt(need)}`)
+      row.querySelector<HTMLElement>('.meter i')!.style.transform = `scaleX(${share.toFixed(3)})`
+      const verb = done ? '達成' : state === 'ready' ? '受け取る' : open
+      set(button, 'aria-disabled', done || state === 'open' && !open)
+      set(button, 'aria-label', `${name}　${fmt(have)}/${fmt(need)}　${done ? verb : `${verb}　報酬 ${PRIZES[prize].name} ${fmt(amount)}`}`)
+      setText(button.querySelector('.verb')!, verb)
+      price.hidden = done
+      const tag = prize + amount
+      if (price.dataset.prize !== tag) {
+        price.dataset.prize = tag
+        price.innerHTML = prizeTag(prize, amount)
+        hydrateImages(price, this.art)
+      }
+    }
+    if (this.list === 'quests') {
+      tasks(s).forEach((t, i) => paint(this.roster[i], t.done, t.need, t.done / t.need, t.state, t.prize, t.amount, '挑戦'))
+      return
+    }
+    for (const row of this.roster) {
+      const key = row.querySelector<HTMLElement>('.buy')!.dataset.trophy
+      const { have, need, share, state, gems, taken } = standing(s, TROPHIES.find(t => t.key === key)!)
+      row.hidden = state === 'hidden'
+      setText(row.querySelector('.level b')!, taken)
+      paint(row, have, need, share, state, 'gem', gems, '')
+    }
+  }
+
   update() {
     const s = this.game().s
     this.offers(s)
@@ -605,6 +747,7 @@ export class Menu {
         })
         break
       }
+      case RECORDS: this.updateRecords(s); break
     }
   }
 

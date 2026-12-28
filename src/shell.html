@@ -20,6 +20,13 @@
     <symbol id="icon-close" viewBox="0 0 24 24"><path d="M4 2h2v2h2v2h2v2h4V6h2V4h2V2h2v2h2v2h-2v2h-2v2h-2v4h2v2h2v2h2v2h-2v2h-2v-2h-2v-2h-2v-2h-4v2H8v2H6v2H4v-2H2v-2h2v-2h2v-2h2v-4H6V8H4V6H2V4h2z"/></symbol>
     <symbol id="sword" viewBox="0 0 16 16"><path fill="#b4bed2" d="M11 1h4v5h-2v2h-2v2H9v2H6V8h2V6h2V4h1z"/><path fill="#f7fbff" d="M12 1h3v1h-1v2h-2v2h-2v2H8v1H7V7h2V5h2V3h1z"/><path fill="#aa6949" d="M1 14h2v-3h2v-1h1v2H5v2H3v2H1z"/><path fill="#f9c26f" d="M3 7h2v2h2v2h2v2h1v2H8v-2H6v-2H4V9H3z"/></symbol>
     <symbol id="clock" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4 1h8v1h2v2h1v8h-1v2h-2v1H4v-1H2v-2H1V4h1V2h2zM5 3v1H4v1H3v6h1v1h1v1h6v-1h1v-1h1V5h-1V4h-1V3z"/><path d="M7 4h2v4h2v2H7z"/></symbol>
+    <defs>
+      <g id="sky-wing">
+        <path fill="#241339" d="M0 1h4v1h3v1h2v1h3v1h1v10H8v-1H5v-1H3v-2H2V9H1V6H0z"/>
+        <path fill="#8edafd" d="M1 2h3v1h3v1h2v1h3v9H8v-1H5v-1H4v-2H3V8H2V6H1z"/>
+        <path fill="#fffdea" d="M1 2h3v1h3v1h2v1h3v5H9V8H6V7H4V6H2V5H1zM3 8h2v1h3v1h2v2H7v-1H5v-1H3z"/>
+      </g>
+    </defs>
     <symbol id="chevron" viewBox="0 0 16 10"><path d="M0 0h4v2h2v2h4V2h2V0h4v4h-2v2h-2v2h-2v2H6V8H4V6H2V4H0z"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M2 2h8v3H5v5H2zM14 2h8v8h-3V5h-5zM2 14h3v5h5v3H2zM19 14h3v8h-8v-3h5z"/></symbol>
     <symbol id="shrink" viewBox="0 0 24 24"><path d="M7 2h3v8H2V7h5zM14 2h3v5h5v3h-8zM2 14h8v8H7v-5H2zM14 14h8v3h-5v5h-3z"/></symbol>
@@ -69,12 +76,7 @@
         <div class="sky-route">
           <button id="sky-chest" hidden aria-label="飛ぶ宝箱からゴールドを受け取る">
             <svg viewBox="0 0 34 18" shape-rendering="crispEdges" aria-hidden="true">
-              <g id="sky-wing">
-                <path fill="#241339" d="M0 1h4v1h3v1h2v1h3v1h1v10H8v-1H5v-1H3v-2H2V9H1V6H0z"/>
-                <path fill="#8edafd" d="M1 2h3v1h3v1h2v1h3v9H8v-1H5v-1H4v-2H3V8H2V6H1z"/>
-                <path fill="#fffdea" d="M1 2h3v1h3v1h2v1h3v5H9V8H6V7H4V6H2V5H1zM3 8h2v1h3v1h2v2H7v-1H5v-1H3z"/>
-              </g>
-              <use href="#sky-wing" transform="translate(34 0) scale(-1 1)"/>
+              <use href="#sky-wing"/><use href="#sky-wing" transform="translate(34 0) scale(-1 1)"/>
             </svg>
             <img draggable="false" data-art="2" alt="">
             <img draggable="false" data-art="6" alt="">
@@ -83,10 +85,10 @@
       </div>
       <div class="actions">
         <button id="quest" class="quest" hidden>
+          <span id="quest-pips" class="pips" aria-hidden="true"></span>
           <span id="quest-text"></span><b id="quest-count"></b><span id="quest-prize" class="quest-prize"></span>
           <span class="quest-bar"><i id="quest-fill"></i></span>
         </button>
-        <span id="quest-gain" class="quest-prize" aria-hidden="true"></span>
         <button class="quick frame" id="spell-0" data-cast="0" aria-label="魔王の怒りを発動" aria-keyshortcuts="1">
           <img draggable="false" data-art="4" alt=""><span class="quick-gauge"></span><span class="quick-time"></span><span class="quick-name"><span class="long">魔王の</span>怒り</span>
         </button>
@@ -121,6 +123,9 @@
         <button id="tab-3" data-tab="3" role="tab" aria-controls="pane" aria-selected="false" tabindex="-1">
           <img draggable="false" alt="" data-art="3"><span>転生</span><i hidden></i>
         </button>
+        <button id="tab-4" data-tab="4" role="tab" aria-controls="pane" aria-selected="false" tabindex="-1">
+          <img draggable="false" alt="" data-art="40"><span>記録</span><i hidden></i>
+        </button>
       </div>
       <div id="pane" role="tabpanel" aria-labelledby="tab-0">
         <div class="toolbar">
@@ -143,6 +148,7 @@
     <div id="dialog-body"></div>
   </dialog>
   <div id="toast" role="status" hidden></div>
+  <span id="gain" class="quest-prize" aria-hidden="true"></span>
   <input type="file" id="reader" accept=".json,application/json" hidden>
   <noscript>このゲームを遊ぶには、ブラウザのJavaScriptを有効にしてください。</noscript>
   <script>/* SCRIPTS */</script>

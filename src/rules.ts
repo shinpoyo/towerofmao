@@ -300,10 +300,20 @@ export function skyTime(seconds: number) {
   const time = Math.round(seconds * 1000) / 1000
   return { flight: Math.floor(time / SKY_PERIOD), elapsed: time % SKY_PERIOD }
 }
+// How long until the next chest flies by, in seconds of play.
+export const skyWait = (seconds: number) => SKY_PERIOD - skyTime(seconds).elapsed
 export const COOLDOWN = [55, 70]
 export const DURATION = [12, 18]
 export const BATCHES = [1, 10, 100, Infinity]
 export const batchName = (n: number) => n === Infinity ? 'MAX' : `×${n}`
+
+// A quest of the day: its place in the list of all quests, and how far it has come.
+export interface Daily {
+  id: number
+  need: number
+  done: number
+  paid: boolean
+}
 
 export interface Progress {
   version: 2
@@ -336,6 +346,19 @@ export interface Progress {
   woundTime: number
   // Place of a golden enemy on this floor, or -1.
   golden: number
+  // For the book: every defender beaten (in the order of FOES), every coloured slime called and every ally sent out,
+  // and the pages that nobody has looked at yet.
+  slain: number[]
+  called: number[]
+  sent: number[]
+  news: string[]
+  // Golden enemies beaten and flying chests caught.
+  gilded: number
+  skies: number
+  // The day whose quests these are, and how many steps of each achievement have paid out.
+  day: number
+  daily: Daily[]
+  trophies: Record<string, number>
   blessings: number[]
   active: number[]
   cooldown: number[]
@@ -356,6 +379,18 @@ export interface Progress {
 const squads = [[8,8], [8,9], [8,8,10], [11,9], [8,10,9], [11,8], [8,9,9], [11,10,8], [11,10,11]]
 const highSquads = squads.map(group => group.map(i => i + 16))
 const bossSquads = [[12],[13],[14],[15],[28],[29],[30],[31],[56],[57],[58],[59],[60],[61],[62],[63]]
+
+// Everybody who defends the tower: the eight kinds in its squads, then the bosses. Saves count them in this order.
+export const FOES = [
+  { name: '見習い騎士', sprite: 8 }, { name: '森の弓使い', sprite: 9 }, { name: '白の僧侶', sprite: 10 }, { name: '赤盾の騎士', sprite: 11 },
+  { name: '青盾の騎士', sprite: 24 }, { name: 'エルフの弓使い', sprite: 25 }, { name: '星の魔法使い', sprite: 26 }, { name: '聖騎士', sprite: 27 },
+  ...BOSS_NAMES.map((name, i) => ({ name, sprite: bossSquads[i][0] })),
+]
+const GUARDS = FOES.length - BOSS_NAMES.length
+const foeOf = new Map(FOES.map((foe, i) => [foe.sprite, i]))
+export function foeIndex(sprite: number) {
+  return foeOf.get(sprite)!
+}
 
 export function bossIndex(floor: number) {
   return floor === SUMMIT ? BOSS_NAMES.length - 1 : (floor / 10 - 1) % BOSS_NAMES.length
@@ -430,6 +465,20 @@ export function opponents(s: Progress, floor = s.floor): readonly number[] {
   return floor === raidFloor(s) ? bossSquads[s.raids % bossSquads.length] : formation(floor)
 }
 
+// Whom a game without a book must have beaten: every squad below its best floor, and the strong enemies in their order.
+export function provenVictims(s: Progress) {
+  const slain = FOES.map(() => 0)
+  const climb = (floors: number, times: number) => {
+    for (let floor = 1; times && floor <= floors; floor++) for (const sprite of formation(floor)) slain[foeIndex(sprite)] += times
+  }
+  climb(SUMMIT, Math.floor(s.best / SUMMIT))
+  climb(s.best % SUMMIT, 1)
+  bossSquads.forEach((_, i) => {
+    slain[GUARDS + i] += Math.floor(s.raids / bossSquads.length) + Number(i < s.raids % bossSquads.length)
+  })
+  return slain
+}
+
 // best counts cleared floors across towers. Reaching a floor is not the same as beating it.
 export function clearedBefore(s: Progress, floor = s.floor) {
   return (s.tower - 1) * SUMMIT + floor <= s.best
@@ -464,6 +513,8 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
     levels: UNITS.map((_, i) => Number(i < 2)), magic: MAGIC.map(() => 0), relics: Array(RELICS.length).fill(0), chests: 0,
     glow: -1, skyClaim: 0, evolved: UNITS.map(() => 0), met: UNITS.map((_, i) => Number(i < 2)), goal: 0, tally: 0,
     laps: 0, raids: 0, morale: 0, woundHp: 0, woundTime: 0, golden: -1,
+    slain: FOES.map(() => 0), called: SLIME_VARIANTS.map(() => 0), sent: UNITS.map(() => 0), news: [], gilded: 0, skies: 0,
+    day: 0, daily: [], trophies: {},
     blessings: [0, 0, 0], active: [0, 0], cooldown: [0, 0],
     gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, familiar: -1, tower: 1,
     kills: 0, summons: 0, earned: 0, seconds: 0, seed,

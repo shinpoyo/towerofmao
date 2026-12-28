@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Game } from '../src/game.ts'
-import { RETURNING, goalAmount, goalAt, goalDone } from '../src/goals.ts'
+import { RETURNING, guided, tasks } from '../src/goals.ts'
 import {
-  EVOLVE_COSTS, LATE_EVOLVE_STEP, LEVEL_CAP, STAGES, STAGE_MULT, STONE_TO_GEMS, SUMMIT, UNITS, bondPower, enemyLife,
-  evolveCost, formation, freshGame, isKnownUnit, rebirthGems, shopOrder, stagePower, unitCost, unitName, unitPower,
+  EVOLVE_COSTS, LATE_EVOLVE_STEP, LEVEL_CAP, STAGES, STAGE_MULT, STONE_TO_GEMS, UNITS, bondPower, enemyLife, evolveCost,
+  formation, freshGame, isKnownUnit, rebirthGems, stagePower, unitCost, unitName, unitPower,
 } from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
 
@@ -133,55 +133,14 @@ test('the first goals follow a new game, pay once and lead to the first evolutio
   for (const i of [16, 3, 17, 4]) assert.ok(g.train(i))
   assert.ok(g.claim())
   assert.equal(g.s.gems, beforeHire + EVOLVE_COSTS[0])
-  assert.equal(goalAt(g.s.goal).place, 'evolve')
+  assert.equal(tasks(g.s)[0].place, 'evolve')
+  assert.ok(guided(g.s))
   assert.ok(g.evolve(1) && g.claim())
+  assert.equal(guided(g.s), false, 'from here on every day brings its own quests')
   assert.equal(g.s.gems, beforeHire)
   assert.equal(g.s.chests, 2)
   assert.deepEqual(paid, ['gold', 'gold', 'gem', 'gem', 'gem', 'gem', 'gem', 'gem', 'chest', 'gem', 'chest'])
   assert.deepEqual(restored(g.s), g.s)
-})
-
-test('after the first goals ten more repeat for good, count from their start and stay within reach', () => {
-  const start = RETURNING + 3
-  for (let n = 0; n < 5000; n++) {
-    const goal = goalAt(n)
-    assert.ok(goal.text.length <= 11 && goal.need >= 1 && goal.need <= 300)
-    assert.equal(!goal.deed, !!goal.have)
-    if (n >= start) assert.ok(goal.deed)
-  }
-  const cycle = Array.from({ length: 10 }, (_, k) => goalAt(start + k))
-  assert.equal(cycle.filter(g => g.prize === 'gem' && g.mult).length, 1)
-  assert.equal(cycle.filter(g => g.prize === 'chest').length, 1)
-  assert.ok(goalAt(start + 10).need > goalAt(start).need)
-  // Whoever is stuck in front of a boss can finish the whole round on the floors right below it.
-  const g = new Game(progress(50, { goal: start, gold: 0, levels: UNITS.map(u => !u.stars && u.hire < 4e5 ? 42 : 0) }))
-  const army = shopOrder(g.s).filter(i => g.s.levels[i])
-  let seconds = 0
-  for (; g.s.goal < start + 10 && seconds < 3600; seconds++) {
-    g.summon()
-    g.cast(0)
-    g.cast(1)
-    for (const i of army) g.train(i)
-    g.claim()
-    for (let i = 0; i < 4; i++) {
-      if (g.s.floor === 50) g.moveFloor(46)
-      g.advance(0.25)
-    }
-    assert.ok(goalDone(g.s) <= goalAt(g.s.goal).need)
-  }
-  assert.ok(seconds < 1500, `goal ${g.s.goal - start} after ${seconds} seconds`)
-  assert.equal(g.s.reached, 50)
-  assert.ok(g.s.gems >= EVOLVE_COSTS[0] + 8)
-  assert.equal(g.s.chests, 1)
-})
-
-test('gem rewards follow the best floor ever reached, whatever the current floor is', () => {
-  const s = progress(5, { goal: RETURNING + 3, best: 1000, rebirths: 1, stars: 200, familiar: 0 })
-  assert.equal(goalAmount(s), 200)
-  assert.equal(goalAmount({ ...s, best: 30 }), 1)
-  assert.equal(goalAmount({ ...s, goal: RETURNING }), EVOLVE_COSTS[0])
-  assert.equal(goalAmount({ ...s, goal: RETURNING + 12 }), 1000)
-  assert.equal(goalAmount({ ...s, best: 30, goal: RETURNING + 12 }), EVOLVE_COSTS[0])
 })
 
 test('legacy saves with evolution stones or from before evolution convert into gems once', () => {
@@ -191,7 +150,10 @@ test('legacy saves with evolution stones or from before evolution convert into g
   assert.equal(converted.gems, 40 + 4 * STONE_TO_GEMS)
   assert.deepEqual(restored(converted), converted, 'migrated saves never convert stones twice')
 
-  const added = ['evolved', 'met', 'goal', 'tally', 'laps', 'raids', 'morale', 'woundHp', 'woundTime', 'golden']
+  const added = [
+    'evolved', 'met', 'goal', 'tally', 'laps', 'raids', 'morale', 'woundHp', 'woundTime', 'golden',
+    'slain', 'called', 'sent', 'news', 'gilded', 'skies', 'day', 'daily', 'trophies',
+  ]
   const older = s => {
     const copy = structuredClone(s)
     for (const key of added) delete copy[key]
@@ -219,11 +181,11 @@ test('legacy saves with evolution stones or from before evolution convert into g
 })
 
 test('impossible legacy stones, stages and goals cannot enter the game', () => {
-  const s = progress(41, { gems: 30, goal: 15, tally: 2 })
+  const s = progress(41, { gems: 30, goal: 4, tally: 1 })
   assert.deepEqual(restored(s), s)
   for (const patch of [
     { stones: -1 }, { stones: 0.5 }, { stones: Infinity }, { evolved: [] }, { evolved: UNITS.map(() => -1) },
-    { met: UNITS.map(() => 2) }, { met: undefined }, { goal: -1 }, { goal: 1.5 }, { tally: 31 }, { tally: undefined },
+    { met: UNITS.map(() => 2) }, { met: undefined }, { goal: -1 }, { goal: 1.5 }, { tally: 2 }, { tally: undefined },
   ]) assert.equal(restored({ ...s, ...patch }), undefined, JSON.stringify(patch))
   assert.equal(formation(41).length > s.target, true)
 })

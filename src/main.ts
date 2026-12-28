@@ -2,9 +2,11 @@ import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, UNLOCKS, WORLD_NAMES, bossIndex,
-  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPercent, spellDuration, spellFacts, spellRest, unitName, world,
+  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPercent, skyWait, spellDuration, spellFacts, spellRest, timeText,
+  unitName, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
+import { guided, tasks } from './goals.ts'
 import type { Place } from './goals.ts'
 import { encode, newOptions, readSave, writeSave } from './save.ts'
 import type { Snapshot } from './save.ts'
@@ -13,7 +15,7 @@ import { Scene } from './scene.ts'
 import type { Cover } from './scene.ts'
 import { hydrateImages, loadArt, icon, portrait } from './sprites.ts'
 import { Menu, el, setAmount, setText } from './menu.ts'
-import { Dialogs } from './dialog.ts'
+import { Dialogs, lateText } from './dialog.ts'
 import { Hint } from './hint.ts'
 import { Quest } from './quest.ts'
 import { Embers } from './embers.ts'
@@ -21,6 +23,12 @@ import { updateSkyChest } from './sky.ts'
 
 // After this many slimes everybody knows how to call them. The button then tells them apart from the allies instead.
 const SCHOOLING = 50
+
+// Quests change at midnight, by the clock of the device.
+function localDay() {
+  const now = new Date()
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5
+}
 
 async function boot() {
   const art = await loadArt()
@@ -66,6 +74,9 @@ async function boot() {
     companions: index => sheet.companions(index),
     evolve: () => sheet.evolve(),
     chest: () => sheet.chest(),
+    book: () => sheet.book(),
+    lead: place => lead(place),
+    reward: (from, prize, amount) => quest.rise(from, prize, amount),
     autoChanged: () => {
       toast(game.s.autoTrain ? '10秒ごとに所持金の半分まで自動で雇用・強化します' : '自動強化をオフにしました')
       save()
@@ -78,6 +89,8 @@ async function boot() {
     pulled: follow,
   })
   const quest = new Quest(() => game, art, options, lead)
+  // Whether the goal hangs over the tower, as far as the camera knows.
+  let hung = false
   const hint = new Hint()
   const embers = new Embers(document.querySelector<HTMLCanvasElement>('.sky-dust')!)
   game.emit = react
@@ -166,7 +179,11 @@ async function boot() {
           beckon(el('floor-down'))
           toast(left ? `下の階を${left}つ突破すると強敵が現れます` : '下の階に強敵がいます')
         }
+        break
       }
+      case 'sky':
+        if (game.skyPhase >= 0) beckon(el('sky-chest'))
+        else toast(`あと${timeText(skyWait(s.seconds))}で飛んできます`)
     }
   }
 
@@ -210,9 +227,17 @@ async function boot() {
     lastSaved = stamp
   }
 
+  // Fetches the quests of a new day. Returns what the day before still had to pay.
+  function newDay() {
+    const late = lateText(game.today(localDay()))
+    if (late) save()
+    return late
+  }
+
   function returnFromAbsence(seconds: number) {
-    const earned = game.offline(seconds)
-    if (seconds >= 60 && earned > 0 && !sheet.sheet.open) sheet.offline(seconds, earned)
+    const earned = game.offline(seconds), late = newDay()
+    if (seconds >= 60 && earned > 0 && !sheet.sheet.open) sheet.offline(seconds, earned, late)
+    else if (late) toast('前回のデイリー　' + late)
     else if (seconds >= 10 && earned > 0) toast(`放置収入 +${fmt(earned)} G`)
   }
 
@@ -301,10 +326,11 @@ async function boot() {
       }
       case 'evolve': save(); break
       case 'goal':
-        quest.celebrate(event.prize, event.amount)
         if (event.prize === 'chest') popChest()
+        if (!guided(s) && s.daily.length && tasks(s).every(t => t.state === 'paid')) toast('今日のデイリー完了！')
         save()
         break
+      case 'trophy': save(); break
       case 'raid':
         if (event.gained) toast(`強敵撃破！ 次のボスへの攻撃 +${s.morale * MORALE_PCT}%`)
         break
@@ -456,9 +482,13 @@ async function boot() {
       b.setAttribute('aria-label', `${MAGIC[i].name}　${effect} ${power}　持続 ${lasts}　再使用待ち ${rests}　${standing(i)}`)
     }
     hint.update()
-    const hung = quest.chip.hidden
+    const late = newDay()
+    if (late) toast('前回のデイリー　' + late)
     quest.update()
-    if (hung !== quest.chip.hidden) follow()
+    if (hung === quest.chip.hidden) {
+      hung = !hung
+      follow()
+    }
     menu.update()
   }
 

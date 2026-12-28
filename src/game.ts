@@ -1,15 +1,16 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
   GOLDEN_GOLD, LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  bossMagicMult, bounty, canEvolve, canHire, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, freshGame,
+  bossMagicMult, bounty, canEvolve, canHire, clearedBefore, contractQuote, critChance, evolveCost, familiarCount, floorAbove, foeIndex, freshGame,
   frontierLife, garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
   pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, rebirthStars, relicFloor, relicPercent,
   relicPower, repeatChestChance, skyTime, spawnPeriod, spellCost, spellDuration, spellRest, stamina, startingGold, swings,
   travelFactor, unitCost, unitPower, variantChance,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
-import { goalAmount, goalAt, goalDone } from './goals.ts'
-import type { Deed, Prize } from './goals.ts'
+import { GUIDE, QUESTS, guided, questsOf, tasks } from './goals.ts'
+import type { Deed, Prize, Task } from './goals.ts'
+import { TROPHIES, standing } from './trophies.ts'
 
 export interface Fighter {
   id: number
@@ -42,6 +43,7 @@ export type GameEvent =
   | { type: 'upgrade', index: number, from: number }
   | { type: 'evolve', index: number, stage: number }
   | { type: 'goal', prize: Prize, amount: number }
+  | { type: 'trophy', gems: number }
   | { type: 'raid', floor: number, won: boolean, gained: boolean }
   | { type: 'golden', x: number }
   | { type: 'record', floor: number }
@@ -101,23 +103,60 @@ export class Game {
   }
 
   private did(deed: Deed, times = 1) {
-    const goal = goalAt(this.s.goal)
-    if (goal.deed === deed) this.s.tally = Math.min(goal.need, this.s.tally + times)
+    const s = this.s
+    if (guided(s)) {
+      const { need, deed: wanted } = GUIDE[s.goal]
+      if (wanted === deed) s.tally = Math.min(need, s.tally + times)
+    } else for (const quest of s.daily) {
+      if (QUESTS[quest.id].deed === deed) quest.done = Math.min(quest.need, quest.done + times)
+    }
   }
 
-  // Hands out the reward of a finished goal and moves on to the next one.
-  claim() {
+  // Hands out the reward of a finished goal or quest: the one in the given place, or the first one that is ready.
+  claim(slot?: number): Task | false {
     const s = this.s
-    const { need, prize } = goalAt(s.goal)
-    if (goalDone(s) < need) return false
-    const amount = goalAmount(s)
+    const task = tasks(s).find(t => t.state === 'ready' && (slot === undefined || t.slot === slot))
+    if (!task) return false
+    this.settle(task)
+    this.emit({ type: 'goal', prize: task.prize, amount: task.amount })
+    return task
+  }
+
+  private settle({ slot, prize, amount }: Task) {
+    const s = this.s
     if (prize === 'gold') this.earn(amount)
     else if (prize === 'gem') s.gems += amount
     else s.chests += amount
+    if (guided(s)) s.tally = 0
+    else s.daily[slot].paid = true
     s.goal++
-    s.tally = 0
-    this.emit({ type: 'goal', prize, amount })
-    return true
+  }
+
+  // A new day brings new quests. Whatever was finished before is paid out, even if nobody came to collect it.
+  today(day: number) {
+    const s = this.s, late = { gems: 0, chests: 0 }
+    if (guided(s) || s.day === day) return late
+    for (const task of tasks(s)) {
+      if (task.state !== 'ready') continue
+      this.settle(task)
+      if (task.prize === 'gem') late.gems += task.amount
+      else late.chests += task.amount
+    }
+    s.daily = questsOf(s, day)
+    s.day = day
+    return late
+  }
+
+  // Collects every step of an achievement that has been reached.
+  collect(key: string) {
+    const s = this.s, trophy = TROPHIES.find(t => t.key === key)
+    if (!trophy) return 0
+    const { state, reached, gems } = standing(s, trophy)
+    if (state !== 'ready') return 0
+    s.trophies[key] = reached
+    s.gems += gems
+    this.emit({ type: 'trophy', gems })
+    return gems
   }
 
   evolve(index: number) {
@@ -138,6 +177,8 @@ export class Game {
       id: ++this.serial, kind, variant, x: 0.15, age: 0, attacks, wait: 0, swing: 0,
     }
     this.army.push(u)
+    if (kind) this.s.sent[kind]++
+    else if (variant && !this.s.called[variant]++) this.s.news.push('slime' + variant)
     this.emit({ type: 'spawn', kind, variant, x: u.x })
     return u
   }
@@ -163,6 +204,8 @@ export class Game {
     this.s.skyClaim = skyTime(this.s.seconds).flight
     const gold = Math.ceil(3 * bounty(this.s.floor) * goldMultiplier(this.s, false))
     this.earn(gold)
+    this.s.skies++
+    this.did('sky')
     return gold
   }
 
@@ -209,6 +252,7 @@ export class Game {
 
   private join(index: number) {
     this.arrival[index] = 0
+    if (!this.s.met[index]) this.s.news.push('ally' + index)
     this.s.met[index] = 1
   }
 
@@ -253,6 +297,7 @@ export class Game {
     this.start()
     this.s.gold -= cost
     this.s.magic[index]++
+    this.did('learn')
     this.refresh()
     this.emit({ type: 'upgrade', index: index + UNITS.length, from: this.s.magic[index] - 1 })
     return true
@@ -312,6 +357,7 @@ export class Game {
     const prior = relic === DEEP.hammer ? opponentLife(s) : 0
     const boss = prior && s.woundHp ? frontierLife(s) : 0
     const level = ++s.relics[relic]
+    if (first) s.news.push('relic' + relic)
     if (s.rebirths && s.glow < 0 && first && relic === 0) s.glow = relic
     if (prior) {
       // Keep the fraction of health left, even on a damaged boss parked above the army.
@@ -348,8 +394,11 @@ export class Game {
       relics: old.relics.slice(), chests: old.chests + chests, blessings: old.blessings.slice(), best: old.best, earned: old.earned,
       seconds: old.seconds, summons: old.summons, kills: old.kills, raids: old.raids,
       evolved: old.evolved.slice(), met: old.met.slice(), goal: old.goal, tally: old.tally,
+      slain: old.slain.slice(), called: old.called.slice(), sent: old.sent.slice(), news: old.news.slice(),
+      gilded: old.gilded, skies: old.skies, day: old.day, daily: old.daily.map(q => ({ ...q })), trophies: { ...old.trophies },
       gold: startingGold(old.rebirths + 1),
     }
+    for (let i = familiarCount(old.stars); i < familiarCount(this.s.stars); i++) this.s.news.push('pal' + i)
     const owned = RELICS.map((_, i) => i).filter(i => !RELICS[i].cap && old.relics[i])
     const candidates = owned.length > 1 ? owned.filter(i => i !== old.glow) : owned
     if (candidates.length) this.s.glow = candidates[Math.floor(this.random() * candidates.length)]
@@ -444,6 +493,12 @@ export class Game {
     s.kills++
     this.did('kill')
     if (boss) this.did('boss')
+    if (golden) {
+      s.gilded++
+      this.did('golden')
+    }
+    const foe = foeIndex(opponents(s)[target])
+    if (!s.slain[foe]++) s.news.push('foe' + foe)
     this.emit({ type: 'defeat', floor, target, x, value: reward, golden })
     if (target + 1 < squad) {
       s.target++

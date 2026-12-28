@@ -1,5 +1,5 @@
 /* The companion shortcut stays in the wallet, leaving the full height of the tower playable. */
-#expedition, #companions, #evolution, #next-ally {
+#expedition, #companions, #evolution, #next-ally, #book {
   display: flex; justify-content: center; align-items: center; gap: 7px; white-space: nowrap; min-height: 34px;
   background: #302540; border: 2px solid #725388; border-radius: 4px; color: #eee2ff; padding: 0 9px;
 }
@@ -7,8 +7,9 @@
 #expedition img { width: 34px; height: 34px; }
 #companions img { width: 27px; height: 27px; }
 #evolution img { width: 23px; height: 23px; }
-#companions svg, #evolution svg, #next-ally svg { color: var(--sun); width: 11px; height: 9px; }
-#companions svg, #evolution svg { transform: rotate(-90deg); }
+#book img { width: 27px; height: 27px; }
+#companions svg, #evolution svg, #next-ally svg, #book svg { color: var(--sun); width: 11px; height: 9px; }
+#companions svg, #evolution svg, #book svg { transform: rotate(-90deg); }
 #travel-face[data-show="-1"] { filter: grayscale(.85); opacity: .76; }
 #next-ally { font-size: 14px; }
 #next-ally em, #evolution em { font: 21px/1 var(--num); }
@@ -82,6 +83,12 @@
   box-shadow: inset 0 0 0 1.5px #6e5887, 0 2px 0 #0c081a;
 }
 .quest:after { content: ''; position: absolute; inset: -8px 0 -7px; }
+/* The quests of the day: collected, in sight, still to come. */
+.pips { display: flex; gap: 3px; margin-right: -2px; }
+.pips:empty { display: none; }
+.pips i { width: 6px; height: 6px; background: #54456b; }
+.pips .now { background: #ffc45c; }
+.pips .paid { background: #6fe0a4; }
 #quest-count { color: #ffde8b; font: 21px/1 var(--num); letter-spacing: .02em; }
 .quest-prize { display: inline-flex; align-items: center; gap: 4px; color: #fff2c4; }
 .quest-prize img { width: 21px; height: 21px; }
@@ -95,17 +102,70 @@
 }
 .quest.ready #quest-count { color: #fff6cf; font: 700 15px/1 var(--font); letter-spacing: .04em; }
 .quest.ready .quest-bar { display: none; }
+.quest.ready .pips i { background: #8a4a27; }
+.quest.ready .pips .now { background: #fff6cf; }
+.quest.ready .pips .paid { background: #a9f0c4; }
 /* A finished goal breathes a few times and then keeps its golden colour until the reward is taken. */
 .quest.ready:before {
   content: ''; position: absolute; inset: 0; border-radius: 5px; background: #fff3b0; opacity: 0; animation: quest-breath 1.5s ease-in-out 4;
 }
 @keyframes quest-breath { 50% { opacity: .26; } }
-#quest-gain {
-  position: absolute; z-index: 2; bottom: calc(100% + 12px); inset-inline: 0; margin-inline: auto; width: max-content; opacity: 0; pointer-events: none;
-  text-shadow: 0 2px #180d28, 1px 0 #180d28, -1px 0 #180d28;
+#gain {
+  position: fixed; z-index: 9; width: max-content; opacity: 0; pointer-events: none; text-shadow: 0 2px #180d28, 1px 0 #180d28, -1px 0 #180d28;
 }
-#quest-gain img { width: 27px; height: 27px; }
-#quest-gain b { font-size: 30px; color: #fff3b8; }
+#gain img { width: 27px; height: 27px; }
+#gain b { font-size: 30px; color: #fff3b8; }
+
+/* Quests of the day and achievements. */
+.lists { display: flex; gap: 6px; }
+.lists button, .chapters button {
+  height: 34px; padding: 0 11px; white-space: nowrap; font-size: 15px; font-weight: 700;
+  background: #312b44; color: #bbb4d0; border: 2px solid #554869; border-radius: 4px; text-shadow: 1px 1px #161020;
+}
+.lists [aria-pressed=true], .chapters [aria-pressed=true] { background: #574032; color: #ffdd7f; border-color: #f1b858; }
+.lists i, .chapters i, #book i { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; background: #ff5a67; box-shadow: 0 0 0 2px #7a2331; }
+.meter { position: relative; width: 100%; max-width: 230px; height: 18px; background: #0b0917; border-radius: 3px; box-shadow: inset 0 0 0 1px #45385a; overflow: hidden; }
+.meter i { position: absolute; inset: 2px; background: linear-gradient(#a97fd0 50%, #8359ad 50%); transform-origin: left; transition: transform 180ms var(--ease); }
+.meter .num { position: absolute; inset: 0; display: grid; place-items: center; font-size: 17px; line-height: 1; color: #fff6df; text-shadow: 1px 1px #150e21, -1px 1px #150e21, 1px -1px #150e21, -1px -1px #150e21; }
+.task.ready { background: linear-gradient(100deg,#5b3954,#392847); box-shadow: inset 3px 0 #ffd378, inset 0 2px #7c5660; }
+.task.ready .meter i { background: linear-gradient(#ffe48f 50%, #f0a23f 50%); }
+.task.ready .buy {
+  background: linear-gradient(#bc7033 0 47%,#ac582b 47%); text-shadow: 1px 2px #612f24;
+  box-shadow: inset 0 3px #ffce72,inset 2px 0 #df9243,inset -2px 0 #df9243,inset 0 -4px #783b2c,0 2px #110d21;
+}
+.task.done .face img, .task.done .wings { opacity: .5; }
+.task.done .title { color: #b5a8c4; }
+.task.done .meter i { background: #4b6e63; }
+.task.done .meter .num { color: #bfb5d2; }
+.task .verb:empty { display: none; }
+.wings { position: absolute; width: 90%; height: auto; }
+.row.talent .face .wings + img { width: 52%; height: 52%; }
+
+/* The picture book keeps its size, whatever a chapter holds. Only the pages scroll. */
+#sheet:has(.book) { height: min(650px,88dvh); }
+#dialog-body:has(.book) { flex: 1; min-height: 0; display: flex; }
+.book { flex: 1; min-width: 0; display: grid; grid-template: auto auto minmax(0,1fr) / minmax(0,1fr); gap: 10px; }
+.chapters { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+.chapters button { height: 38px; padding: 0; }
+.page {
+  min-height: 112px; display: flex; align-items: center; gap: 14px; padding: 8px 14px 8px 10px; line-height: 1.4;
+  background: radial-gradient(ellipse at 18% 50%, #5b3b80 0%, #33204d 52%, #231736 100%); border: 2px solid #8a6494; border-radius: 6px;
+}
+.plate { --look: 80px; flex: none; width: calc(var(--look) + 8px); height: calc(var(--look) + 8px); display: grid; place-items: center; }
+.plate img { width: var(--look); height: var(--look); filter: drop-shadow(0 4px 5px #0c0618b0); }
+.plate img[data-stage] { width: calc(var(--look) + 10px); height: calc(var(--look) + 10px); margin: -1px; }
+.page b { display: block; font-size: 18px; color: #ffe39f; }
+.page div > span { display: block; margin: 2px 0 3px; font-size: 14px; color: #efe7fa; text-wrap: balance; word-break: auto-phrase; overflow-wrap: anywhere; }
+.page small { font-size: 13px; color: #a4f6c3; }
+.pages {
+  display: grid; grid-template-columns: repeat(auto-fill,minmax(max(46px,(100% - 25px) / 6),1fr)); gap: 5px; align-content: start;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #79648a #291f3b;
+}
+.pages .companion { padding: 3px 0; min-height: 58px; justify-content: center; }
+.pages .companion img { width: 44px; height: 44px; }
+.pages .companion img[data-stage] { width: 50px; height: 50px; }
+.plate.waiting img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
+.pages .new-mark { position: absolute; top: 1px; left: 3px; font-size: 11px; line-height: 1.2; text-shadow: 1px 1px #120b1e, -1px -1px #120b1e, 1px -1px #120b1e, -1px 1px #120b1e; }
 
 /* Portraits stay in the same positions while inspecting and changing companions. */
 .companions { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; }
@@ -169,6 +229,12 @@
   .evolve-stage strong { font-size: 15px; }
   #evolve { margin-top: 0; }
   #evolve + .fine { display: none; }
+  #sheet:has(.book) { width: min(680px,94%); max-width: none; }
+  #dialog-body:has(.book) { padding: 10px 14px 12px; }
+  .book { grid-template: auto minmax(0,1fr) / minmax(0,1fr) minmax(0,1.3fr); gap: 8px 12px; }
+  .pages { grid-area: 1 / 2 / 3 / 3; }
+  .page { min-height: 0; gap: 10px; padding: 6px 10px; }
+  .plate { --look: min(80px,10vw); }
 }
 @media (max-width: 1023px) {
   #expedition { padding: 0 5px; }
@@ -179,9 +245,13 @@
   #expedition { min-height: 34px; padding: 0 4px; gap: 3px; background: #2e2043eb; border: 1px solid #9372b2; }
   #expedition img { width: 29px; height: 29px; }
   #expedition span { display: inline; font-size: 12px; }
-  #next-ally, #companions, #evolution { min-height: 32px; padding: 0 7px; gap: 5px; }
-  #companions img { width: 25px; height: 25px; }
-  #expedition:after, #companions:after, #evolution:after, #next-ally:after { content: ''; position: absolute; inset: -7px 0; }
+  #next-ally, #companions, #evolution, #book { min-height: 32px; padding: 0 7px; gap: 5px; }
+  #companions img, #book img { width: 25px; height: 25px; }
+  #expedition:after, #companions:after, #evolution:after, #next-ally:after, #book:after, .lists button:after { content: ''; position: absolute; inset: -7px 0; }
+  .lists { gap: 5px; }
+  .lists button { height: 32px; padding: 0 9px; font-size: 14px; }
+  .meter { height: 16px; }
+  .meter .num { font-size: 16px; }
   .rebirth { padding: 8px 12px 10px; }
   .forecast { font-size: 13px; }
   .forecast b { font-size: 19px; }
@@ -232,7 +302,8 @@
   .wallet { gap: 2px; }
 }
 @media (max-width: 374px), (max-height: 530px) and (max-width: 700px) {
-  #next-ally, #companions, #evolution { font-size: 12px; padding-inline: 4px; gap: 3px; }
+  #next-ally, #companions, #evolution, #book { font-size: 12px; padding-inline: 4px; gap: 3px; }
+  .lists button { padding: 0 6px; font-size: 12px; }
   #next-ally em, #evolution em { font-size: 17px; }
   .forecast { gap: 3px; font-size: 12px; }
   .forecast b { font-size: 17px; }
@@ -241,6 +312,15 @@
   .companion { font-size: 12px; }
   #dialog-body { padding-inline: 12px; }
   .dialog-head h2 { font-size: 17px; gap: 6px; }
+}
+@media (max-width: 374px) {
+  .page { gap: 10px; min-height: 130px; }
+  .plate { --look: 60px; }
+}
+@media (max-height: 530px) and (max-width: 700px) {
+  .pips { display: none; }
+  .book { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .page b { font-size: 16px; }
 }
 @media (max-height: 625px) {
   .rebirth { padding: 7px 10px 9px; }
