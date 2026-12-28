@@ -282,6 +282,38 @@ test('new spells and relics expand build options cleanly with caps and discounts
   assert.equal(rebirthGems(s), 140)
 })
 
+test('the silver shield lets allies, not slimes, land exactly a tenth more strikes per level', () => {
+  const shield = 11
+  assert.equal(RELICS[shield].name, '白銀の盾')
+  assert.equal(relicStatText(shield, 1), '仲間の体力 +10%')
+  assert.equal(relicStatText(shield, 10), '仲間の体力 +100%（最大）')
+  const s = freshGame(5)
+  for (const level of [0, 1, 2, 7, 10, 25]) {
+    s.relics[shield] = level
+    for (let i = 1; i < UNITS.length; i++) close(swings(s, i), UNITS[i].swings * (1 + Math.min(level, 10) / 10))
+    for (const variant of SLIME_VARIANTS.keys()) assert.equal(swings(s, 0, variant), swings(freshGame(5), 0, variant))
+  }
+  // Strikes landed on each visit of one kind, against an enemy that never falls.
+  const visits = (kind, level) => {
+    const g = at(4, {
+      hp: 1e300, levels: UNITS.map((_, i) => Number(i < 2 || i === kind)),
+      relics: RELICS.map((_, i) => i === shield ? level : 0),
+    })
+    const landed = new Map(), strikes = []
+    g.emit = e => {
+      if (e.type === 'hit') landed.set(e.fighter, (landed.get(e.fighter) ?? 0) + 1)
+      if (e.type === 'retire' && e.fighter.kind === kind) strikes.push(landed.get(e.fighter.id))
+    }
+    g.advance(300)
+    return strikes
+  }
+  assert.deepEqual(visits(1, 0).slice(0, 4), [5, 5, 5, 5])
+  assert.deepEqual(visits(1, 1).slice(0, 4), [5, 6, 5, 6], 'half a strike is never lost to rounding')
+  const slowest = UNITS.findIndex(u => u.name === '骨竜')
+  const long = visits(slowest, 10)
+  assert.ok(long.length > 10 && long.every(n => n === UNITS[slowest].swings * 2), 'the time limit leaves room for every strike')
+})
+
 test('floor retreat lets players farm cleared floors for gold without duplicating chests or boss gems', () => {
   const g = at(50, { gold: 0 })
   assert.equal(g.moveFloor(51), false)

@@ -121,7 +121,7 @@ export class Dialogs {
         '一度雇うと、転生するまで自動で何度でも現れます。'}</p>
       ${line(level ? '攻撃力' : '雇用時の攻撃力', fmt(attack))}
       ${line('攻撃間隔', pace(s, index).toFixed(2) + '秒')}
-      ${line('1体の攻撃回数', swings(s, index) + '回')}
+      ${line('体力（退場までの攻撃回数）', Math.round(swings(s, index) * 10) / 10 + '回')}
       ${index === 0 ? line('同時召喚数', maxDemons(s) + '体') + (s.magic[5] ? line('群れの絆の加算分', '+' + fmt(bondPower(s))) : '') :
         line('出現間隔', spawnPeriod(s, index).toFixed(2) + '秒') +
         line('出現速度ボーナス', '+' + deploymentBonus(s, index) + '%')}

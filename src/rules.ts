@@ -136,7 +136,7 @@ export const RELICS = [
   { name: '魔導の指輪',       art: 16, effect: '魔法の持続時間',       pct: 4,   cap: 25, sign: '+' },
   { name: '疾風の羽根',       art: 17, effect: '仲間の出現速度',       pct: 2,   cap: 30, sign: '+' },
   { name: '紅玉のブローチ',   art: 18, effect: '色違いスライム効果',   pct: 15,  cap: 0,  sign: '+' },
-  { name: '白銀の徽章',       art: 19, effect: '通常の敵へのダメージ', pct: 10,  cap: 0,  sign: '+' },
+  { name: '白銀の盾',         art: 19, effect: '仲間の体力',           pct: 10,  cap: 10, sign: '+' },
   { name: '黄金の杯',         art: 20, effect: 'ボス撃破ゴールド',     pct: 15,  cap: 0,  sign: '+' },
   { name: '賢者の天秤',       art: 21, effect: '強化コスト軽減',       pct: 1,   cap: 25, sign: '-' },
   { name: '幸運のクローバー', art: 22, effect: '会心率',               pct: 0.5, cap: 30, sign: '+' },
@@ -354,10 +354,17 @@ export function pace(s: Progress, i: number, variant = 0) {
   return UNITS[i].interval * mult / Math.min(SPEED_MULT_CAP, relicPower(s, 4))
 }
 
+// Nothing strikes back at the army: stamina is how many strikes an ally lands before it retires.
+export function stamina(s: Progress) {
+  return 1 + Math.min(RELICS[11].cap, s.relics[11] ?? 0) * RELICS[11].pct / 100
+}
+
 // Faster attacks grant more strikes per visit, keeping each ally on screen for a useful time.
+// Slimes ignore stamina, because longer visits would only keep the summoning slots locked.
 export function swings(s: Progress, i: number, variant = 0) {
   const base = Math.round(UNITS[i].swings * Math.min(SPEED_MULT_CAP, relicPower(s, 4)))
-  if (i !== 0 || !variant) return base
+  if (i !== 0) return base * stamina(s)
+  if (!variant) return base
   const v = SLIME_VARIANTS[variant]
   return Math.round(base * v.swingsMult) + v.swingsAdd
 }

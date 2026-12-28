@@ -3,7 +3,7 @@ import {
   SLIME_VARIANTS, SUMMIT, TICK, UNITS, bossMagicMult, bounty, canHire, contractQuote, critChance, enemyLife,
   formation, freshGame, garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, pace,
   pickSlimeVariant, quote, rebirthGems, rebirthStars, relicPower, spawnPeriod, spellCost, spellDuration,
-  startingGold, swings, unitCost, unitPower, variantChance,
+  stamina, startingGold, swings, unitCost, unitPower, variantChance,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 
@@ -55,6 +55,8 @@ export class Game {
   private income = 0
   private autoCountdown = 10
   private familiarWait = FAMILIAR_PERIOD / 2
+  // The fraction of a strike each kind has left over. It goes to the next of that kind to spawn.
+  private spare = UNITS.map(() => 0)
 
   constructor(progress = freshGame()) {
     this.s = progress
@@ -82,8 +84,11 @@ export class Game {
   }
 
   private spawn(kind: number, variant = 0) {
+    const strikes = swings(this.s, kind, variant) + this.spare[kind]
+    const attacks = Math.floor(strikes + 1e-9)
+    this.spare[kind] = strikes - attacks
     const u: Fighter = {
-      id: ++this.serial, kind, variant, x: 0.15, age: 0, attacks: swings(this.s, kind, variant), wait: 0, swing: 0,
+      id: ++this.serial, kind, variant, x: 0.15, age: 0, attacks, wait: 0, swing: 0,
     }
     this.army.push(u)
     this.emit({ type: 'spawn', kind, variant, x: u.x })
@@ -291,7 +296,7 @@ export class Game {
     const power = basePower * variantMult
     const matchup = boss
       ? (s.familiar === 2 ? 1.35 : 1) * relicPower(s, 5) * bossMagicMult(s)
-      : (s.familiar === 3 ? 1.25 : 1) * relicPower(s, 11)
+      : s.familiar === 3 ? 1.25 : 1
     const value = Math.round(power * (critical ? 2 + (RELICS[6].pct / 100) * s.relics[6] : 1) * matchup)
     s.hp = Math.max(0, s.hp - value)
     let bonusGold = 0
@@ -407,7 +412,7 @@ export class Game {
       u.wait -= TICK
       u.age += TICK
       u.swing = Math.max(0, u.swing - TICK)
-      const ageCap = u.kind === 0 ? SLIME_VARIANTS[u.variant].ageCap : 12
+      const ageCap = u.kind === 0 ? SLIME_VARIANTS[u.variant].ageCap : 12 * stamina(s)
       if (u.attacks <= 0 || u.age > ageCap) {
         if (u.swing === 0) {
           this.army.splice(j--, 1)
