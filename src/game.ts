@@ -1,10 +1,11 @@
 import {
-  BATCHES, BLESSINGS, BOSS_BONUS_TIME, COOLDOWN, DURATION, FAMILIARS, FAMILIAR_PERIOD, GOLDEN_CHANCE, GOLDEN_GOLD,
-  LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  bossMagicMult, bounty, canEvolve, canHire, contractQuote, critChance, enemyLife, evolveCost, floorAbove, freshGame,
-  garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
-  pickSlimeVariant, quote, raiding, rebirthGems, rebirthStars, rebirthStones, relicPower, spawnPeriod, spellCost,
-  spellDuration, stamina, startingGold, swings, unitCost, unitPower, variantChance,
+  BATCHES, BLESSINGS, BOSS_BONUS_TIME, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE, GOLDEN_GOLD,
+  LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
+  bossMagicMult, bounty, canEvolve, canHire, contractQuote, critChance, evolveCost, floorAbove, freshGame,
+  frontierLife, garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
+  pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, rebirthStars, rebirthStones, relicFloor, relicPercent,
+  relicPower, skyTime, spawnPeriod, spellCost, spellDuration, spellRest, stamina, startingGold, swings, travelFactor,
+  unitCost, unitPower, variantChance,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import { goalAmount, goalAt, goalDone } from './goals.ts'
@@ -34,7 +35,7 @@ export type GameEvent =
   | { type: 'spawn', kind: number, variant: number, x: number }
   | { type: 'blocked' }
   | { type: 'retire', fighter: Fighter }
-  | { type: 'floor', floor: number, chest: boolean, gems: number, revisit?: boolean }
+  | { type: 'floor', floor: number, chest: boolean, double?: boolean, gems: number, revisit?: boolean }
   | { type: 'travel', floor: number }
   | { type: 'chest', relic: number, level: number, first: boolean, remaining: number }
   | { type: 'recruit' | 'spell' | 'blessing' | 'familiar', index: number }
@@ -44,7 +45,7 @@ export type GameEvent =
   | { type: 'raid', floor: number, won: boolean, gained: boolean }
   | { type: 'golden', x: number }
   | { type: 'record', floor: number }
-  | { type: 'rebirth', gems: number, stars: number, stones: number, climbed: boolean }
+  | { type: 'rebirth', gems: number, stars: number, stones: number, chests: number, climbed: boolean }
 
 export function enemyX(n: number, target: number) {
   return n === 1 ? 0.68 : n === 2 ? 0.585 + target * 0.215 : 0.506 + target * 0.166
@@ -152,17 +153,42 @@ export class Game {
     return !this.s.summit && this.demons < maxDemons(this.s)
   }
 
+  get skyPhase() {
+    const s = this.s
+    const { flight, elapsed } = skyTime(s.seconds)
+    return s.started && !s.summit && flight > s.skyClaim && elapsed < SKY_WINDOW ? elapsed / SKY_WINDOW : -1
+  }
+
+  catchSkyChest() {
+    if (this.skyPhase < 0) return 0
+    this.s.skyClaim = skyTime(this.s.seconds).flight
+    const gold = Math.ceil(3 * bounty(this.s.floor) * goldMultiplier(this.s, false))
+    this.earn(gold)
+    return gold
+  }
+
+  private triggers(i: number) {
+    const chance = relicPercent(i, this.s.relics[i])
+    return chance > 0 && this.random() * 100 < chance
+  }
+
   summon() {
     if (this.s.summit) return false
-    if (this.demons >= maxDemons(this.s)) {
+    const free = maxDemons(this.s) - this.demons
+    if (free <= 0) {
       this.emit({ type: 'blocked' })
       return false
     }
     this.start()
-    this.s.summons++
-    this.did('summon')
-    const variant = this.random() < variantChance(this.s) ? pickSlimeVariant(this.random()) : 0
-    this.spawn(0, variant)
+    const count = free >= 2 && this.triggers(DEEP.twins) ? 2 : 1
+    this.s.summons += count
+    this.did('summon', count)
+    for (let i = 0; i < count; i++) {
+      // Disjoint rolls keep the four mutation probabilities intact.
+      const roll = this.random()
+      const variant = roll >= 1 - GIANT_CHANCE ? GIANT : roll < variantChance(this.s) ? pickSlimeVariant(this.random()) : 0
+      this.spawn(0, variant)
+    }
     return true
   }
 
@@ -238,7 +264,7 @@ export class Game {
     this.start()
     const duration = spellDuration(this.s, index)
     this.s.active[index] = duration
-    this.s.cooldown[index] = duration + (COOLDOWN[index] - DURATION[index]) / relicPower(this.s, 7)
+    this.s.cooldown[index] = duration + spellRest(this.s, index)
     this.did('cast')
     this.emit({ type: 'spell', index })
     return true
@@ -267,11 +293,15 @@ export class Game {
 
   private drawRelic() {
     const s = this.s
-    // Start with an immediately useful crown, then favor items the player has seen less.
-    const choices = RELICS.map((_, i) => i).filter(i => !RELICS[i].cap || s.relics[i] < RELICS[i].cap)
-    const least = Math.min(...choices.map(i => s.relics[i]))
-    const pool = choices.filter(i => s.relics[i] <= least + 1)
-    return s.relics[0] === 0 ? 0 : pool[Math.floor(this.random() * pool.length)]
+    if (!s.relics[0]) return 0
+    const choices = RELICS.map((_, i) => i).filter(i => s.best >= relicFloor(i) &&
+      (!RELICS[i].cap || s.relics[i] < RELICS[i].cap))
+    // Guarantee each discovery once. A newly unlocked low level must not crowd out the original pool.
+    const discovery = choices.find(i => relicFloor(i) && !s.relics[i])
+    if (discovery !== undefined) return discovery
+    const least = Math.min(...choices.filter(i => !relicFloor(i)).map(i => s.relics[i]))
+    const pool = choices.filter(i => relicFloor(i) || s.relics[i] <= least + 1)
+    return pool[Math.floor(this.random() * pool.length)]
   }
 
   openChest(): ChestReward | null {
@@ -280,7 +310,16 @@ export class Game {
     s.chests--
     const relic = this.drawRelic()
     const first = s.relics[relic] === 0
+    const prior = relic === DEEP.hammer ? opponentLife(s) : 0
+    const boss = prior && s.woundHp ? frontierLife(s) : 0
     const level = ++s.relics[relic]
+    if (s.rebirths && s.glow < 0 && first && relic === 0) s.glow = relic
+    if (prior) {
+      // Keep the fraction of health left, even on a damaged boss parked above the army.
+      const scale = (hp: number, from: number, to: number) => Math.min(to, Math.ceil(hp * (to / from)))
+      s.hp = scale(s.hp, prior, opponentLife(s))
+      if (boss) s.woundHp = scale(s.woundHp, boss, frontierLife(s))
+    }
     this.refresh()
     const result: ChestReward = { relic, level, first, remaining: s.chests }
     this.emit({ type: 'chest', ...result })
@@ -302,16 +341,21 @@ export class Game {
     if (!gems) return false
     const stars = rebirthStars(old)
     const stones = rebirthStones(old)
+    const chests = rebirthChests(old)
     const tower = old.tower + Number(old.summit)
     this.s = {
       ...freshGame(old.seed), gems: old.gems + gems, rebirths: old.rebirths + 1, started: true,
       autoTrain: old.autoTrain, stars: old.stars + stars, familiar: Math.max(0, old.familiar),
-      tower, hp: enemyLife(1, 0, tower),
-      relics: old.relics.slice(), chests: old.chests, blessings: old.blessings.slice(), best: old.best, earned: old.earned,
+      tower, skyClaim: old.skyClaim,
+      relics: old.relics.slice(), chests: old.chests + chests, blessings: old.blessings.slice(), best: old.best, earned: old.earned,
       seconds: old.seconds, summons: old.summons, kills: old.kills, raids: old.raids,
       stones: old.stones + stones, evolved: old.evolved.slice(), met: old.met.slice(), goal: old.goal, tally: old.tally,
       gold: startingGold(old.rebirths + 1),
     }
+    const owned = RELICS.map((_, i) => i).filter(i => !RELICS[i].cap && old.relics[i])
+    const candidates = owned.length > 1 ? owned.filter(i => i !== old.glow) : owned
+    if (candidates.length) this.s.glow = candidates[Math.floor(this.random() * candidates.length)]
+    this.s.hp = opponentLife(this.s)
     this.markRecord()
     this.army = []
     this.arrival.fill(0)
@@ -319,7 +363,7 @@ export class Game {
     this.autoCountdown = 10
     this.familiarWait = FAMILIAR_PERIOD / 2
     this.refresh()
-    this.emit({ type: 'rebirth', gems, stars, stones, climbed: old.summit })
+    this.emit({ type: 'rebirth', gems, stars, stones, chests, climbed: old.summit })
     return true
   }
 
@@ -330,7 +374,8 @@ export class Game {
     s.target = 0
     s.bossSeconds = 0
     const n = opponents(s).length
-    s.golden = lucky && n > 1 && this.random() < GOLDEN_CHANCE ? Math.floor(this.random() * n) : -1
+    const chance = GOLDEN_CHANCE + relicPercent(DEEP.bell, s.relics[DEEP.bell]) / 100
+    s.golden = lucky && n > 1 && this.random() < chance ? Math.floor(this.random() * n) : -1
     s.hp = opponentLife(s)
     // The boss at the frontier still has the wounds from before the army went down.
     if (floor === s.reached && s.woundHp) {
@@ -342,7 +387,7 @@ export class Game {
   }
 
   private regroup(pause: number) {
-    this.freeze = pause
+    this.freeze = pause * travelFactor(this.s)
     for (const ally of this.army) {
       ally.x = 0.15 + (ally.id % 5) * 0.026
       ally.wait = Math.min(0.25, ally.wait)
@@ -378,12 +423,12 @@ export class Game {
     // A single familiar travels with the army and mirrors its strongest fighter's strike.
     const basePower = kind < 0 ? s.levels.reduce((best, lv, i) => lv ? Math.max(best, unitPower(s, i)) : best, 0)
       : unitPower(s, kind)
-    const variantMult = v && variant > 0 ? v.powerMult * relicPower(s, 10) : 1
+    const variantMult = v && variant > 0 ? v.powerMult * (variant === GIANT ? 1 : relicPower(s, 10)) : 1
     const power = basePower * variantMult
     const matchup = boss
       ? (s.familiar === 2 ? 1.35 : 1) * relicPower(s, 5) * bossMagicMult(s) * (floor === s.reached ? 1 + s.morale * MORALE_PCT / 100 : 1)
       : s.familiar === 3 ? 1.25 : 1
-    const value = Math.round(power * (critical ? 2 + (RELICS[6].pct / 100) * s.relics[6] : 1) * matchup)
+    const value = Math.round(power * (critical ? 1 + relicPower(s, 6) : 1) * matchup)
     s.hp = Math.max(0, s.hp - value)
     let bonusGold = 0
     if (v && v.hitGoldPct > 0) {
@@ -396,7 +441,7 @@ export class Game {
     const fast = boss && s.bossSeconds <= BOSS_BONUS_TIME
     const loot = (s.familiar === 1 || s.familiar === 7 ? 1.2 : 1) * (boss ? relicPower(s, 12) : 1)
     const reward = Math.ceil(bounty(floor) * goldMultiplier(s) * loot / squad
-      * (raid ? RAID_GOLD : boss ? fast ? 5 : 3 : floor % 5 === 0 ? 2 : 1) * (golden ? GOLDEN_GOLD : 1))
+      * (raid ? RAID_GOLD : boss ? fast ? 5 : 3 : floor % 5 === 0 ? 2 : 1) * (golden ? GOLDEN_GOLD * relicPower(s, DEEP.coin) : 1))
     this.earn(reward)
     s.kills++
     this.did('kill')
@@ -430,7 +475,8 @@ export class Game {
     const gems = boss ? (fast ? 2 : 1) : 0
     s.gems += gems
     const chest = floor % 5 === 0
-    if (chest) s.chests++
+    const double = chest && this.triggers(DEEP.key)
+    if (chest) s.chests += double ? 2 : 1
     if (floor === SUMMIT) {
       s.summit = true
       this.army = []
@@ -440,7 +486,7 @@ export class Game {
       this.regroup(0.42)
     }
     this.refresh()
-    this.emit({ type: 'floor', floor, chest, gems })
+    this.emit({ type: 'floor', floor, chest, double, gems })
     if (this.record && floor > this.record) {
       this.record = 0
       this.emit({ type: 'record', floor })
@@ -493,6 +539,7 @@ export class Game {
       }
     }
 
+    const travel = travelFactor(s)
     for (let j = 0; j < this.army.length; j++) {
       const u = this.army[j]
       u.wait -= TICK
@@ -509,7 +556,7 @@ export class Game {
       const sprite = UNITS[u.kind].sprite
       const ranged = isRanged(sprite)
       const goal = enemyX(opponents(s).length, s.target) - (ranged ? 0.31 : 0.12) - (u.id % 5) * 0.026
-      const speed = movement(u.kind, u.variant)
+      const speed = movement(u.kind, u.variant) / travel
       u.x = Math.min(goal, u.x + TICK * speed)
       if (u.x >= goal && u.wait <= 0 && u.age >= 0.23) {
         u.wait = pace(s, u.kind, u.variant)

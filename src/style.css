@@ -157,7 +157,7 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 .quick.casting { color: #ffef95; --rim: #fff5ac; border-color: #c06f31; }
 .quick.cooling { --rim: #77718a; --shadow: #4d4365; background: #282334 !important; }
 .summon {
-  isolation: isolate; display: flex; gap: clamp(6px,.9vw,12px); align-items: center; justify-content: center;
+  isolation: isolate; display: flex; gap: clamp(6px,.9vw,10px); align-items: center; justify-content: center;
   height: 100%; min-width: 0; border: 3px solid #150a27; color: white;
   text-shadow: 0 2px #4c1e71, 2px 0 #4c1e71, 0 -1px #4c1e71, -2px 0 #4c1e71;
   background: linear-gradient(#ba6ff6 0 7%,#9744df 7% 49%,#8539ce 49% 86%,#582396 86% 100%);
@@ -182,8 +182,17 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 }
 .summon:before { left: -2px; }
 .summon:after { right: -2px; }
+/* The number shares a box with the slime that it counts. The allies on the floor are no part of it. */
+.stock {
+  flex: none; display: flex; align-items: center; gap: 7px; padding: 4px 9px 4px 6px; border-radius: 5px;
+  background: #411956b0; box-shadow: inset 0 2px #391355;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .stock { pointer-events: auto; }
+}
 .stamp { position: relative; width: clamp(40px,3.8vw,56px); flex: none; display: grid; place-items: center; }
-.stamp img { width: 100%; max-height: calc(var(--action) - 22px); filter: drop-shadow(0 2px #361058); transition: opacity 140ms ease, filter 140ms ease; }
+.stamp img { width: 100%; max-height: calc(var(--action) - 34px); filter: drop-shadow(0 2px #361058); transition: opacity 140ms ease, filter 140ms ease; }
 .summon.locked .stamp img { opacity: .48; filter: grayscale(.45) drop-shadow(0 2px #1a0d26); }
 .lock-badge {
   position: absolute; inset: 0; display: grid; place-items: center;
@@ -196,19 +205,38 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 .command small { font-size: clamp(12px,1vw,15px); color: #f6e2ff; font-weight: 700; letter-spacing: .04em; text-shadow: 0 1px #4e1a72; }
 .summon.locked .command small { color: #f4b8c1; text-shadow: 0 1px #2a1019; }
 .limit {
-  background: #411956b0; color: #fff0bb; padding: 0 7px; line-height: 1; border-radius: 4px;
-  font: clamp(20px,1.75vw,27px)/1.08 var(--num); box-shadow: inset 0 2px #391355;
-  text-shadow: 1px 2px #320e4c; white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  color: #fff0bb; font: clamp(20px,1.75vw,27px)/1.08 var(--num);
+  text-shadow: 1px 2px #320e4c; white-space: nowrap; transition: color 140ms ease;
 }
 .limit i { font-size: .76em; color: #d39eea; padding-inline: 3px; }
-.summon.locked .limit {
-  background: #4b1020e0; color: #ff6978; box-shadow: inset 0 0 0 1.5px #ff6374, inset 0 2px #26060f;
-  text-shadow: 1px 2px #24050e;
-}
+/* As wide as the widest number that it can hold, or the whole button would shift with every slime. */
+#summoned { display: inline-block; min-width: 1.15ch; text-align: right; }
+.tens #summoned { min-width: 1.72ch; }
+.summon.locked .stock { background: #4b1020e0; box-shadow: inset 0 0 0 1.5px #ff6374, inset 0 2px #26060f; }
+.summon.locked .limit { color: #ff6978; text-shadow: 1px 2px #24050e; }
 .summon.locked .limit i { color: #ff9fa9; }
+.summit .stock { padding: 0; background: none; box-shadow: none; }
 .summit .limit { display: none; }
 .summit .quick { filter: grayscale(1); opacity: .68; }
+/* What one of the controls does. The card hangs above it like a speech bubble. */
+.hint {
+  position: absolute; z-index: 3; bottom: calc(100% + 13px); left: 0; width: max-content; max-width: 100%; padding: 9px 14px 11px;
+  display: grid; gap: 5px; pointer-events: auto; color: #e6dcf2; font-size: 14px; line-height: 1.35; font-weight: 700;
+  background: #20152ef7; border: 2px solid #d69961; border-radius: 6px; box-shadow: 0 0 0 2px #100d21, 0 6px 14px #0e071cb0;
+  transform-origin: var(--tip) calc(100% + 11px); animation: hint 140ms var(--ease);
+}
+.hint:before, .hint:after {
+  content: ''; position: absolute; top: 100%; left: var(--tip); margin-left: -9px; border: 9px solid transparent; border-bottom: 0; border-top-color: #100d21;
+}
+.hint:before { margin: 3px 0 0 -11px; border-width: 11px 11px 0; }
+.hint:after { border-top-color: #d69961; }
+.hint strong { font-size: 16px; font-weight: 700; color: #ffe395; }
+.hint i { margin-left: 4px; font: 19px/1 var(--num); color: #cdbbdf; }
+.hint b { font: 21px/1 var(--num); color: #ffde8b; }
+.hint strong + span b { font-size: 26px; margin-left: 2px; }
+.hint small { margin-left: 1px; font: 13px/1 var(--font); }
+.hint em { font-style: normal; color: #9effc7; }
+@keyframes hint { from { opacity: 0; transform: translateY(4px) scale(.97); } }
 
 /* A fixed tab row and quantity selector leave only the roster scrollable. */
 .menu {
@@ -316,6 +344,8 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 .interval svg { width: 14px; height: 14px; color: #a89bc6; }
 .interval .num { font-size: 20px; color: #bfb5da; }
 .interval .mode { font-size: 13px; }
+/* How long a spell lasts and rests, on a line of its own. */
+.timing { flex-basis: 100%; color: #b3a8ca; }
 .step { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .summary .step b { font: 20px/1 var(--num); color: #cfc6e4; }
 .summary .step .next { color: #8ef0b8; }
@@ -441,7 +471,9 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .batches button { min-width: 46px; padding-inline: 5px; }
   .actions { gap: 10px; }
   .quick-name { font-size: 11px; }
-  .summon { gap: 6px; }
+  .summon { gap: 6px; padding-inline: 8px; }
+  .stock { gap: 5px; padding-inline: 4px 7px; }
+  .stamp { width: clamp(30px,3.6vw,43px); }
   .command strong { font-size: clamp(17px,1.85vw,22px); }
   .landscape { background-position: 20% 40%; }
 }
@@ -457,7 +489,7 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .row { min-height: 80px; padding-block: 8px; }
   .face { width: 58px; height: 58px; }
   .face img, .lord .face img { width: 53px; height: 53px; }
-  .command strong { font-size: 22px; }
+  .command strong { font-size: clamp(17px,2.05vw,22px); }
   .command small { font-size: 12px; }
 }
 
@@ -543,9 +575,12 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .command { gap: 2px; }
   .command strong { font-size: clamp(16px,4.3vw,24px); letter-spacing: .01em; }
   .command small { font-size: 12px; letter-spacing: 0; }
+  .stock { flex-direction: column; gap: 0; padding: 3px 5px 1px; }
   .stamp { width: clamp(32px,8.6vw,48px); }
+  .stamp img { max-height: calc(var(--action) - 36px); }
   .lock-badge svg { width: 19px; height: 19px; }
-  .limit { font-size: 20px; padding-inline: 5px; }
+  .limit { margin-top: -2px; font-size: 20px; }
+  .hint { font-size: 13px; padding: 8px 12px 10px; }
 
   .menu {
     position: absolute; z-index: 3; inset: auto 0 0; height: auto; max-height: none; padding: 0;
@@ -608,6 +643,8 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .notice { top: calc(var(--head) + var(--north) + 8px); }
   .notice img { width: 24px; height: 24px; }
   #toast { top: auto; bottom: calc(var(--tabs) + var(--south) + var(--lift) + var(--action) + 58px); }
+  /* A message that comes along while a card is open passes above it. */
+  body:has(.hint:not([hidden])) #toast { translate: 0 -92px; }
 }
 @media (max-width: 820px) and (orientation: portrait), (max-width: 820px) and (min-height: 531px) {
   .folded #pane {
@@ -640,7 +677,7 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .resource, #gem-info { font-size: 20px; }
   #gold-info { min-width: 0; }
   .stamp { width: 25px; }
-  .limit { font-size: 17px; padding-inline: 3px; }
+  .limit { font-size: 18px; }
   .command strong { font-size: 15px; letter-spacing: 0; }
   .command small { font-size: 11px; }
   .tabs button { font-size: 14px; gap: 3px; }
@@ -682,10 +719,14 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
 @media (orientation: landscape) and (max-height: 530px) and (max-width: 700px) {
   .square { width: 34px; }
   .square:before { inset-inline: 1px; }
-  .stamp { display: none; }
-  .command strong { font-size: 15px; letter-spacing: 0; }
+  .actions { gap: 5px; }
+  .summon { gap: 4px; padding-inline: 4px; }
+  .stock { padding-inline: 3px; }
+  .limit i { padding-inline: 1px; }
+  .stamp { width: 25px; }
+  .command strong { font-size: 14px; letter-spacing: 0; }
   .command small { font-size: 11px; }
-  .limit { font-size: 17px; padding-inline: 3px; }
+  .limit { font-size: 18px; }
   #gold-info { min-width: 0; }
   .resource, #gem-info { font-size: 20px; padding-inline: 5px 7px; gap: 4px; }
   .tabs button { font-size: 13px; gap: 2px; }
@@ -705,4 +746,36 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
 @media (max-width: 485px) {
   #guide { display: none; }
   .large-wallet .resource, .large-wallet #gem-info { gap: 4px; padding-inline: 6px 7px; font-size: 20px; }
+}
+
+/* Follow the outer left wall, away from the health bars and below the floor controls.
+   Only the chest itself intercepts taps. Its route follows the board through resizes. */
+.sky-route {
+  position: absolute; z-index: 5; pointer-events: none; container-type: size;
+  left: max(-46px, calc(0px - var(--edge) + 6px)); width: 72px; top: 106px; bottom: 8px;
+}
+#sky-chest {
+  width: 64px; height: 48px; display: grid; place-items: center;
+  pointer-events: auto; touch-action: manipulation;
+  translate: calc(4px + var(--drift)) calc((100cqh - 48px) * var(--flight));
+  background: radial-gradient(ellipse, #fff6a8b0, #ffc35650 42%, transparent 72%);
+}
+#sky-chest > * { grid-area: 1 / 1; filter: drop-shadow(0 2px #100923); }
+#sky-chest svg { width: 64px; height: 34px; }
+#sky-chest img { width: 34px; height: 34px; image-rendering: pixelated; }
+#sky-chest img:last-child { width: 16px; height: 16px; align-self: end; margin-left: 16px; }
+/* On phones the tower fills the screen. Fly across the unoccupied storey above the fight. */
+@media (max-width: 820px), (orientation: landscape) and (max-height: 530px) {
+  .sky-route { left: max(10px, var(--west)); right: 10px; width: auto; top: calc(var(--head) + var(--north) + 77px); bottom: auto; height: 48px; }
+  #sky-chest { translate: calc((100cqw - 64px) * var(--flight)) var(--drift); }
+}
+@media (max-width: 820px) and (max-height: 750px), (orientation: landscape) and (max-height: 530px) {
+  .sky-route { top: calc(var(--head) + var(--north) + 3px); left: max(88px, var(--west)); right: 73px; }
+  .board:has(#floor-up:not([hidden])) .sky-route { left: max(162px, var(--west)); }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .board:has(#floor-up:not([hidden])) .sky-route { left: max(149px, var(--west)); right: 65px; }
+}
+@media (max-width: 350px) and (min-height: 751px) {
+  .sky-route { left: 116px; }
 }

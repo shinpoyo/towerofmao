@@ -2,7 +2,7 @@ import {
   BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
   UNLOCKS, batchName, canEvolve, canHire, cleared, contractQuote, crossedMilestones, familiarCount, fmt, isKnownUnit,
   magicStep, milestoneAt, nextHireable, nextMilestone, quote, rankProgress, rebirthBonus, rebirthGems, rebirthStars,
-  rebirthStones, relicStatText, shopOrder, spawnPeriod, spellCost, spellDuration, starsNeeded, unitName, unitPower,
+  rebirthChests, rebirthStones, relicFloor, relicStatText, shopOrder, spawnPeriod, spellCost, spellFacts, starsNeeded, unitName, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -381,21 +381,25 @@ export class Menu {
       set(this.rows, 'aria-label', 'スライムと仲間の強化')
     }
     if (index === 1) {
-      const s = this.game().s
       this.tools.innerHTML = '<span>魔法の強化</span><em>今回の冒険で有効</em>'
       this.rows.innerHTML = MAGIC_ORDER.map(i => {
         const m = MAGIC[i]
         return `<div class="row talent" data-magic-index="${i}">
           <figure class="face">${icon(m.art)}</figure>
-          <div class="detail">${title(m.name)}<span class="summary">${step}</span></div>
+          <div class="detail">${title(m.name)}<span class="summary">${step}${i < 2 ? '<span class="timing"></span>' : ''}</span></div>
           ${buy('learn', i)}
         </div>`
       }).join('') +
-        `<p class="tip">「魔王の怒り」は${Math.round(spellDuration(s, 0))}秒、「黄金の雨」は${Math.round(spellDuration(s, 1))}秒。召喚ボタンの両側から発動します。ほかの魔法は常に有効です。</p>
+        `<p class="tip">「魔王の怒り」と「黄金の雨」は、召喚ボタンの両側から発動します。長押しするか、マウスを乗せると説明が出ます。ほかの魔法は常に有効です。</p>
         <p class="tip">「スライム変異」で色違いスライムが出現：レッド（速攻）、シルバー（長持ち）、ゴールド（金貨）、パープル（確定会心）。</p>`
       set(this.rows, 'aria-label', '魔法の強化')
     }
     if (index === 2) {
+      const s = this.game().s
+      // Show this run's bonus first, then the newest tiers. Keep the order stable while scrolling.
+      const order = [...RELICS.keys()]
+      const priority = (i: number) => i === s.glow ? Infinity : relicFloor(i) <= s.best ? relicFloor(i) : -relicFloor(i)
+      order.sort((a,b) => priority(b) - priority(a))
       this.tools.innerHTML = '<span>秘宝 <em id="found"></em></span><span id="next-drop"></span>'
       this.rows.innerHTML = `<div id="chest-banner" class="chest-banner" hidden>
           <figure class="face">${icon(2)}</figure>
@@ -404,13 +408,13 @@ export class Menu {
             <span class="summary">タップして中の秘宝を手に入れよう</span>
           </div>
           <button class="buy chest-cta" data-open-chest="1"><span class="verb">開ける</span></button>
-        </div>` + RELICS.map((r, i) => `
-        <div class="row extra">
-          <figure class="face">${icon(r.art)}</figure>
-          <div class="detail"><span class="title"><span class="relic-name"></span><span class="level">Lv.<b></b></span></span>
+        </div>` + order.map(i => `
+        <div class="row extra" data-index="${i}">
+          <figure class="face">${icon(RELICS[i].art)}</figure>
+          <div class="detail"><span class="title"><span class="relic-name"></span><span class="level">Lv.<b></b></span><span class="glow-tag">この周 ×2</span></span>
           <span class="summary" data-relic="${i}"></span></div>
         </div>`).join('') +
-        '<p class="tip">5階突破するたびに宝箱を1つ獲得。宝箱を開けると秘宝が手に入り、同じ秘宝を重ねるとさらに強くなります。未開封の宝箱と秘宝は転生しても失いません。</p>'
+        '<p class="tip">5階ごとに宝箱を獲得。秘宝は重ねると強くなり、宝箱と一緒に転生後も残ります。光る秘宝はこの周だけ効果が2倍です。表示は強化後の値です。</p>'
       set(this.rows, 'aria-label', '収集した秘宝')
     }
     if (index === 3) {
@@ -433,6 +437,7 @@ export class Menu {
         <div class="forecast" data-threshold="${next?.stars ?? 0}">
           <span id="forecast-label"></span><span class="gain" title="転生の星">★<b id="star-gain"></b></span>
           <span class="gain" title="進化の石">${icon(STONE)}<b id="stone-gain"></b></span>
+          <span class="gain" title="宝箱">${icon(2)}<b id="chest-gain"></b></span>
           <span>攻撃力 <b id="bonus-gain"></b></span>
         </div>
         <button class="raised wide" data-reset="1"></button>
@@ -573,22 +578,30 @@ export class Menu {
           setText(row.querySelector('.level b')!, s.magic[i])
           const { effect, now, next } = magicStep(s, i)
           showStep(row, effect, now, next)
+          if (i < 2) {
+            const { lasts, rests } = spellFacts(s, i)
+            setText(row.querySelector('.timing')!, `持続 ${lasts}　再使用待ち ${rests}`)
+          }
           cost(row.querySelector('.buy')!, next ? '強化' : 'MAX', next ? spellCost(s, i) : 0, s.gold, MAGIC[i].name)
         })
         break
       case 2: {
-        setText(el('found'), `${s.relics.filter(Boolean).length}個`)
+        setText(el('found'), `${s.relics.filter(Boolean).length}/${RELICS.length}`)
         setText(el('next-drop'), s.summit ? '登頂達成' : `次の宝箱　${Math.ceil(s.reached / 5) * 5}階`)
         const banner = el('chest-banner')
         banner.hidden = s.chests <= 0
         if (!banner.hidden) setText(el('chest-banner-count'), fmt(s.chests))
-        this.roster.forEach((row, i) => {
+        this.roster.forEach(row => {
+          const i = Number(row.dataset.index)
           const r = RELICS[i], level = s.relics[i]
+          const floor = relicFloor(i)
+          row.classList.toggle('glowing', s.glow === i)
           row.classList.toggle('unknown', !level)
           setText(row.querySelector('.relic-name')!, level ? r.name : '？？？')
           setText(row.querySelector('.level b')!, level)
           row.querySelector<HTMLElement>('.level')!.hidden = !level
-          setText(row.querySelector('.summary')!, level ? relicStatText(i, level) : '未発見')
+          setText(row.querySelector('.summary')!, level ? relicStatText(i, level, s.glow)
+            : floor > s.best ? `${floor}階突破で宝箱に追加` : floor ? '解放済み・宝箱から発見' : '未発見')
         })
         break
       }
@@ -627,6 +640,7 @@ export class Menu {
     setText(el('stone-count'), fmt(s.stones))
     setText(el('star-gain'), '+' + fmt(stars))
     setText(el('stone-gain'), '+' + fmt(rebirthStones(s, true)))
+    setText(el('chest-gain'), '+' + rebirthChests(s, true))
     setText(el('bonus-gain'), `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)
     const reset = this.rows.querySelector('[data-reset]')!
     set(reset, 'aria-disabled', !gems)

@@ -4,8 +4,8 @@ import {
 import { Game, enemyX } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
-  BOSS_BONUS_TIME, FAMILIARS, MORALE_PCT, RAID_LAPS, SLIME_VARIANTS, STAGES, STAGE_COLORS, SUMMIT, UNITS, enemyLife, fmt,
-  isRanged, opponentLife, opponents, raidFloor,
+  BOSS_BONUS_TIME, FAMILIARS, GIANT, MORALE_PCT, RAID_LAPS, SLIME_VARIANTS, STAGES, STAGE_COLORS, SUMMIT, UNITS, fmt,
+  frontierLife, isRanged, opponentLife, opponents, raidFloor,
 } from './rules.ts'
 import type { Options } from './save.ts'
 import { RIM, surface } from './sprites.ts'
@@ -19,6 +19,10 @@ const PILLARS = 228
 const LAWN = 12
 // The plate with the health of a boss: its place on the ledge, and where in it the bar begins and how long it is.
 const GAUGE = { x: 83, w: 145, from: 21, bar: 100 }
+// Length of the health bar below each enemy of a squad, by the size of the squad.
+const SLOT = [0, 0, 40, 30]
+// Seconds between two totals of damage, and between two flashes, on an enemy under constant attack.
+const BEAT = 0.3
 // How many finished texts and signs are kept.
 const PRINTS = 96
 const tau = Math.PI * 2
@@ -45,7 +49,8 @@ interface Effect {
   color: string
   text?: string
   size: number
-  value?: number
+  // Damage that waits for the next total, and whether a critical hit is part of it.
+  saved?: number
   critical?: boolean
 }
 const blood = ['#f8b885', '#ff694d', '#feedb4']
@@ -200,9 +205,11 @@ export class Scene {
       }
       if (event.bonusGold && this.options.motion) {
         this.emit('coin', floor, x, WALK - 12, (Math.random() - 0.5) * 20, -32, 0.55, '', 5)
-        this.emit('reward', floor, x + 8, WALK - 18, 0, -14, 0.72, '#ffe579', 8, '+' + fmt(event.bonusGold))
+        // Beside the head rather than over the face.
+        this.emit('reward', floor, x + 30, 17, 0, -6, 0.72, '#ffe579', 8, '+' + fmt(event.bonusGold))
       }
-      if (this.time - this.lastHit > 0.105) {
+      // A crowd lands twenty hits a second. Only some of them flash, or nothing would be left to see of the enemy.
+      if (this.time - this.lastHit > BEAT) {
         this.flash.set(`${floor}-${target}`, 0.06)
         if (this.options.motion) {
           const hitColors = event.kind === 0 && event.variant > 0
@@ -215,22 +222,17 @@ export class Scene {
         if (critical) this.shake = 0.11
       }
       if (this.options.damage) {
-        // A single moving total per enemy keeps rapid late-game hits legible.
-        let hit = this.effects.find(e => e.kind === 'damage' && e.floor === floor && e.x === x)
+        // One total per enemy, right below the ceiling and clear of every head. It stands long enough to be read, while
+        // the next hits are saved up for the total that follows.
+        let hit = this.damage(floor, x)
         if (!hit) {
-          this.emit('damage', floor, x, opponents(s).length === 1 ? 15 : 11, 0, -12, 0.64, '', 10)
+          this.emit('damage', floor, x, opponents(s).length === 1 ? 7 : 10, 0, -7, 0.64, '', 10, '0')
           hit = this.effects[this.effects.length - 1]
+          hit.life = 0
         }
-        if (hit.duration - hit.life >= 0.24) {
-          hit.value = 0
-          hit.critical = false
-          hit.life = hit.duration
-        }
-        hit.value = (hit.value ?? 0) + event.value
+        hit.saved = (hit.saved ?? 0) + event.value
         hit.critical ||= critical
-        hit.text = fmt(hit.value) + (hit.critical ? '!' : '')
-        hit.color = hit.critical ? '#ffdc5c' : '#fffceb'
-        hit.size = hit.critical ? 12 : 10
+        if (hit.duration - hit.life >= BEAT) this.total(hit)
       }
     }
     if (event.type === 'spawn') {
@@ -250,8 +252,10 @@ export class Scene {
     if (event.type === 'defeat') {
       const { floor, value, golden } = event
       const x = xAt(event.x)
+      const last = this.damage(floor, x)
+      if (last?.saved) this.total(last)
       this.scatter(floor, x, WALK - 9, golden ? treasure : blood, golden ? 24 : 11)
-      this.emit('reward', floor, x, WALK - 12, 0, golden ? -11 : -17, golden ? 1.5 : 0.95, '#ffe579', golden ? 13 : 9, '+' + fmt(value))
+      this.emit('reward', floor, x, WALK - 23, 0, golden ? -9 : -8, golden ? 1.5 : 0.95, '#ffe579', golden ? 13 : 9, '+' + fmt(value))
       if (this.options.motion) {
         const coins = golden ? 17 : 5, spread = golden ? 7 : 13
         for (let i = 0; i < coins; i++) {
@@ -272,7 +276,7 @@ export class Scene {
         const cx = event.floor % 10 === 0 ? 201 : 212
         this.scatter(event.floor, cx, WALK - 8, treasure, 18)
         this.emit('chest', event.floor, cx, WALK, 0, -28, 1.05, '#ffe47a', 14)
-        this.emit('reward', event.floor, cx - 14, WALK - 30, 0, -14, 1.15, '#ffe97d', 10, '宝箱 GET!')
+        this.emit('reward', event.floor, cx - 14, WALK - 30, 0, -14, 1.15, '#ffe97d', 10, event.double ? '宝箱 ×2！' : '宝箱 GET!')
         this.shake = Math.max(this.shake, 0.14)
       }
       if (event.gems) this.shake = 0.25
@@ -285,6 +289,19 @@ export class Scene {
     }
     if (event.type === 'rebirth') this.clear()
     if (event.type === 'familiar') this.scatter(s.floor, xAt(0.17), WALK - 32, [FAMILIARS[event.index].color, '#fff'], 16)
+  }
+
+  private damage(floor: number, x: number) {
+    return this.effects.find(e => e.kind === 'damage' && e.floor === floor && e.x === x)
+  }
+
+  private total(hit: Effect) {
+    hit.text = fmt(hit.saved!) + (hit.critical ? '!' : '')
+    hit.color = hit.critical ? '#ffdc5c' : '#fffceb'
+    hit.size = hit.critical ? 12 : 10
+    hit.life = hit.duration
+    hit.saved = 0
+    hit.critical = false
   }
 
   private rect(x: number, y: number, w: number, h: number, color: string) {
@@ -376,7 +393,7 @@ export class Scene {
     } else this.sprite(id === 1 ? this.art.slimes[variant] : this.art.units[id], x, by, cy)
     if (flash > 0) {
       const alpha = c.globalAlpha
-      c.globalAlpha = alpha * Math.min(0.84, flash * 14)
+      c.globalAlpha = alpha * Math.min(0.45, flash * 14)
       this.sprite(this.art.bright[id], x, by, cy)
       c.globalAlpha = alpha
     }
@@ -422,17 +439,28 @@ export class Scene {
     c.restore()
   }
 
-  private bar(x: number, y: number, w: number, pct: number) {
-    const px = Math.round(x - w / 2)
-    const py = Math.round(y)
-    this.rect(px - 1, py - 1, w + 2, 4, '#0b0917')
-    this.rect(px, py, w, 2, '#3f192a')
-    const width = Math.ceil(pct * w)
-    this.rect(px, py, width, 2, '#cf2841')
-    this.rect(px, py, width, 1, '#ff6a61')
+  // Health hangs on the ledge below the fight, where no figure and no number can cover it. Everyone in a squad has a bar
+  // right under the feet, and the one under attack shines.
+  private slots(count: number, target: number, pct: number) {
+    const w = SLOT[count], at = (i: number) => Math.round(xAt(enemyX(count, i)) - w / 2)
+    const left = at(0) - 3, width = at(count - 1) + w + 3 - left
+    this.stamp(this.print('slots' + count, width, 9, () => {
+      this.rect(1, 1, width - 2, 7, ink)
+      for (let i = 0; i < count; i++) this.rect(at(i) - left, 2, w, 5, '#43182b')
+      for (const y of [0, 8]) this.rect(1, y, width - 2, 1, '#ffcf66')
+      for (const x of [0, width - 1]) this.rect(x, 1, 1, 7, '#ffcf66')
+    }), left, 47)
+    this.health(at(target), Math.max(1, this.snap(pct * w)))
+    for (let i = target + 1; i < count; i++) this.rect(at(i), 49, w, 5, '#8c2748')
   }
 
-  // The health of a lone opponent hangs on the ledge below the fight, where no figure and no number can cover it.
+  private health(x: number, width: number) {
+    this.rect(x, 49, width, 5, '#e2305a')
+    this.rect(x, 49, width, 1, '#ffb066')
+    this.rect(x, 53, width, 1, '#9a1d49')
+  }
+
+  // A lone opponent has the ledge to itself, with room for its rank and what is left of it in percent.
   private gauge(label: string, pct: number, active: boolean) {
     const { x, w, from, bar } = GAUGE
     this.stamp(this.print('gauge' + label + active, w, 9, () => {
@@ -443,10 +471,8 @@ export class Scene {
       for (const y of [0, 8]) this.rect(1, y, w - 2, 1, rim)
       for (const x of [0, w - 1]) this.rect(x, 1, 1, 7, rim)
     }), x, 47)
-    const left = x + from, width = Math.max(1, this.snap(pct * bar))
-    this.rect(left, 49, width, 5, '#e2305a')
-    this.rect(left, 49, width, 1, '#ffb066')
-    this.rect(left, 53, width, 1, '#9a1d49')
+    const left = x + from
+    this.health(left, Math.max(1, this.snap(pct * bar)))
     for (let i = 1; i < 4; i++) this.rect(left + i * bar / 4, 49, 1, 5, '#110b2199')
     this.text(Math.max(1, Math.ceil(pct * 100)) + '%', (left + bar + x + w) / 2 + 0.5, 51.7, 9.5, active ? '#fff4d6' : '#c9bfdd', 0.6)
   }
@@ -466,12 +492,11 @@ export class Scene {
       const x = xAt(enemyX(ids.length, i)) + stride + flash * 21
       const bob = this.options.motion ? Math.max(0, Math.sin(phase)) * 1.2 : 0
       this.figure(id, x, WALK, h, bob, { flash, golden: active && s.golden === i })
-      // The boss at the frontier keeps its wounds while the army is on the floors below.
-      const pct = active && i === first ? s.hp / opponentLife(s)
-        : floor === s.reached && s.woundHp ? s.woundHp / enemyLife(floor, 0, s.tower) : 1
-      if (boss && (active || pct < 1)) this.gauge(strong ? '強敵' : 'BOSS', pct, active)
-      else this.bar(x, WALK - h - 6, boss ? 45 : 22, pct)
     }
+    // Bars mark the fight and the boss that keeps its wounds while the army is on the floors below. Nobody else has lost any health.
+    if (active && !boss) this.slots(ids.length, s.target, s.hp / opponentLife(s))
+    else if (active) this.gauge(strong ? '強敵' : 'BOSS', s.hp / opponentLife(s), true)
+    else if (floor === s.reached && s.woundHp) this.gauge('BOSS', s.woundHp / frontierLife(s), false)
     if (floor % 5 === 0 && floor >= s.reached) this.sprite(this.art.items[2], boss ? 201 : 212, WALK, 12)
     if (strong && !active) this.text('強敵', 131, 9, 9, '#ff9682')
     if (!active || strong) return
@@ -504,21 +529,25 @@ export class Scene {
     const packed = g.army.length > 9
     const columns = Math.max(4, Math.floor((goal - 0.22) * SPAN / 13))
     const start = Math.max(0, g.army.length - 3 * columns)
+    // Keep the giant in front even when later recruits fill every slot.
+    const giant = g.army.find(unit => unit.variant === GIANT)
     const crowd = packed ? 0.61 : Math.max(0.72, 1.04 - g.army.length * 0.033)
     const spacing = Math.min(0.1, (goal - 0.235) / Math.max(1, g.army.length - 1))
     // A shallow three-lane formation keeps a summoned army readable at high levels.
     for (let lane = 0; lane < 3; lane++) {
-      for (let rank = start; rank < g.army.length; rank++) {
-        const u = g.army[rank]
-        const slot = rank - start
-        if ((packed ? slot % 3 : u.id % 3) !== lane) continue
+      const last = lane === 2 && giant ? g.army.length : g.army.length - 1
+      for (let rank = start; rank <= last; rank++) {
+        const featured = rank === g.army.length
+        const u = featured ? giant! : g.army[rank]
+        const slot = featured ? 2 : rank - start
+        if (!featured && (u === giant || (packed ? slot % 3 : u.id % 3) !== lane)) continue
         const id = UNITS[u.kind].sprite
         const swing = this.options.motion ? u.swing / 0.19 : 0
         const stage = g.s.evolved[u.kind]
-        const h = grown(id, stage) * crowd
+        const h = (u.variant === GIANT ? 32 + Math.min(STAGES, stage) : grown(id, stage)) * crowd
         const position = packed
           ? goal - 0.095 - Math.floor(slot / 3) * (goal - 0.24) / (columns - 1) - (lane % 2) * 0.022
-          : goal - 0.108 - rank * spacing
+          : goal - 0.108 - (featured ? 0 : rank) * spacing
         const pos = bound(Math.min(position, u.x + 0.045) + (lane - 1) * 0.009, 0.12, goal - 0.095)
         const x = xAt(pos) + Math.sin(Math.PI * Math.min(1, swing * 0.8)) * 5
         const strideRate = id === 1 && u.variant === 1 ? 14 : 9.5
@@ -648,6 +677,7 @@ export class Scene {
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const e = this.effects[i]
       e.life -= dt
+      if (e.saved && e.duration - e.life >= BEAT) this.total(e)
       if (e.life <= 0) {
         this.effects.splice(i, 1)
         continue
@@ -656,11 +686,13 @@ export class Scene {
       const age = this.options.motion ? e.duration - e.life : 0
       const x = e.x + e.vx * age
       const y = this.storyY(e.floor) + e.y + e.vy * age
+      // Sparks and coins land on the floor instead of falling past it.
+      const floor = this.storyY(e.floor) + WALK
       c.globalAlpha = Math.min(1, u * 3.5)
       if (e.text) {
         this.text(e.text, x, y, e.size, e.color, 1.65)
       } else if (e.kind === 'coin') {
-        this.sprite(this.art.items[6], x, y + age * age * 125, e.size)
+        this.sprite(this.art.items[6], x, Math.min(floor, y + age * age * 125), e.size)
       } else if (e.kind === 'chest') {
         const lift = Math.sin(Math.min(1, age * 2.4) * Math.PI * 0.5) * 20
         const scale = e.size * (1 + Math.sin(Math.min(1, age * 3) * Math.PI) * 0.32)
@@ -689,7 +721,7 @@ export class Scene {
           }
         }), Math.round(x) - 15, Math.round(y) - 23)
       } else {
-        this.rect(Math.round(x), Math.round(y + age * age * 48), e.size, e.size, e.color)
+        this.rect(Math.round(x), Math.min(floor - e.size, Math.round(y + age * age * 48)), e.size, e.size, e.color)
       }
     }
     c.globalAlpha = 1
@@ -726,10 +758,11 @@ export class Scene {
     c.drawImage(this.roomArt(floor, lit, cleared), 0, 0)
     flame(c, 46, 22, t + floor * 0.34)
     if (!cleared) flame(c, 218, 22, t + floor * 0.34)
+    // The defenders stand in front of the crowd that attacks them.
+    if (lit) this.fighters(t)
     if (cleared) this.garrison(floor, t)
     else this.defenders(floor, lit, t)
-    if (lit) this.fighters(t)
-    else this.rect(35, 0, 194, 47, floor < s.floor ? '#120e302f' : '#10092224')
+    if (!lit) this.rect(35, 0, 194, 47, floor < s.floor ? '#120e302f' : '#10092224')
     if (lit && this.pulse) this.rect(36, 0, 192, 47, `rgba(255,206,128,${this.pulse * 0.28})`)
     if (floor === this.getGame().record) {
       this.stamp(this.print('record', 42, 14, () => {
@@ -846,7 +879,7 @@ export class Scene {
     if (this.label && this.time - this.told < 0.5) return
     this.told = this.time
     const label = `第${s.tower}塔 ${s.floor}階` + (s.summit ? 'を突破。登頂達成！' :
-      `を攻略中。敵の残りHP ${fmt(s.hp)}。${this.getGame().canSummon ? '押すとスライムを召喚' : '召喚上限のためロック中'}`)
+      `を攻略中。敵の残りHP ${fmt(s.hp)}。${this.getGame().canSummon ? '押すとスライムを召喚' : 'スライムが上限のためロック中'}`)
     if (label !== this.label) {
       this.canvas.setAttribute('aria-label', label)
       this.label = label

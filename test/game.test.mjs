@@ -5,8 +5,8 @@ import {
   BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS,
   SLIME_VARIANTS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty, cleared, costDiscount, critChance, enemyLife, fmt,
   formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, magicStep, maxDemons, nextHireable, nextRank,
-  pace, quote, rankProgress, rebirthGems, relicStatText, spawnPeriod, spellDuration, spellPower, swings, unitCost,
-  unitPower, variantChance,
+  pace, quote, rankProgress, rebirthGems, relicStatText, spawnPeriod, spellDuration, spellFacts, spellPower, swings,
+  unitCost, unitPower, variantChance,
 } from '../src/rules.ts'
 import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
 import { play } from '../scripts/balance.mjs'
@@ -58,6 +58,22 @@ test('summoning locks at capacity until a summoned slime retires', () => {
   assert.equal(game.canSummon, true)
   assert.equal(game.summon(), true)
   assert.equal(game.s.summons, cap + 1)
+})
+
+test('the count on the summon button is about slimes alone; allies need no place in it', () => {
+  const game = at(52, { levels: UNITS.map((_, i) => i < 6 ? 5 : 0) })
+  game.advance(20)
+  assert.equal(game.demons, 0)
+  assert.ok(game.army.length > maxDemons(game.s), 'the allies outnumber the places')
+  assert.equal(game.canSummon, true, 'and leave every one of them free')
+  let joined = 0
+  game.emit = e => { if (e.type === 'spawn' && e.kind > 0 && !game.canSummon) joined++ }
+  for (let t = 0; t < 10; t += TICK) {
+    while (game.canSummon) game.summon()
+    assert.equal(game.demons, maxDemons(game.s))
+    game.advance(TICK)
+  }
+  assert.ok(joined > 5, 'they keep coming while the slimes are at their limit')
 })
 
 test('idle ally kills, earns gold and climbs with no more input', () => {
@@ -143,12 +159,12 @@ test('the march and ten-level milestones each add two points of deployment speed
 test('the shop text of a spell matches the rule it describes', () => {
   const s = freshGame(42)
   assert.deepEqual(magicStep(s, 0), { effect: '全員の攻撃力', now: '×' + spellPower(s, 0), next: '×' + spellPower({ ...s, magic: [1, 0, 0, 0, 0, 0] }, 0) })
-  assert.deepEqual(magicStep(s, 2), { effect: '同時召喚数', now: '5体', next: '6体' })
+  assert.deepEqual(magicStep(s, 2), { effect: 'スライムの上限', now: '5体', next: '6体' })
   assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+0%', next: '+2%' })
   assert.deepEqual(magicStep(s, 4), { effect: '全員の攻撃力', now: '+0%', next: '+4%' })
   assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+0%', next: '+0.5%' })
   s.magic = MAGIC.map(spell => spell.cap)
-  assert.deepEqual(magicStep(s, 2), { effect: '同時召喚数', now: maxDemons(s) + '体', next: '' })
+  assert.deepEqual(magicStep(s, 2), { effect: 'スライムの上限', now: maxDemons(s) + '体', next: '' })
   assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+24%', next: '' })
   assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+5%', next: '' })
 })
@@ -179,6 +195,39 @@ test('temporary magic boosts power and coins only during the buff and respects r
   assert.equal(g.cast(0), true)
   assert.equal(goldMultiplier(g.s), 1)
   assert.equal(g.cast(8), false)
+})
+
+test('what a spell says about itself is what happens when it is cast', () => {
+  const grown = { magic: [4, 3, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : 0) }
+  const capped = { magic: MAGIC.map(spell => spell.cap), relics: RELICS.map(() => 40), familiar: 6 }
+  assert.deepEqual([0, 1].map(i => spellFacts(freshGame(1), i)), [
+    { effect: '全員の攻撃力', power: '×1.6', lasts: '12秒', rests: '43秒' },
+    { effect: '獲得ゴールド', power: '×1.5', lasts: '18秒', rests: '52秒' },
+  ])
+  assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...grown }, i)), [
+    { effect: '全員の攻撃力', power: '×2', lasts: '14.9秒', rests: '39.1秒' },
+    { effect: '獲得ゴールド', power: '×1.8', lasts: '22.3秒', rests: '47.3秒' },
+  ])
+  for (const more of [{}, grown, capped]) {
+    for (const i of [0, 1]) {
+      const game = at(300, { ...more, levels: UNITS.map(() => 60) }), strength = () => i ? goldMultiplier(game.s) : unitPower(game.s, 2)
+      const wait = over => {
+        let steps = 0
+        for (; !over(); steps++) {
+          assert.equal(game.cast(i), false)
+          game.advance(TICK)
+        }
+        return steps * TICK
+      }
+      const { power, lasts, rests } = spellFacts(game.s, i), before = strength()
+      const near = (seconds, told) => assert.ok(Math.abs(seconds - parseFloat(told)) < 0.05 + 2 * TICK, `${seconds} seconds, not ${told}`)
+      assert.equal(game.cast(i), true)
+      assert.equal('×' + Math.round(strength() / before * 100) / 100, power)
+      near(wait(() => strength() === before), lasts)
+      near(wait(() => !game.s.cooldown[i]), rests)
+      assert.equal(game.cast(i), true)
+    }
+  }
 })
 
 test('magic upgrades stop exactly at their caps', () => {
@@ -246,7 +295,7 @@ test('variant slimes spawn from 1% base up to 21% with magic and apply distinct 
     g.summon()
     seen.add(g.army[0].variant)
   }
-  assert.deepEqual([...seen].sort((a,b)=>a-b), [0, 1, 2, 3, 4])
+  assert.deepEqual([...seen].sort((a,b)=>a-b), [0, 1, 2, 3, 4, 5])
   // Gold slime earns bonus gold per hit; Purple slime always crits.
   const goldRun = at(10, { hp: 1e15 })
   goldRun.army.push({ id: 99, kind: 0, variant: 3, x: 0.6, age: 0.5, attacks: 5, wait: 0, swing: 0 })
@@ -264,7 +313,7 @@ test('variant slimes spawn from 1% base up to 21% with magic and apply distinct 
 test('new spells and relics expand build options cleanly with caps and discounts', () => {
   const s = freshGame(5)
   assert.equal(MAGIC.length, 10)
-  assert.equal(RELICS.length, 16)
+  assert.equal(RELICS.length, 23)
   s.relics[8] = 25
   assert.equal(spellDuration(s, 0), DURATION[0] * 2)
   assert.equal(spellDuration(s, 1), DURATION[1] * 2)
@@ -366,7 +415,7 @@ test('prestige is optional, gated by cleared floors, and preserves permanent upg
   assert.equal(g.s.familiar, 0)
   assert.equal(g.s.gold, 180)
   assert.deepEqual(g.s.relics, before.relics)
-  assert.equal(g.s.chests, 3, 'unopened chests survive rebirth')
+  assert.equal(g.s.chests, before.chests + 1, 'unopened chests survive on top of the 100F reward')
   assert.deepEqual(g.s.blessings, before.blessings)
   assert.deepEqual(g.s.levels, freshGame().levels)
   assert.deepEqual(g.s.magic, MAGIC.map(()=>0))
@@ -403,7 +452,7 @@ test('offline rewards cap at eight hours, exclude spells and reject impossible t
   assert.equal(g.offline(NaN), 0)
   assert.equal(g.offline(Infinity), 0)
   assert.equal(OFFLINE_CAP, 28800)
-  assert.equal(g.offline(OFFLINE_CAP + 7777), Math.floor(Math.min(rate * 0.02, bounty(15) * 3 / OFFLINE_CAP) * OFFLINE_CAP))
+  assert.equal(g.offline(OFFLINE_CAP + 7777), Math.floor(rate * 3600))
   assert.deepEqual(g.s.cooldown, [0,0])
   assert.equal(g.s.floor, 15)
 })

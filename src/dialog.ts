@@ -5,18 +5,21 @@ import type { ChestReward, Game } from './game.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  FAMILIARS, FAMILIAR_PERIOD, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP,
+  DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP,
+  SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests, relicPercent, travelFactor,
   PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, UNLOCKS, WORLD_NAMES, bondPower, canEvolve, canHire,
   cleared, deploymentBonus, evolveCost, familiarCount, fmt, garrisonRate, isKnownUnit, maxDemons, milestoneAt, movement,
   nextMilestone, pace, rebirthBonus, rebirthGems, rebirthStars, rebirthStones, recordName, relicStatText, shopOrder,
-  spawnPeriod, stagePower, starsNeeded, startingGold, swings, timeText, unitName, unitPower, unitCost, unlocksOnRebirth,
+  spawnPeriod, spellFacts, stagePower, starsNeeded, startingGold, swings, timeText, unitName, unitPower, unitCost, unlocksOnRebirth,
   world,
 } from './rules.ts'
+import type { Progress } from './rules.ts'
 
 const line = (label: string, detail: string | number) =>
   `<div class="data"><span>${label}</span><b>${detail}</b></div>`
 const wide = (id: string, name: string) => `<button class="raised wide" id="${id}">${name}</button>`
-const absence = `閉じている間も最大${OFFLINE_CAP / 3600}時間までゴールドが貯まります。`
+const awayHours = OFFLINE_CAP / 3600
+const absence = (s: Progress) => `閉じている間は通常の放置収入の${Math.round(offlinePercent(s) * 10) / 10}%が最大${awayHours}時間まで貯まります。戦闘と自動強化は止まり、魔法の効果は含みません。`
 const confirmButtons = (action: string) =>
   `<div class="button-pair"><button class="raised secondary" id="cancel">キャンセル</button>
     <button class="raised gold" id="accept">${action}</button></div>`
@@ -86,26 +89,38 @@ export class Dialogs {
   }
 
   help(back: boolean) {
+    const s = this.hooks.game().s
+    const spell = (i: number) => {
+      const { effect, power, lasts, rests } = spellFacts(s, i)
+      return `${effect}が${lasts}間 <em>${power}</em>（その後${rests}で再使用）`
+    }
     this.show(`${icon(1)}遊び方`, `
       <h3>スライムを呼んで、塔を登ろう</h3>
-      <p>塔か「スライムを召喚」をタップ。長押しで連続召喚できます。同時召喚数の上限に達するとロックされ、戦場のスライムが退場するまで新たに召喚できません。魔法タブの「召喚レベル」を上げると上限が増えます。</p>
+      <p>塔か「スライムを召喚」をタップ。長押しで連続召喚できます。ボタンの「${this.hooks.game().demons}/${maxDemons(s)}」は、戦っているスライムの数と上限です。上限に達するとロックされ、スライムが退場すると枠が空きます。魔法タブの「召喚レベル」で上限が増えます。</p>
       <h3>仲間が自動で戦う</h3>
-      <p>ゴールドでスライムを強化し、魔物たちを雇いましょう。退場しても何度でも現れます。「強化」は長押しで連続購入、名前を押すと能力を確認できます。</p>
+      <p>ゴールドでスライムを強化し、魔物たちを雇いましょう。仲間はスライムの枠を使わず、退場しても自動で何度でも出撃します。「強化」は長押しで連続購入、名前を押すと能力を確認できます。</p>
       <p>Lv.10・25・50・100・500・1000…のキリの良いレベルは突破コストが高い代わりに、攻撃力が大きく上がります。</p>
       <h3 class="sheet-only">塔を広く見る</h3>
       <p class="sheet-only">開いているタブをもう一度押すか、メニューの上端を下へ引っ張ると、塔が画面いっぱいに広がります。どのタブを押してもメニューは戻ります。</p>
       <h3>ボスを倒せないときは</h3>
-      <p>召喚ボタンの左で攻撃力、右で獲得ゴールドが一時的に上がります。5階ごとに宝箱、10階ごとにボスが出現。倒せないときは塔左上の▼で下の階へ。ゴールドを稼ぎながら、また1階ずつ登ります。ボスの傷は残ります。</p>
+      <p>召喚ボタンの左の「魔王の怒り」は${spell(0)}、右の「黄金の雨」は${spell(1)}。ボタンを長押しするか、マウスを乗せても確かめられます。</p>
+      <p>5階ごとに宝箱、10階ごとにボスが出現。倒せないときは塔左上の▼で下の階へ。ゴールドを稼ぎながら、また1階ずつ登ります。ボスの傷は残ります。</p>
       <p>下の階を${RAID_LAPS}つ突破すると強敵が現れます。倒すたびに、次のボスへの攻撃が${MORALE_PCT}%上がります（最大${MORALE_PCT * MORALE_CAP}%）。</p>
       <p>魔法「スライム変異」でレッド（速攻）・シルバー（長持ち）・ゴールド（金貨）・パープル（確定会心）の色違いスライムが出やすくなります。</p>
+      <p>召喚した1体ごとに${GIANT_CHANCE * 100}%で、王冠をかぶった大物スライムが出ます。攻撃力は通常の${SLIME_VARIANTS[GIANT].powerMult}倍。色違いとは別で、変異の影響は受けません。</p>
+      <h3>宝箱と秘宝</h3>
+      <p>羽のついた宝箱はプレイ中に${SKY_PERIOD / 60}分ごとに現れます。${SKY_WINDOW}秒以内に押すと、その階の基本報酬3回分のゴールドを獲得。見送っても次はまた飛んできます。</p>
+      <p>100階からは最高記録が伸びると新しい秘宝が宝箱に加わります。「疾走の旗」は突破済みの階で、次の戦闘までの待ち時間と敵に駆け寄る時間を短縮。「破城の槌」は同じ階の敵のHPを減らします。</p>
+      <p>「双子の雫」があると1回の召喚で2体出ることがあります。空きが1枠なら1体だけ。「双葉の鍵」で2個になるのは5階ごとの宝箱です。</p>
       <h3>目標と進化</h3>
       <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。転生と目標で手に入る「進化の石」を使うと、好きな仲間の攻撃力が大きく上がります。進化は転生しても続きます。</p>
       <h3>${PRESTIGE_FLOOR}階のボスを倒したら</h3>
       <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると5階突破ごとに星を1個獲得。全員の攻撃力に転生1回につき${REBIRTH_PCT}%、星1個につき1%が加算されます。</p>
+      <p>転生時に、この周で突破した100階ごとに宝箱を1個（最大9個）獲得。持っている秘宝のうち、レベル上限のない1つが光り、次の転生まで効果が2倍になります。</p>
       <p>星を集めると新たな仲間を雇えるようになり、相棒が加わります。相棒は「転生」の相棒図鑑から1体を選んで交代できます。解放や交代で星は減りません。</p>
       <p>${fmt(SUMMIT)}階を突破して転生すると次の塔へ。第2塔は星が2倍、第3塔は3倍と、塔が上がるほど報酬が増え、上層の敵も強くなります。</p>
       <p>初回の転生で「自動強化」が解放されます。オンにすると、戦闘中は10秒ごとに所持金の半分までを使って、未雇用の魔物と安い強化を優先します。</p>
-      <h3>留守中のゴールド</h3><p>${absence}</p>
+      <h3>留守中のゴールド</h3><p>${absence(s)}「月夜の貯金箱」で受取額が増えます。</p>
       <p class="fine">キーボード　スペースで召喚、1・2で魔法、Escで閉じる</p>
       ${back ? wide('back', '設定に戻る') : wide('ok', '塔へ戻る')}`)
     if (back) el('back').onclick = () => this.settings()
@@ -127,10 +142,11 @@ export class Dialogs {
       ${line(level ? '攻撃力' : '雇用時の攻撃力', fmt(attack))}
       ${line('攻撃間隔', pace(s, index).toFixed(2) + '秒')}
       ${line('体力（退場までの攻撃回数）', Math.round(swings(s, index) * 10) / 10 + '回')}
-      ${index === 0 ? line('同時召喚数', maxDemons(s) + '体') + (s.magic[5] ? line('群れの絆の加算分', '+' + fmt(bondPower(s))) : '') :
+      ${index === 0 ? line('スライムの上限', maxDemons(s) + '体（仲間は別枠）') + (s.magic[5] ? line('群れの絆の加算分', '+' + fmt(bondPower(s))) : '') :
         line('出現間隔', spawnPeriod(s, index).toFixed(2) + '秒') +
         line('出現速度ボーナス', '+' + deploymentBonus(s, index) + '%')}
-      ${line('移動速度', (movement(index) / movement(3)).toFixed(2) + '倍')}
+      ${index === 0 && s.relics[DEEP.twins] ? line('2体召喚（空き2枠以上）', relicPercent(DEEP.twins, s.relics[DEEP.twins]) + '%') : ''}
+      ${line('移動速度', (movement(index) / travelFactor(s) / movement(3)).toFixed(2) + '倍')}
       ${level && level < LEVEL_CAP ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
       ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
       ${locked ? wide('see-unlocks', '星で解放する仲間を見る') : level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
@@ -169,8 +185,10 @@ export class Dialogs {
     const s = this.hooks.game().s
     this.show(`${icon(6)}ゴールドと戦績`, `
       ${line('所持ゴールド', fmt(s.gold) + ' G')}
-      ${line('放置収入', fmt(garrisonRate(s) * 60) + ' G / 分')}
-      <p class="fine">${absence}</p>
+      ${line('通常の放置収入', fmt(garrisonRate(s) * 60) + ' G / 分')}
+      ${line('留守中の収入（1時間）', fmt(offlineReward(s, 3600)) + ' G')}
+      ${line(`留守中の上限（${awayHours}時間）`, fmt(offlineReward(s, OFFLINE_CAP)) + ' G')}
+      <p class="fine">${absence(s)}</p>
       <h3>戦績</h3>${this.statBlock()}`)
   }
 
@@ -250,13 +268,15 @@ export class Dialogs {
   }
 
   // Stones make a chosen unit stronger for good. The dialog stays open, for one stone is seldom the last.
-  evolve(index?: number) {
+  evolve(index?: number, chests = 0) {
     const game = this.hooks.game(), s = game.s
     const met = shopOrder(s).filter(i => s.met[i])
     // The one that has come furthest is the player's favourite. Until there is one, the bat makes the case.
     const favorite = met.reduce((best, i) => s.evolved[i] > s.evolved[best] ? i : best, 1)
     let chosen = index ?? favorite
     this.show(`${icon(STONE)}進化の石<span id="stones"></span>`, `
+      ${chests ? `<div class="run-loot"><span>${icon(2)}宝箱 ＋${chests}個</span>
+        <span>${s.glow >= 0 ? icon(RELICS[s.glow].art) + RELICS[s.glow].name + ' がこの周だけ2倍' : '最初に開けた秘宝の効果が2倍'}</span></div>` : ''}
       <div class="companions evolvers">
         ${met.map(i => `<button data-evolve="${i}" class="companion"></button>`).join('')}
       </div>
@@ -380,8 +400,8 @@ export class Dialogs {
   private showChestReward(reward: ChestReward) {
     const game = this.hooks.game()
     const relic = RELICS[reward.relic]
-    const beforePct = Math.round(relic.pct * (reward.level - 1) * 10) / 10
-    const afterPct = Math.round(relic.pct * reward.level * 10) / 10
+    const beforePct = relicPercent(reward.relic, reward.level - 1, game.s.glow)
+    const afterPct = relicPercent(reward.relic, reward.level, game.s.glow)
     const left = game.s.chests
     const badge = reward.first
       ? '<span class="chest-tag new">NEW!</span>'
@@ -394,7 +414,7 @@ export class Dialogs {
           <span class="chest-sparks" aria-hidden="true">${sparksMarkup}</span>
           <span class="relic-drop">${icon(relic.art, 'relic-img')}</span>
           ${badge}
-          <strong class="chest-name">${relic.name}</strong>
+          <strong class="chest-name">${relic.name}${game.s.glow === reward.relic ? '　×2' : ''}</strong>
           <span class="chest-effect">${relic.effect} <b>${relic.sign}${beforePct}% → ${relic.sign}${afterPct}%</b></span>
         </div>
         ${left > 0
@@ -447,7 +467,7 @@ export class Dialogs {
               <span>
                 <b>${relic.name}</b>
                 <small>${item.first ? '<em class="new-mark">NEW!</em> ' : ''}+${item.added}（Lv.${item.level}）</small>
-                <small class="loot-eff">${relicStatText(item.relic, item.level)}</small>
+                <small class="loot-eff">${relicStatText(item.relic, item.level, this.hooks.game().s.glow)}</small>
               </span>
             </div>`
           }).join('')}
@@ -467,14 +487,16 @@ export class Dialogs {
       ${line('全員の攻撃力', `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)}
       ${line('魔晶石', '+' + rebirthGems(s).toLocaleString('en-US') + ' 個')}
       ${line('進化の石', '+' + fmt(rebirthStones(s)) + ' 個')}
+      ${line('宝箱', '+' + rebirthChests(s) + ' 個')}
+      <p class="fine">次の周は上限のない秘宝1つの効果が2倍に。</p>
       ${unlocked.length ? `<h3>今回の転生で解放</h3><div class="new-allies">
         ${unlocked.map(u => {
           const hidden = u.type === '仲間'
           return `<div class="${hidden ? 'mystery-unlock' : ''}">${portrait(u.sprite)}<span><small>${u.type}</small>${hidden ? '？？？' : u.name}</span></div>`
         }).join('')}</div>` : ''}
       ${!s.rebirths ? '<p>角ウサギが同行し、魔王軍の自動強化も使えるようになります。</p>' : ''}
-      <p>星・相棒・進化・秘宝・宝箱・契約・魔晶石・戦績を引き継ぎ、<em>${fmt(startingGold(s.rebirths + 1))} G</em>で1階から出発します。</p>
-      <p class="fine">仲間の雇用、軍のレベルと魔法は初期化されます。元の階には戻れません。</p>
+      <p>1階から<em>${fmt(startingGold(s.rebirths + 1))} G</em>で再出発。仲間の雇用、軍のレベル、魔法はリセットされます。</p>
+      <p class="fine">星・相棒・進化・秘宝・宝箱・契約・魔晶石・戦績は残ります。元の階には戻れません。</p>
       ${confirmButtons(action)}`)
     el('cancel').onclick = () => this.sheet.close()
     el('accept').onclick = () => {
@@ -488,6 +510,7 @@ export class Dialogs {
       <p>留守の間、魔物たちがゴールドを集めてくれました。</p>
       ${line('放置時間', timeText(Math.min(OFFLINE_CAP, seconds)) + (seconds > OFFLINE_CAP ? '（上限）' : ''))}
       ${line('ゴールド獲得', '＋' + fmt(amount) + ' G')}
+      <p class="fine">${absence(this.hooks.game().s)}</p>
       ${wide('continue', '塔へ戻る')}`)
     el('continue').onclick = () => this.sheet.close()
   }

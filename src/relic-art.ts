@@ -1,0 +1,158 @@
+// Draw the deep-floor relics once on a fine grid, then snap their contours to 48 pixels.
+// Each drawing uses a 32-unit square. The order follows the item indices after the evolution stone.
+export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
+  const ink = '#160d2b', bronze = '#9e471a', gold = '#ffb329', lemon = '#ffe668', light = '#fffbd7'
+  const blue = '#494790', sky = '#a3dcff', teal = '#079776', mint = '#8bffd1'
+  const wine = '#9b184c', ruby = '#f43658', rose = '#ff97a2'
+  const sheet = document.createElement('canvas')
+  sheet.width = sheet.height = 192
+  const c = sheet.getContext('2d')!
+  c.scale(6, 6)
+  c.lineJoin = 'round'
+
+  function paint(color: string, shape: string, edge = '', width = 1) {
+    const p = new Path2D(shape)
+    c.fillStyle = color
+    c.fill(p)
+    if (edge) {
+      c.strokeStyle = edge
+      c.lineWidth = width
+      c.stroke(p)
+    }
+  }
+  function oval(x: number, y: number, w: number, h: number, color: string, edge = '') {
+    c.beginPath()
+    c.ellipse(x, y, w, h, 0, 0, 2 * Math.PI)
+    c.fillStyle = color
+    c.fill()
+    if (edge) {
+      c.strokeStyle = edge
+      c.lineWidth = 1
+      c.stroke()
+    }
+  }
+  function glint(x: number, y: number, r: number) {
+    c.save()
+    c.translate(x, y)
+    c.scale(r, r)
+    paint(light, 'M0-1 .23-.22 1 0 .23.22 0 1 -.23.22 -1 0 -.23-.22Z')
+    c.restore()
+  }
+
+  function flag() {
+    paint(wine, 'M10 5 Q17 1 22 6 L31 6 25 13 29 20 Q24 22 19 19 L16 17 Q12 16 7 19Z', ink, 1.5)
+    paint(gold, 'M21 7 L30 6 24 13 28 20 19 18Z')
+    paint(ruby, 'M22 8 L28 7 23 13 26 19 19 17Z')
+    paint(gold, 'M10 5 Q16 1 23 6 L20 19 Q15 15 7 19Z', ink)
+    paint(ruby, 'M10 6 Q16 3 22 7 L20 17 Q15 14 8 18Z')
+    paint(rose, 'M10 6 Q16 3 22 7 L19 7 Q15 5 10 9Z')
+    paint(wine, 'M16 15 L22 8 19 16Z')
+    paint(light, 'M12 8 L16 8 19 11 12 15 15 11Z')
+    paint(bronze, 'M8 4 L11 4 6 29 3 31 2 28Z', ink, 1.5)
+    paint(lemon, 'M8 5 L10 5 4 28 3 29Z')
+    paint(gold, 'M7 4 L11 1 13 5 10 7 7 6Z M3 26 L6 27 6 29 2 28Z', ink)
+    glint(10, 3, 2.6)
+    paint(sky, 'M11 21 H22 L11 23Z M8 25 H16 L8 27Z')
+  }
+
+  function moon() {
+    paint(blue, 'M19 2 A14 14 0 1 0 29 19 A12 12 0 0 1 19 2Z', ink, 1.6)
+    paint(sky, 'M19 2 A14 14 0 0 0 6 25 Q12 31 24 24 Q4 21 19 2Z')
+    paint('#faf7ef', 'M18 2 A14 14 0 0 0 2 18 Q5 9 12 8Z')
+    paint('#9280ed', 'M14 6 Q7 18 19 25 L11 25 Q5 18 14 6Z')
+    paint(lemon, 'M23 4 L24 8 28 9 24 10 23 14 21 10 18 9 21 8Z', ink)
+    for (const y of [25, 21, 17]) {
+      paint(bronze, `M12 ${y} h17 v3 c0 4 -17 4 -17 0Z`, ink)
+      paint(gold, `M13 ${y} h9 v5 l-6 -1 -3 -1Z`)
+      paint(light, `M15 ${y + 2} h2 v2 h-2Z`)
+      oval(20.5, y, 8.5, 3, lemon, bronze)
+      oval(20.5, y, 5.3, 1.6, gold)
+    }
+    glint(15, 16, 3.6)
+    glint(27, 26, 2.6)
+  }
+
+  function hammer() {
+    c.translate(15, 17)
+    c.scale(0.91, 0.91)
+    c.rotate(Math.PI / 4)
+    c.translate(-16, -16)
+    paint('#913646', 'M14 11 H18 V31 L16 34 14 31Z', ink, 1.6)
+    paint(gold, 'M14 14 H18 V21 L14 23Z M14 25 L18 23 V25 L14 27Z M14 29 L18 27 V29 L14 31Z')
+    paint(lemon, 'M13 31 H19 V33 L16 35 13 33Z', ink)
+    paint(blue, 'M4 4 H28 L30 6 V14 L28 16 H4 L2 14 V6Z', ink, 1.6)
+    paint('#8586c7', 'M4 5 H28 V12 H4Z')
+    paint(sky, 'M4 4 H28 L25 7 H6Z M2 7 H5 V13 H2Z')
+    paint(light, 'M4 4 H27 V5 H4Z')
+    paint(gold, 'M6 4 H9 V16 H6Z M23 4 H26 V16 H23Z M10 10 L16 2 22 10 16 18Z', ink)
+    paint(lemon, 'M6 4 H9 V9 H6Z M23 4 H26 V9 H23Z M11 10 L16 3 19 7Z')
+    paint(blue, 'M13 10 L16 5 19 10 16 15Z', ink)
+    paint('#46e5ff', 'M13 10 L16 5 19 10Z')
+    glint(15, 8, 2)
+    glint(5, 5, 3.5)
+  }
+
+  function twins() {
+    c.drawImage(slimes[4], 12, 0, 20, 19)
+    c.drawImage(slimes[0], 0, 9, 23, 22)
+    glint(7, 6, 3)
+    glint(26, 23, 3.8)
+  }
+
+  function bell() {
+    oval(16, 27, 3.4, 3.6, gold, ink)
+    paint(bronze, 'M3 25 Q8 22 8 16 Q9 7 16 7 Q24 7 24 16 Q24 22 29 25 V27 H3Z', ink, 1.6)
+    paint(gold, 'M5 24 Q9 21 9 16 Q10 8 16 8 Q21 10 21 16 L23 24Z')
+    paint(lemon, 'M9 23 Q11 20 11 15 Q12 10 17 10 Q14 13 15 23Z')
+    paint(lemon, 'M3 25 H29 V27 H3Z', bronze)
+    paint(light, 'M5 25 H17 V26 H5Z')
+    paint(wine, 'M15 6 Q4-2 4 6 Q4 12 12 9 L9 14 13 13 16 9 20 14 23 14 20 9 Q28 12 28 6 Q28-2 16 6Z', ink, 1.4)
+    paint(ruby, 'M5 6 Q6 0 15 7 Q9 4 5 8Z M17 7 Q27 0 27 6 L27 8 Q23 5 17 7Z')
+    oval(16, 7, 3, 3, gold, ink)
+    glint(15, 6, 2.6)
+    glint(11, 16, 3.8)
+    glint(26, 20, 2.3)
+  }
+
+  function coin() {
+    oval(16, 17, 14, 14, bronze, ink)
+    oval(16, 15, 14, 14, gold, ink)
+    oval(16, 15, 12.5, 12.5, lemon)
+    oval(16, 15, 10.5, 10.5, gold, bronze)
+    paint(bronze, 'M5 16 L15 5 27 15 16 25Z')
+    paint(wine, 'M8 14 L12 8 20 8 24 14 16 24Z', ink)
+    paint(ruby, 'M8 14 L12 8 20 8 24 14Z M12 14 H20 L16 23Z')
+    paint(rose, 'M12 14 L16 8 20 14Z M8 14 L12 8 14 8 11 14Z')
+    glint(10, 11, 3.6)
+    glint(25, 6, 3.4)
+    glint(7, 24, 2.8)
+  }
+
+  function key() {
+    paint(bronze, 'M4 31 L1 28 16 13 20 17 14 23 17 26 14 29 11 26 9 28 11 30 8 31 6 29Z', ink, 1.5)
+    paint(gold, 'M2 28 L16 14 18 16 4 30Z M11 24 L13 22 16 25 14 27Z M6 28 L8 26 10 29 8 30Z')
+    paint(light, 'M2 28 L16 14 17 15 3 29Z')
+    oval(19, 13, 7.7, 7.7, gold, ink)
+    oval(19, 13, 5.7, 5.7, lemon, bronze)
+    paint(teal, 'M20 12 Q10 11 10 2 Q20 0 20 12Z M20 12 Q19 3 30 2 Q30 13 20 12Z', ink, 1.5)
+    paint(mint, 'M11 3 Q18 3 19 10Z M21 11 Q21 5 29 3Z')
+    paint(ink, 'M16 17 L18 14 A2.5 2.5 0 1 1 21 16 L20 19Z')
+    glint(25, 16, 3.4)
+    glint(8, 22, 2.2)
+  }
+
+  return [flag, moon, hammer, twins, bell, coin, key].map(draw => {
+    c.clearRect(0, 0, 32, 32)
+    c.save()
+    c.translate(0.5, 0.5)
+    c.scale(31 / 32, 31 / 32)
+    draw()
+    c.restore()
+    const icon = document.createElement('canvas')
+    icon.width = icon.height = 48
+    const ctx = icon.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(sheet, 0, 0, 48, 48)
+    return icon
+  })
+}

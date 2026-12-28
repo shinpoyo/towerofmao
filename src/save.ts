@@ -1,7 +1,7 @@
 import {
   CONTRACT_CAP, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS, STAGE_CAP,
-  SUMMIT, UNITS, canHire, cleared, enemyLife, familiarCount, formation, freshGame, opponentLife, opponents,
-  starsNeeded,
+  SUMMIT, UNITS, canHire, cleared, enemyLife, familiarCount, formation, freshGame, frontierLife, opponentLife, opponents,
+  skyTime, starsNeeded,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import { RETURNING, goalAt } from './goals.ts'
@@ -60,7 +60,7 @@ function validClimb(s: Progress) {
   if (s.target >= n || !valid(s.golden, n > 1 ? n - 1 : -1, true, -1)) return false
   if (!valid(s.woundHp, 1e300, false) || !valid(s.woundTime, 1e12, false)) return false
   if (!s.woundHp) return !s.woundTime
-  return s.floor < s.reached && s.reached % 10 === 0 && s.woundHp <= enemyLife(s.reached, 0, s.tower)
+  return s.floor < s.reached && s.reached % 10 === 0 && s.woundHp <= frontierLife(s)
 }
 
 // The same checks apply to user-selected files and local copies. Never merge unknown fields.
@@ -80,9 +80,14 @@ export function decode(raw: string | null): Snapshot | null {
     if (![s.gems, s.kills, s.summons, s.rebirths].every(v => valid(v, Number.MAX_SAFE_INTEGER))) return null
     s.autoTrain = s.autoTrain === true && s.rebirths > 0
     if (!valid(s.seed, 0xffffffff)) return null
-    if (!Array.isArray(s.relics) || (s.relics.length !== 8 && s.relics.length !== RELICS.length)) return null
+    if (!Array.isArray(s.relics) || ![8, 16, RELICS.length].includes(s.relics.length)) return null
     if (s.relics.length < RELICS.length) s.relics = [...s.relics, ...Array(RELICS.length - s.relics.length).fill(0)]
     if (!vector(s.relics, Array(RELICS.length).fill(1e9))) return null
+    if (s.glow === undefined) s.glow = -1
+    if (!valid(s.glow, RELICS.length - 1, true, -1)) return null
+    if (s.glow >= 0 && (!s.rebirths || !s.relics[s.glow] || RELICS[s.glow].cap)) return null
+    if (s.skyClaim === undefined) s.skyClaim = 0
+    if (!valid(s.skyClaim, skyTime(s.seconds).flight)) return null
     if (s.chests === undefined) s.chests = 0
     if (!valid(s.chests, 1e9)) return null
     if (!vector(s.blessings, Array(3).fill(CONTRACT_CAP))) return null

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Game } from '../src/game.ts'
 import {
-  BOSS_NAMES, CONTRACT_CAP, FAMILIARS, MAGIC, OFFLINE_CAP, SUMMIT, TICK, UNITS, UNLOCKS, bondPower,
+  BOSS_NAMES, CONTRACT_CAP, FAMILIARS, MAGIC, OFFLINE_CAP, RELICS, SUMMIT, TICK, UNITS, UNLOCKS, bondPower,
   bossIndex, bounty, canHire, cleared, contractQuote, enemyLife, familiarCount, formation, freshGame,
   garrisonRate, offlineReward, quote, rebirthBonus, rebirthGems, rebirthStars, recordName, shopOrder,
   spellPower, starsNeeded, unitPower, unlocksOnRebirth,
@@ -152,7 +152,7 @@ test('version 1 saves migrate once, credit only past runs and preserve indices, 
       assert.equal(s.autoTrain,rebirths>0)
       assert.deepEqual(s.levels,[...legacy.levels,...Array(UNITS.length-slots).fill(0)])
       assert.deepEqual(s.magic,[...legacy.magic,...Array(MAGIC.length-legacy.magic.length).fill(0)])
-      assert.deepEqual(s.relics,[...legacy.relics,...Array(16-legacy.relics.length).fill(0)])
+      assert.deepEqual(s.relics,[...legacy.relics,...Array(RELICS.length-legacy.relics.length).fill(0)])
       for (const key of ['gold','floor','hp','best','active','cooldown','blessings']) assert.deepEqual(s[key],legacy[key])
       assert.deepEqual(decoded.options,options)
       assert.equal(decoded.saved,1234)
@@ -168,7 +168,7 @@ test('version 1 saves migrate once, credit only past runs and preserve indices, 
   assert.equal(migratedV2.chests, 0, 'version 2 saves from before chests default to zero')
   assert.equal(migratedV2.reached, 20, 'version 2 saves from before floor farming default reached to floor')
   assert.deepEqual(migratedV2.magic, [1, 2, 3, 4, 5, 6, 0, 0, 0, 0])
-  assert.deepEqual(migratedV2.relics, [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0])
+  assert.deepEqual(migratedV2.relics, [1, 2, 3, 4, 5, 6, 7, 8, ...Array(RELICS.length - 8).fill(0)])
 })
 
 test('invalid progression, tower, companion or truncated data cannot enter the game', () => {
@@ -181,24 +181,23 @@ test('invalid progression, tower, companion or truncated data cannot enter the g
   ]) assert.equal(save({...s,...invalid}),undefined)
 })
 
-test('offline cash has independent time and bounty limits, with normal online income unchanged', () => {
+test('offline cash keeps pace with passive income across runs, with normal online income unchanged', () => {
   const g = new Game(progress(1))
   const rate = garrisonRate(g.s)
   assert.equal(Math.floor(rate * 28800),18496)
-  assert.equal(offlineReward(g.s,28800),102)
-  assert.equal(offlineReward(g.s,14400),51)
+  assert.equal(offlineReward(g.s,28800),2312)
+  assert.equal(offlineReward(g.s,14400),1156)
   assert.equal(offlineReward(g.s,0),0)
   const high = repeated(1,{blessings:[40,5000,40],relics:[50,70,90,20,5,5,5,5,0,0,0,0,0,0,0,0]})
   assert.ok(garrisonRate(high) > bounty(1))
-  assert.equal(offlineReward(high,14400),51)
-  assert.equal(offlineReward(high,OFFLINE_CAP),102)
-  assert.equal(offlineReward(high,1e12),102)
+  assert.equal(offlineReward(high,14400),Math.floor(garrisonRate(high)*1800))
+  assert.equal(offlineReward(high,OFFLINE_CAP),Math.floor(garrisonRate(high)*3600))
+  assert.equal(offlineReward(high,1e12),offlineReward(high,OFFLINE_CAP))
   for (const floor of [11,101,374,1000,1999]) {
     const s = {...high,floor}
     s.active=[10,10]
     const amount=offlineReward(s,86400)
-    assert.ok(amount<=bounty(floor)*3 * (1+Number.EPSILON))
-    assert.ok(amount<=garrisonRate(s)*.02*OFFLINE_CAP*(1+Number.EPSILON))
+    assert.equal(amount,Math.floor(garrisonRate(s)*3600))
     assert.equal(amount,offlineReward({...s,active:[0,0]},OFFLINE_CAP))
   }
   assert.equal(offlineReward({...high,summit:true},15000),0)
@@ -207,7 +206,7 @@ test('offline cash has independent time and bounty limits, with normal online in
   assert.equal(g.s.gold,before+rate)
   const state=structuredClone(g.s)
   const money=g.offline(86400)
-  assert.equal(money,102)
+  assert.equal(money,2312)
   assert.deepEqual(g.s,{...state,gold:state.gold+money,earned:state.earned+money})
 })
 

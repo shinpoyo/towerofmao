@@ -66,6 +66,20 @@
           <span class="chest-fab-label">開ける</span>
           <b id="chest-count">0</b>
         </button>
+        <div class="sky-route">
+          <button id="sky-chest" hidden aria-label="飛ぶ宝箱からゴールドを受け取る">
+            <svg viewBox="0 0 34 18" shape-rendering="crispEdges" aria-hidden="true">
+              <g id="sky-wing">
+                <path fill="#241339" d="M0 1h4v1h3v1h2v1h3v1h1v10H8v-1H5v-1H3v-2H2V9H1V6H0z"/>
+                <path fill="#8edafd" d="M1 2h3v1h3v1h2v1h3v9H8v-1H5v-1H4v-2H3V8H2V6H1z"/>
+                <path fill="#fffdea" d="M1 2h3v1h3v1h2v1h3v5H9V8H6V7H4V6H2V5H1zM3 8h2v1h3v1h2v2H7v-1H5v-1H3z"/>
+              </g>
+              <use href="#sky-wing" transform="translate(34 0) scale(-1 1)"/>
+            </svg>
+            <img draggable="false" data-art="2" alt="">
+            <img draggable="false" data-art="6" alt="">
+          </button>
+        </div>
       </div>
       <div class="actions">
         <button id="quest" class="quest" hidden>
@@ -77,16 +91,19 @@
           <img draggable="false" data-art="4" alt=""><span class="quick-gauge"></span><span class="quick-time"></span><span class="quick-name"><span class="long">魔王の</span>怒り</span>
         </button>
         <button class="summon" id="summon" aria-keyshortcuts="Space">
-          <span class="stamp">
-            <img alt="" data-unit="1" draggable="false">
-            <span class="lock-badge" aria-hidden="true"><svg><use href="#lock"/></svg></span>
+          <span class="stock" id="stock">
+            <span class="stamp">
+              <img alt="" data-unit="1" draggable="false">
+              <span class="lock-badge" aria-hidden="true"><svg><use href="#lock"/></svg></span>
+            </span>
+            <span class="limit"><b id="summoned">0</b><i>/</i><b id="capacity">5</b></span>
           </span>
           <span class="command"><strong>スライムを召喚</strong><small>長押しで連続召喚</small></span>
-          <span class="limit" aria-label="召喚中のスライム"><b id="summoned">0</b><i>/</i><b id="capacity">5</b></span>
         </button>
         <button class="quick frame" id="spell-1" data-cast="1" aria-label="黄金の雨を発動" aria-keyshortcuts="2">
           <img draggable="false" data-art="5" alt=""><span class="quick-gauge"></span><span class="quick-time"></span><span class="quick-name">黄金<span class="long">の雨</span></span>
         </button>
+        <div id="hint" class="hint" aria-hidden="true" hidden></div>
       </div>
     </section>
 

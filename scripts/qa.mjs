@@ -4,8 +4,8 @@ import { resolve } from 'node:path'
 import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
-  FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, RAID_LAPS, RELICS, SUMMIT, UNITS, canHire, enemyLife, formation, freshGame,
-  offlineReward, rebirthGems, rebirthStones,
+  DEEP, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, RAID_LAPS, RELICS, SKY_PERIOD, SUMMIT, UNITS, canHire, enemyLife, fmt, formation, freshGame,
+  maxDemons, offlineReward, opponentLife, rebirthGems, rebirthStones, spellFacts, unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
 import { play } from './balance.mjs'
@@ -69,7 +69,8 @@ async function layout(page, label) {
         }
       }
       for (const node of document.querySelectorAll('.topbar button,.actions button,.tabs button,.toolbar button,.floor-nav button')) {
-        if (!shown(node) || q('#sheet').open) continue
+        // An open card lies over the goal, and a tap puts it away.
+        if (!shown(node) || q('#sheet').open || node.id === 'quest' && !q('#hint').hidden) continue
         const box = node.getBoundingClientRect(), x = box.x + box.width/2, y = box.y + box.height/2
         const reach = [[0,-20],[0,20],[-16,0],[16,0]].every(([dx,dy]) => node.contains(document.elementFromPoint(x+dx,y+dy)))
         if (!reach) results.errors.push((node.id || node.textContent.trim()) + ' is hard to tap')
@@ -88,6 +89,14 @@ async function layout(page, label) {
     }
     for (const img of document.querySelectorAll('img')) {
       if (!img.complete || !img.naturalWidth) results.errors.push('missing image')
+    }
+    // Centered text that is too long sticks out on both sides, which no scroll width tells.
+    const call = rect('#summon')
+    for (const node of document.querySelectorAll('#stock,.command')) {
+      const box = node.getBoundingClientRect()
+      if (shown(node) && (box.left < call.left + 6 || box.right > call.right - 6 || box.top < call.top + 4 || box.bottom > call.bottom - 4)) {
+        results.errors.push('.' + node.classList[0] + ' sticks out of the summon button')
+      }
     }
     return results
   })
@@ -449,6 +458,7 @@ async function progression(browser,tag) {
     assert.equal((await stored(page)).s.blessings[0], 1)
     await page.tap('[data-reset]')
     await capture(page,tag+'prestige')
+    assert.match(await page.innerText('#dialog-body'),/宝箱\s*\+1 個/)
     await page.tap('#cancel')
     assert.equal((await stored(page)).s.rebirths,0)
     await page.tap('[data-reset]')
@@ -475,6 +485,8 @@ async function progression(browser,tag) {
     assert.equal(returned.s.stars,20)
     assert.equal(returned.s.familiar,0)
     assert.equal(returned.s.best,100)
+    assert.equal(returned.s.chests,data.chests+1)
+    assert.ok(returned.s.glow>=0 && returned.s.relics[returned.s.glow]>0)
     assert.deepEqual(returned.s.relics,data.relics)
     assert.equal(returned.s.levels[2],0)
     await page.tap('#auto-train')
@@ -837,6 +849,223 @@ async function evolution(page,label) {
   await page.locator('#close').evaluate(b=>b.click())
 }
 
+// The bars of a squad in the thick of the fight. Time stands still for every look, so the save tells what the bars have to show.
+async function melee(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  try {
+    // Fifteen slimes and the nine cheapest allies wear one enemy after the other down.
+    const allies = [1,2,3,4,5,16,17,18,19]
+    for (const [floor,target] of [[52,0],[53,1]]) {
+      await seed(page,level(floor,{target,hp:enemyLife(floor,target),summons:900,gold:5e5,familiar:0,rebirths:1,stars:24,magic:[4,3,10,12,0,0,0,0,0,0],
+        levels:UNITS.map((_,i)=>i ? allies.includes(i) ? 9 : 0 : 64),met:UNITS.map((_,i)=>Number(!i || allies.includes(i)))}))
+      await page.locator('#spell-0').evaluate(button => button.click())
+      await sleep(1500)
+      const looks = await page.evaluate(async key => {
+        const tower = document.querySelector('#tower'), copy = document.createElement('canvas'), looks = []
+        const colors = new Map([[0xe2305a,'left'],[0x43182b,'lost'],[0x8c2748,'next']])
+        for (let n = 0; n < 16; n++) {
+          for (let i = 0; i < 4; i++) document.querySelector('#summon').click()
+          await new Promise(resolve => setTimeout(resolve,130))
+          window.dispatchEvent(new Event('pagehide'))
+          const {s} = JSON.parse(localStorage.getItem(key))
+          copy.width = tower.width
+          copy.height = tower.height
+          const c = copy.getContext('2d',{willReadFrequently:true})
+          c.drawImage(tower,0,0)
+          const {data} = c.getImageData(0,0,copy.width,copy.height), rows = []
+          for (let y = 0, i = 0; y < copy.height; y++) {
+            const bars = []
+            for (let x = 0, before = ''; x < copy.width; x++, i += 4) {
+              const kind = colors.get(data[i]*65536 + data[i+1]*256 + data[i+2]) ?? ''
+              if (kind && !before) bars.push({left:0,lost:0,next:0})
+              if (kind) bars.at(-1)[kind]++
+              before = kind
+            }
+            if (bars.some(bar => bar.left)) rows.push({y,bars})
+          }
+          looks.push({s,rows,crowd:Number(document.querySelector('#summoned').textContent)})
+          window.dispatchEvent(new Event('pageshow'))
+        }
+        return looks
+      },SAVE_ID)
+      const high = Math.max(...looks.map(look => look.rows.length)), shares = looks.map(({s}) => Math.round(s.hp/opponentLife(s)*10))
+      assert.ok(high >= 3 && Math.max(...looks.map(look => look.crowd)) > 8,'a crowd fights over the bars')
+      assert.ok(new Set(shares).size >= 4,'health goes down before their eyes: '+shares)
+      for (const {s,rows} of looks) {
+        assert.ok(rows.length === high && rows.at(-1).y - rows[0].y === high-1,'one set of bars, at full height')
+        for (const {bars} of rows) {
+          const lengths = bars.map(bar => bar.left+bar.lost+bar.next)
+          assert.equal(bars.length,formation(s.floor).length,'one bar for each enemy')
+          assert.ok(Math.max(...lengths) - Math.min(...lengths) <= 1 && lengths[0] > 25,'no figure and no number covers a bar: '+lengths)
+          bars.forEach((bar,i) => {
+            const share = bar.left/lengths[i], left = i === s.target ? s.hp/opponentLife(s) : 0
+            assert.ok(Math.abs(share-left) < 0.05,`enemy ${i} shows ${share}, and ${left} is left`)
+            assert.equal(bar.next,i > s.target ? lengths[i] : 0,'those who wait are whole and darker')
+          })
+        }
+      }
+      await capture(page,name+'melee-'+floor)
+    }
+    console.log('✓',name,'every bar of a squad stays clear and true in a crowd')
+  } catch (error) {
+    await page.screenshot({path:resolve(destination,name+'melee-error.png')})
+    throw error
+  } finally { await page.close() }
+}
+
+// What the controls say about themselves: to a mouse, to the keyboard and to a finger that stays. Asking never casts.
+async function hints(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const label = sel => page.locator(sel).textContent()
+  const card = page.locator('#hint')
+  const gone = () => card.waitFor({state:'hidden'})
+  const active = async () => (await stored(page)).s.active.map(t => t > 0)
+  // Only Chromium takes real touches from a script. The others get the same events by hand, and the click that some
+  // browsers send after a long press.
+  const cdp = touch && browser.browserType() === chromium && await page.context().newCDPSession(page)
+  const finger = async (sel,time) => {
+    if (cdp) {
+      const box = await page.locator(sel).boundingBox()
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]})
+      await sleep(time)
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    } else await page.locator(sel).evaluate(async (node,time) => {
+      const at = {bubbles:true,cancelable:true,pointerType:'touch',pointerId:9}
+      node.dispatchEvent(new PointerEvent('pointerdown',at))
+      await new Promise(resolve => setTimeout(resolve,time))
+      node.dispatchEvent(new PointerEvent('pointerup',at))
+      node.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}))
+    },time)
+  }
+  const ask = sel => touch ? finger(sel,600) : page.hover(sel)
+  const leave = () => touch ? page.tap('#tab-1') : page.mouse.move(3,3)
+  try {
+    const s = level(52,{summons:49,rebirths:1,stars:24,familiar:0,magic:[4,3,3,0,0,0,0,0,0,0],relics:RELICS.map((_,i)=>i === 7 ? 2 : i === 8 ? 6 : 0),
+      levels:UNITS.map((_,i)=>i < 8 ? 9 : 0),met:UNITS.map((_,i)=>Number(i < 8))})
+    const facts = [0,1].map(i => spellFacts(s,i))
+    const tells = async i => {
+      const text = (await card.innerText()).replace(/\s+/g,' ')
+      for (const word of [MAGIC[i].name,'Lv.'+s.magic[i],...Object.values(facts[i])]) assert.ok(text.includes(word),`${word} is missing in: ${text}`)
+      return text
+    }
+    assert.deepEqual(facts.map(f => Object.values(f).join(' ')),['全員の攻撃力 ×2 14.9秒 39.1秒','獲得ゴールド ×1.8 22.3秒 47.3秒'])
+    await seed(page,s,30)
+    assert.ok((await label('#toast')).includes('放置収入'))
+    for (const i of [0,1]) {
+      const spell = '#spell-'+i
+      await ask(spell)
+      await card.waitFor()
+      await tells(i)
+      assert.deepEqual(await active(),[false,false],'asking does not cast')
+      const spoken = await page.getAttribute(spell,'aria-label')
+      for (const word of Object.values(facts[i])) assert.ok(spoken.includes(word),'a screen reader hears it as well')
+      const apart = await page.evaluate(()=>{
+        const card = document.querySelector('#hint').getBoundingClientRect(), toast = document.querySelector('#toast').getBoundingClientRect()
+        return !toast.width || toast.bottom <= card.top || toast.top >= card.bottom
+      })
+      assert.ok(apart,'a message leaves the card readable')
+      await capture(page,name+'card-'+i)
+      await leave()
+      await gone()
+    }
+    await press('#tab-1')
+    for (const i of [0,1]) {
+      const row = (await label(`[data-magic-index="${i}"]`)).replace(/\s+/g,' ')
+      for (const word of Object.values(facts[i])) assert.ok(row.includes(word),'the shop says the same: '+row)
+    }
+    await press('#tab-0')
+
+    if (touch) {
+      await finger('#spell-0',600)
+      await card.waitFor()
+      const {summons,goal} = (await stored(page)).s, chip = await page.locator('#quest').boundingBox()
+      await page.touchscreen.tap(chip.x+chip.width/2,chip.y+chip.height/2)
+      await gone()
+      assert.equal(await label('#summoned'),'0','a tap on the card only puts it away')
+      await finger('#spell-0',600)
+      await card.waitFor()
+      await card.waitFor({state:'hidden',timeout:5500})
+      const after = (await stored(page)).s
+      assert.deepEqual([after.summons,after.goal],[summons,goal],'and the goal behind it stays as it was')
+    } else {
+      await page.locator('#quest').focus()
+      await page.keyboard.press('Tab')
+      await tells(0)
+      await page.keyboard.press('Escape')
+      assert.equal(await card.isVisible(),false,'Escape closes the card')
+      await page.keyboard.press('Tab')
+      assert.equal(await card.isVisible(),false,'the summon button says everything itself')
+      await page.keyboard.press('Tab')
+      await tells(1)
+      await page.keyboard.press('Enter')
+      assert.deepEqual(await active(),[false,true],'the keyboard casts')
+      await page.locator('#tab-0').focus()
+      await gone()
+    }
+
+    // The number of slimes, and the allies that come on top of it.
+    assert.equal(await label('#summon small'),'長押しで連続召喚')
+    await press('#summon')
+    assert.equal(await label('#summon small'),'仲間は別枠で自動出撃','whoever can summon learns whom the number leaves out')
+    await press('#gold-info')
+    const allies = Number((await label('#dialog-body')).match(/出撃中の仲間\s*(\d+)体/)[1])
+    assert.ok(allies >= 5 && Number(await label('#summoned')) <= 1,`${allies} allies are out, and the count leaves them out`)
+    await press('#close')
+    if (!touch) {
+      await page.hover('#stock')
+      await card.waitFor()
+      const text = await card.innerText()
+      for (const word of ['スライム',maxDemons(s)+'体','召喚できる上限','仲間は別枠']) assert.ok(text.includes(word),word)
+      await capture(page,name+'card-count')
+      await page.mouse.down()
+      await page.mouse.up()
+      await sleep(700)
+      assert.equal(await card.isVisible(),false,'whoever goes on clicking there is left alone')
+      await leave()
+      await page.hover('#stock')
+      await card.waitFor()
+      await leave()
+      await gone()
+    }
+    await page.evaluate(()=>{ for (let i = 0; i < 9; i++) document.querySelector('#summon').click() })
+    assert.equal(await label('#summoned'),String(maxDemons(s)))
+    await page.waitForFunction(()=>document.querySelector('.command').textContent === 'スライム上限枠が空くまでロック')
+    await capture(page,name+'slime-limit')
+
+    // Cast, the spell does what its card says. Pressed too early, it explains itself again.
+    const usual = unitPower(s,0), raging = unitPower({...s,active:[9,0]},0)
+    assert.ok(Math.abs(raging - usual*2) <= 1)
+    assert.ok((await label('[data-unit-index="0"] .summary')).includes(fmt(usual)))
+    await press('#spell-0')
+    assert.ok((await active())[0],'a short press casts')
+    assert.ok((await label('#notice')).includes('全員の攻撃力 ×2'))
+    await page.waitForFunction(text => document.querySelector('[data-unit-index="0"] .summary').textContent.includes(text),fmt(raging))
+    await leave()
+    await gone()
+    // A spell that does not answer is marked as disabled, and Playwright would wait for it.
+    const insist = () => touch ? page.tap('#spell-0',{force:true}) : page.click('#spell-0',{force:true})
+    await insist()
+    await card.waitFor()
+    assert.ok(/発動中 あと\d+秒/.test(await tells(0)),'and how long it goes on')
+    await seed(page,{...s,cooldown:[25,0]})
+    await insist()
+    await card.waitFor()
+    assert.ok(/再使用まで あと\d+秒/.test(await tells(0)),'or when it is ready')
+    assert.equal((await active())[0],false)
+    await seed(page,level(12,{goal:5}))
+    await press('#quest')
+    await card.waitFor()
+    assert.ok((await card.innerText()).includes('×1.6'),'the goal to use magic says what magic there is')
+    console.log('✓',name,'both spells and the count explain themselves, casting does what they say')
+  } catch (error) {
+    await page.screenshot({path:resolve(destination,name+'hints-error.png')})
+    throw error
+  } finally { await page.close() }
+}
+
 // What the open game asks of a device while nobody touches it. The page once kept every tab of a computer busy with
 // animations that never ended, a request for every refresh of the screen, and hundreds of small rectangles per picture.
 async function calm(browser,tag,touch) {
@@ -900,13 +1129,118 @@ async function calm(browser,tag,touch) {
   } finally { await page.close() }
 }
 
+// The card of a spell with its longest text: on the screen, pointing at its button, and clear of wallet and menu.
+async function spellCard(page,i,label) {
+  await page.hover('#spell-'+i)
+  await page.locator('#hint').waitFor()
+  const found = await page.evaluate(async i=>{
+    const node = document.querySelector('#hint'), box = selector => document.querySelector(selector).getBoundingClientRect()
+    await Promise.all(node.getAnimations().map(a => a.finished))
+    const card = box('#hint'), button = box('#spell-'+i), found = []
+    const tip = card.left + node.clientLeft + parseFloat(node.style.getPropertyValue('--tip'))
+    const meets = b => Math.min(card.right,b.right) > Math.max(card.left,b.left)+1 && Math.min(card.bottom,b.bottom) > Math.max(card.top,b.top)+1
+    if (card.left < 0 || card.right > innerWidth || card.top < 0 || card.bottom > button.top) found.push('the card is out of place')
+    if (Math.abs(tip - button.left - button.width/2) > 4) found.push('the card points past its button')
+    if (node.scrollWidth > node.clientWidth || [...node.children].some(line => line.getBoundingClientRect().height > 40)) found.push('the card is too narrow')
+    for (const other of ['.wallet','.utilities','.menu .tabs']) if (meets(box(other))) found.push('the card covers '+other)
+    return found
+  },i)
+  const {width,height} = page.viewportSize()
+  if (found.length) errors.push(`${label} ${i} ${width}x${height}: ${found.join(' | ')}`)
+  await page.mouse.move(2,2)
+}
+
+async function treasures(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  try {
+    const s = level(200,{best:199,rebirths:2,stars:50,familiar:1,seconds:SKY_PERIOD+6,chests:1,glow:0,
+      relics:RELICS.map((_,i)=> i < DEEP.flag ? 2 : i === DEEP.flag ? 1 : 0)})
+    await seed(page,s)
+    await press('#tab-2')
+    assert.match(await page.innerText('.glowing'), /全員の攻撃力 \+20%/)
+    assert.match(await page.innerText('[data-relic="16"]'),/移動時間 -20%/)
+    assert.match(await page.innerText('[data-relic="18"]'),/200階突破/)
+    const sky = page.locator('#sky-chest')
+    await sky.waitFor()
+    await capture(page,name+'flight')
+    const box = await sky.boundingBox()
+    const x=box.x+box.width/2, y=box.y+box.height/2
+    if (touch) await page.touchscreen.tap(x,y)
+    else await page.mouse.click(x,y)
+    await sky.waitFor({state:'hidden'})
+    const caught = (await stored(page)).s
+    assert.equal(caught.skyClaim,1)
+    assert.equal(caught.summons,0)
+    assert.ok(caught.gold>s.gold)
+    await page.reload()
+    await ready(page)
+    assert.equal(await sky.isVisible(),false)
+    await press('#chest-fab')
+    await press('#chest-open')
+    await page.waitForSelector('#chest-done')
+    assert.match(await page.innerText('.chest-effect'),/留守中のゴールド.*\+28%/)
+    await capture(page,name+'bank')
+    await press('#chest-done')
+    await press('#tab-2')
+    await capture(page,name+'relics')
+    const updated = (await stored(page)).s
+    await press('#gold-info')
+    assert.ok((await page.innerText('#dialog-body')).includes(fmt(offlineReward(updated,OFFLINE_CAP))+' G'))
+    await capture(page,name+'income')
+    await seed(page,updated,OFFLINE_CAP+60)
+    assert.ok((await page.innerText('#dialog-body')).includes(fmt(offlineReward(updated,OFFLINE_CAP))+' G'))
+    await capture(page,name+'away')
+    await press('#continue')
+    await seed(page,level(50,{seed:1967,summons:55}))
+    await press('#summon')
+    assert.match(await page.innerText('#toast'),/大物スライム/)
+    await page.waitForTimeout(420)
+    await capture(page,name+'giant')
+    console.log('✓',name,'flying chest, glow, discoveries, offline projection and giant')
+  } finally { await page.close() }
+}
+
+async function skyRoute(browser,tag) {
+  const page=await fresh(browser,320,568,true)
+  try {
+    const s=level(1753,{reached:1990,best:1989,chests:8,seconds:SKY_PERIOD+4})
+    for (const [width,height] of [[320,568],[568,320],[375,667],[390,844],[844,390],[821,700],[1440,900]]) {
+      await page.setViewportSize({width,height})
+      await seed(page,s,0,{...newOptions(),sound:false,motion:false})
+      const label=tag+'route-'+width
+      await capture(page,label)
+      const obstruction = await page.evaluate(() => {
+        const chest=document.querySelector('#sky-chest')
+        const rect=chest.getBoundingClientRect()
+        const path=chest.parentElement.getBoundingClientRect()
+        const vertical=path.height>path.width
+        const start=vertical ? path.top : path.left
+        const end=vertical ? path.bottom : path.right
+        const controls=['#floor-front','#floor-up','#floor-down','#chest-fab','#quest','.actions','.menu']
+        const center=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)
+        if(!chest.contains(center)) return 'center blocked'
+        for (const selector of controls) {
+          const box=document.querySelector(selector).getBoundingClientRect()
+          const cross=vertical ? box.right>rect.left && box.left<rect.right : box.bottom>rect.top && box.top<rect.bottom
+          const along=vertical ? box.bottom>start && box.top<end : box.right>start && box.left<end
+          if (cross && along && box.width) return selector
+        }
+        return ''
+      })
+      if(obstruction) errors.push(label+' flying chest overlaps '+obstruction)
+    }
+  } finally { await page.close() }
+}
+
 async function sizes(browser,tag) {
   const page = await fresh(browser,1280,720)
   try {
-    const high = level(1459,{reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false,
+    const high = level(1459,{summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:Array(8).fill(18),autoTrain:false,
       goal:22, tally:1, stones:48210, evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1)})
     await seed(page,high)
-    const dimensions = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],
+    const dimensions = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],[821,700],
       [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]
     for (const [width,height] of dimensions) {
       await page.setViewportSize({width,height})
@@ -920,6 +1254,7 @@ async function sizes(browser,tag) {
       await page.locator('#tab-0').evaluate(b=>b.click())
       await settled(page)
       await layout(page,tag+'folded')
+      for (const i of [0,1]) await spellCard(page,i,tag+'card')
       await page.locator('#tab-3').evaluate(b=>b.click())
       await settled(page)
       await evolution(page,tag+'evolution')
@@ -937,10 +1272,10 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    for (const flow of [exercise,companions,growth,floors,calm].filter(wanted)) {
+    for (const flow of [exercise,companions,growth,floors,melee,hints,treasures,calm].filter(wanted)) {
       await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
-    if (engine===chromium) await Promise.all([holds,progression,sizes].filter(wanted).map(flow => flow(browser,label)))
+    if (engine===chromium) await Promise.all([holds,progression,sizes,skyRoute].filter(wanted).map(flow => flow(browser,label)))
   } finally { await browser.close() }
 }
 console.log('Layouts checked:',audit.length)

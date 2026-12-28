@@ -1,4 +1,5 @@
 import { STAGES, STAGE_COLORS } from './rules.ts'
+import { deepRelicIcons } from './relic-art.ts'
 
 declare const SPRITE_RECTS: [number, number, number, number][]
 
@@ -61,6 +62,40 @@ function slimeShade(r: number, g: number, b: number) {
   // Preserve black outlines, eyes, and white specular highlights.
   if (r > 215 && g > 215 && b > 215 || r < 34 && g < 48 && b < 74 || b <= r + 18 && g <= r + 18) return -1
   return Math.max(0, Math.min(1, (g - 70) / 168))
+}
+
+// A broad crown takes the place of the two floating droplets, keeping the original silhouette's bounds.
+function kingSlime(base: HTMLCanvasElement) {
+  const canvas = recolor(base, [[0, 96, 96], [8, 211, 151], [104, 255, 209]], slimeShade)
+  const c = canvas.getContext('2d')!
+  c.clearRect(0, 0, canvas.width, 28)
+  c.clearRect(0, 28, 39, 7)
+  const colors: Record<string, string> = {
+    '#': '#180b26', o: '#ad4c0e', y: '#ffba23', l: '#ffed70', w: '#fffdda', r: '#ff2349',
+  }
+  const crown = [
+    '       ###       ',
+    '##    #wll#    ##',
+    '#l#   #lyo#   #l#',
+    '#wl# #llyyo# #ly#',
+    '#lly#llyyyyo#lyo#',
+    ' #ylylyyryyyyyo# ',
+    ' #yylyyrwryyyyo# ',
+    ' #oyyyyroryyyoo# ',
+    '  #wlllyyyllly#  ',
+    '  #oyyyyyyyyyo#  ',
+    '   ###########   ',
+  ]
+  const scale = 3
+  const left = Math.floor((canvas.width - crown[0].length * scale) / 2)
+  crown.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === ' ') continue
+      c.fillStyle = colors[row[x]]
+      c.fillRect(left + x * scale, 2 + y * scale, scale, scale)
+    }
+  })
+  return canvas
 }
 
 function goldShade(r: number, g: number, b: number) {
@@ -141,7 +176,7 @@ export async function loadArt(): Promise<Art> {
   })
   // The two equipment/relic sheets (32 icons) are always last, after the characters and their opponents.
   const units = frames.slice(0, -STONE)
-  const slimes = [units[1], ...SLIME_PALETTES.map(ramp => recolor(units[1], ramp, slimeShade))]
+  const slimes = [units[1], ...SLIME_PALETTES.map(ramp => recolor(units[1], ramp, slimeShade)), kingSlime(units[1])]
   const looks = new Map<string, HTMLCanvasElement>()
   const once = (key: string, draw: () => HTMLCanvasElement) => {
     if (!looks.has(key)) looks.set(key, draw())
@@ -150,7 +185,7 @@ export async function loadArt(): Promise<Art> {
   return {
     atlas, places: new Map(frames.map((canvas, i) => [canvas, SPRITE_RECTS[i]])),
     units, slimes,
-    items: [...frames.slice(-STONE), evolutionStone()],
+    items: [...frames.slice(-STONE), evolutionStone(), ...deepRelicIcons(slimes)],
     bright: units.map(sprite => silhouette(sprite, '#fff4dc')),
     evolved: (id, stage, variant = 0) => {
       const step = Math.min(STAGES, stage)

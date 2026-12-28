@@ -1,8 +1,8 @@
 import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
-  BOSS_NAMES, COOLDOWN, DURATION, FAMILIARS, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, UNLOCKS, WORLD_NAMES,
-  bossIndex, crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPower, spellDuration, unitName, world,
+  BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, UNLOCKS, WORLD_NAMES, bossIndex,
+  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPercent, spellDuration, spellFacts, spellRest, unitName, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Place } from './goals.ts'
@@ -14,8 +14,13 @@ import type { Cover } from './scene.ts'
 import { STONE, hydrateImages, loadArt, icon, portrait } from './sprites.ts'
 import { Menu, el, setAmount, setText } from './menu.ts'
 import { Dialogs } from './dialog.ts'
+import { Hint } from './hint.ts'
 import { Quest } from './quest.ts'
 import { Embers } from './embers.ts'
+import { updateSkyChest } from './sky.ts'
+
+// After this many slimes everybody knows how to call them. The button then tells them apart from the allies instead.
+const SCHOOLING = 50
 
 async function boot() {
   const art = await loadArt()
@@ -50,7 +55,7 @@ async function boot() {
   const sound = new Sound(options)
   const scene = new Scene(tower, () => game, art, options)
   const sheet = new Dialogs(options, art, {
-    game: () => game, beforeOpen: release, toast, syncOptions, load: restore,
+    game: () => game, beforeOpen: () => { release(); hint.close() }, toast, syncOptions, load: restore,
     reincarnate: () => game.rebirth(), canSave: () => storageReady,
     chestOpened: () => { save(); renderHud() },
     chestShake: () => sound.chestShake(),
@@ -73,6 +78,7 @@ async function boot() {
     pulled: follow,
   })
   const quest = new Quest(() => game, art, options, lead)
+  const hint = new Hint()
   const embers = new Embers(document.querySelector<HTMLCanvasElement>('.sky-dust')!)
   game.emit = react
 
@@ -98,6 +104,7 @@ async function boot() {
     smoothUntil = performance.now() + 500
   }
   function fit() {
+    hint.close()
     menu.arrange()
     scene.resize(cover())
   }
@@ -148,7 +155,7 @@ async function boot() {
       case 'spells': {
         const ready = [0, 1].filter(i => !s.cooldown[i])
         for (const i of ready) beckon(el('spell-' + i))
-        if (!ready.length) toast(`再使用まで あと${Math.ceil(Math.min(...s.cooldown))}秒`)
+        hint.tell(el('spell-' + (ready[0] ?? s.cooldown.indexOf(Math.min(...s.cooldown)))))
         break
       }
       case 'below': {
@@ -172,7 +179,7 @@ async function boot() {
 
   function warnSummonLimit() {
     const node = el('notice')
-    const message = game.s.magic[2] < MAGIC[2].cap ? '召喚レベルがたりません！' : '同時召喚数の上限です！'
+    const message = game.s.magic[2] < MAGIC[2].cap ? '召喚レベルがたりません！' : 'スライムの上限です！'
     clearTimeout(noticeTimer)
     if (noticeKind !== 'warn' || node.hidden || node.querySelector('span')?.textContent !== message) {
       noticeKind = 'warn'
@@ -251,7 +258,7 @@ async function boot() {
         if (event.revisit) break
         if (event.chest) {
           const more = event.gems ? `　魔晶石 +${event.gems}` : ''
-          notice(2, `宝箱をゲット！${more}`, 2200)
+          notice(2, `${event.double ? '宝箱を2個ゲット！' : '宝箱をゲット！'}${more}`, 2200)
           menu.badge(2)
           popChest()
         }
@@ -272,6 +279,9 @@ async function boot() {
         break
       }
       case 'travel': save(); break
+      case 'spawn':
+        if (event.variant === GIANT) toast(`大物スライム登場！　攻撃力 ×${SLIME_VARIANTS[GIANT].powerMult}`)
+        break
       case 'chest':
         break
       case 'rebirth': {
@@ -286,7 +296,7 @@ async function boot() {
         }
         save()
         // The new stones are for an old friend, before the next climb begins.
-        sheet.evolve()
+        sheet.evolve(undefined, event.chests)
         break
       }
       case 'evolve': save(); break
@@ -305,10 +315,12 @@ async function boot() {
         renderHud()
         save()
         break
-      case 'spell':
-        notice(MAGIC[event.index].art, MAGIC[event.index].name + ' 発動！', 1150)
+      case 'spell': {
+        const { effect, power } = spellFacts(s, event.index)
+        notice(MAGIC[event.index].art, `${MAGIC[event.index].name}！　${effect} ${power}`, 1600)
         save()
         break
+      }
       case 'recruit':
         toast(unitName(s, event.index) + ' が仲間になった！')
         save()
@@ -336,6 +348,27 @@ async function boot() {
     if (!routine) uiClock = 0.2
   }
 
+  // Where a spell stands right now.
+  function standing(i: number) {
+    const { active, cooldown } = game.s
+    return active[i] > 0 ? `発動中　あと${Math.ceil(active[i])}秒` : cooldown[i] > 0 ? `再使用まで　あと${Math.ceil(cooldown[i])}秒` : ''
+  }
+
+  // The number on the summon button counts slimes only, although allies crowd the floor as well.
+  function slimeCard() {
+    const chance = relicPercent(DEEP.twins, game.s.relics[DEEP.twins])
+    return `<strong>スライム <i>${game.demons}/${maxDemons(game.s)}体</i></strong>
+      <span>戦っている数と、召喚できる上限</span><span>仲間は別枠で、自動で出撃します</span>
+      ${chance ? `<span>空きが2枠以上なら${chance}%で2体召喚</span>` : ''}`
+  }
+
+  function spellCard(i: number) {
+    const { effect, power, lasts, rests } = spellFacts(game.s, i), state = standing(i)
+    const time = (seconds: string) => `<b>${seconds.replace('秒', '<small>秒</small>')}</b>`
+    return `<strong>${MAGIC[i].name} <i>Lv.${game.s.magic[i]}</i></strong><span>${effect} <b>${power}</b></span>
+      <span>持続 ${time(lasts)} → 再使用待ち ${time(rests)}</span>${state && `<em>${state}</em>`}`
+  }
+
   function renderHud() {
     const s = game.s
     const gold = fmt(s.gold)
@@ -358,8 +391,9 @@ async function boot() {
       el('notice').classList.remove('warn')
       noticeKind = 'info'
     }
-    setText(summon.querySelector('strong')!, s.summit ? '転生する' : locked ? '召喚上限' : 'スライムを召喚')
-    setText(summon.querySelector('small')!, s.summit ? '登頂達成！' : !locked ? '長押しで連続召喚' : held ? '空いたら自動で召喚' : '枠が空くまでロック')
+    setText(summon.querySelector('strong')!, s.summit ? '転生する' : locked ? 'スライム上限' : 'スライムを召喚')
+    setText(summon.querySelector('small')!, s.summit ? '登頂達成！' : locked ? held ? '空いたら自動で召喚' : '枠が空くまでロック'
+      : s.summons < SCHOOLING ? '長押しで連続召喚' : '仲間は別枠で自動出撃')
     document.body.classList.toggle('large-wallet', gold.length > 6 || s.gems > 9999)
     setAmount(el('gold'), gold)
     setAmount(el('gems'), fmt(s.gems))
@@ -379,6 +413,8 @@ async function boot() {
     }
     setText(el('summoned'), game.demons)
     setText(el('capacity'), maxDemons(s))
+    el('stock').setAttribute('aria-label', `スライム ${game.demons}/${maxDemons(s)}体`)
+    el('stock').classList.toggle('tens', maxDemons(s) > 9)
     const chestFab = el('chest-fab')
     chestFab.hidden = s.chests <= 0
     if (!chestFab.hidden) {
@@ -415,13 +451,12 @@ async function boot() {
       const timer = Math.ceil(active ? s.active[i] : s.cooldown[i])
       setText(b.querySelector('.quick-time')!, timer ? timer + 's' : '')
       // The shade drains with the magic itself first, then with the time it needs to recharge.
-      const duration = spellDuration(s, i)
-      const recharge = (COOLDOWN[i] - DURATION[i]) / relicPower(s, 7)
-      const rest = active ? s.active[i] / duration : s.cooldown[i] / recharge
+      const rest = active ? s.active[i] / spellDuration(s, i) : s.cooldown[i] / spellRest(s, i)
       b.querySelector<HTMLElement>('.quick-gauge')!.style.transform = `scaleY(${Math.min(1, rest).toFixed(3)})`
-      const info = active ? `発動中 あと${timer}秒` : cd ? `再使用まで${timer}秒` : '発動'
-      b.setAttribute('aria-label', MAGIC[i].name + ' ' + info)
+      const { effect, power, lasts, rests } = spellFacts(s, i)
+      b.setAttribute('aria-label', `${MAGIC[i].name}　${effect} ${power}　持続 ${lasts}　再使用待ち ${rests}　${standing(i)}`)
     }
+    hint.update()
     const hung = quest.chip.hidden
     quest.update()
     if (hung !== quest.chip.hidden) follow()
@@ -463,18 +498,28 @@ async function boot() {
 
   function cast(index: number) {
     if (game.s.summit) return
-    if (!game.cast(index)) {
-      const t = game.s.active[index]
-      toast(t > 0 ? `${MAGIC[index].name} 発動中　あと${Math.ceil(t)}秒` :
-        `再使用まで あと${Math.ceil(game.s.cooldown[index])}秒`)
-    }
+    if (!game.cast(index)) hint.tell(el('spell-' + index))
     renderHud()
   }
-  el('spell-0').onclick = () => cast(0)
-  el('spell-1').onclick = () => cast(1)
+  for (const i of [0, 1]) {
+    const button = el('spell-' + i)
+    hint.attach(button, () => spellCard(i))
+    // Only the keyboard and assistive technology click without a pointer.
+    button.onclick = e => { if (!hint.asked || e.detail === 0) cast(i) }
+  }
+  hint.attach(el('stock'), slimeCard, 500)
   el('gem-info').onclick = () => { menu.show(3); sound.click() }
   el('expedition').onclick = () => { sheet.companions(); sound.click() }
   el('chest-fab').onclick = () => { sound.unlock(); sound.click(); sheet.chest() }
+  el('sky-chest').onclick = () => {
+    const gold = game.catchSkyChest()
+    if (!gold) return
+    updateSkyChest(-1, options.motion)
+    sound.chestOpen(false)
+    toast(`空の宝箱　+${fmt(gold)} G`)
+    save()
+    renderHud()
+  }
   function go(floor: number) {
     if (!game.moveFloor(floor)) return false
     smoothUntil = performance.now() + 500
@@ -597,6 +642,7 @@ async function boot() {
         repeatAt = Math.max(repeatAt, stamp - 40) + 250
       }
       scene.draw(Math.min(dt, 0.08))
+      updateSkyChest(game.skyPhase, options.motion)
       uiClock += dt
       if (uiClock >= 0.16) {
         renderHud()

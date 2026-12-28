@@ -118,12 +118,15 @@ export const UNLOCKS = [
   ...UNITS.map((u, i) => ({ stars: starsNeeded(i), name: u.name, sprite: u.sprite, type: '仲間' })).filter(u => u.stars),
 ].sort((a, b) => a.stars - b.stars)
 
+export const GIANT = 5
+export const GIANT_CHANCE = 0.002
 export const SLIME_VARIANTS = [
   { id: 0, name: 'スライム',         tag: '',         color: '#64e5ff', paceMult: 1,    swingsMult: 1,   swingsAdd: 0, powerMult: 1,    moveMult: 1,    ageCap: 12, critAlways: false, hitGoldPct: 0,    weight: 0 },
   { id: 1, name: 'レッドスライム',   tag: 'レッド!',   color: '#ff6959', paceMult: 0.55, swingsMult: 1,   swingsAdd: 2, powerMult: 1.05, moveMult: 1.25, ageCap: 12, critAlways: false, hitGoldPct: 0,    weight: 35 },
   { id: 2, name: 'シルバースライム', tag: 'シルバー!', color: '#dce8ff', paceMult: 1,    swingsMult: 2.5, swingsAdd: 0, powerMult: 1.15, moveMult: 0.95, ageCap: 26, critAlways: false, hitGoldPct: 0,    weight: 35 },
   { id: 3, name: 'ゴールドスライム', tag: 'ゴールド!', color: '#ffe266', paceMult: 0.9,  swingsMult: 1.2, swingsAdd: 0, powerMult: 1.1,  moveMult: 1.1,  ageCap: 14, critAlways: false, hitGoldPct: 0.05, weight: 18 },
   { id: 4, name: 'パープルスライム', tag: 'パープル!', color: '#d58cff', paceMult: 0.95, swingsMult: 1,   swingsAdd: 0, powerMult: 1.35, moveMult: 1.05, ageCap: 12, critAlways: true,  hitGoldPct: 0,    weight: 12 },
+  { id: 5, name: '大物スライム',     tag: '大物！',    color: '#68ffd1', paceMult: 1,    swingsMult: 1,   swingsAdd: 0, powerMult: 20,   moveMult: 1,    ageCap: 12, critAlways: false, hitGoldPct: 0,    weight: 0 },
 ] as const
 
 export function pickSlimeVariant(roll: number) {
@@ -151,6 +154,8 @@ export const MAGIC = [
 
 export const MAGIC_ORDER = [0, 1, 2, 3, 6, 7, 8, 4, 9, 5] as const
 
+// Save indices never change. Deep relics have a larger first step, then a fixed increment.
+export const DEEP = { flag: 16, bank: 17, hammer: 18, twins: 19, bell: 20, coin: 21, key: 22 } as const
 export const RELICS = [
   { name: '覇王の冠',         art: 8,  effect: '全員の攻撃力',         pct: 5,   cap: 0,  sign: '+' },
   { name: '紅蓮の短剣',       art: 9,  effect: 'スライムの攻撃力',     pct: 10,  cap: 0,  sign: '+' },
@@ -168,15 +173,33 @@ export const RELICS = [
   { name: '賢者の天秤',       art: 21, effect: '強化コスト軽減',       pct: 1,   cap: 25, sign: '-' },
   { name: '幸運のクローバー', art: 22, effect: '会心率',               pct: 0.5, cap: 30, sign: '+' },
   { name: '星屑の羅針盤',     art: 23, effect: '転生時の魔晶石',       pct: 8,   cap: 0,  sign: '+' },
+  { name: '疾走の旗',         art: 33, effect: '突破済み階の移動時間', pct: 5, first: 20, cap: 10, sign: '-', floor: 100 },
+  { name: '月夜の貯金箱',     art: 34, effect: '留守中のゴールド',     pct: 8, first: 28, cap: 10, sign: '+', floor: 150 },
+  { name: '破城の槌',         art: 35, effect: '突破済み階の敵HP',     pct: 5, first: 15, cap: 10, sign: '-', floor: 200 },
+  { name: '双子の雫',         art: 36, effect: '2体同時召喚の確率',     pct: 8, first: 28, cap: 10, sign: '+', floor: 300 },
+  { name: '金運の鈴',         art: 37, effect: '金色の敵の出現率',     pct: 1, first: 2,  cap: 9,  sign: '+', floor: 450 },
+  { name: '宝石の金貨',       art: 38, effect: '金色の敵のゴールド',   pct: 8, first: 28, cap: 10, sign: '+', floor: 600 },
+  { name: '双葉の鍵',         art: 39, effect: '宝箱が2個になる確率',   pct: 2, first: 7,  cap: 10, sign: '+', floor: 900 },
 ] as const
 
 export const SPEED_RELIC_CAP = RELICS[4].cap
 export const SPEED_MULT_CAP = 2.5
 
-export function relicStatText(i: number, level: number) {
+export function relicFloor(i: number) {
   const r = RELICS[i]
-  const effective = r.cap ? Math.min(r.cap, level) : level
-  const amount = Math.round(r.pct * effective * 10) / 10
+  return 'floor' in r ? r.floor : 0
+}
+
+export function relicPercent(i: number, level: number, glow = -1) {
+  const r = RELICS[i]
+  if (!level) return 0
+  if ('first' in r) return r.first + r.pct * (Math.min(level, r.cap) - 1)
+  return r.pct * (r.cap ? Math.min(r.cap, level) : level) * (i === glow ? 2 : 1)
+}
+
+export function relicStatText(i: number, level: number, glow = -1) {
+  const r = RELICS[i]
+  const amount = relicPercent(i, level, glow)
   return `${r.effect} ${r.sign}${amount}%${r.cap && level >= r.cap ? '（最大）' : ''}`
 }
 
@@ -237,9 +260,15 @@ export const CRIT_MAGIC_PCT = 1.5
 export const BOSS_MAGIC_PCT = 5
 export const DISCOUNT_MAGIC_PCT = 2
 export const OFFLINE_CAP = 8 * 3600
-export const OFFLINE_PCT = 2
-export const OFFLINE_FLOORS = 3
+export const OFFLINE_PCT = 12.5
+export const SKY_PERIOD = 180
+export const SKY_WINDOW = 18
 export const TICK = 1 / 30
+// Accumulating 1/30 s ticks can leave 180s a few trillionths short of the first flight.
+export function skyTime(seconds: number) {
+  const time = Math.round(seconds * 1000) / 1000
+  return { flight: Math.floor(time / SKY_PERIOD), elapsed: time % SKY_PERIOD }
+}
 export const COOLDOWN = [55, 70]
 export const DURATION = [12, 18]
 export const BATCHES = [1, 10, 100, Infinity]
@@ -258,6 +287,8 @@ export interface Progress {
   levels: number[]
   magic: number[]
   relics: number[]
+  glow: number // One uncapped relic doubles its bonus this run, without changing its stored level.
+  skyClaim: number // Last collected flight, counted from total active play time.
   chests: number
   stones: number
   // Per unit: its stage of evolution, and whether it was ever hired. Both outlast every run.
@@ -369,9 +400,28 @@ export function opponents(s: Progress, floor = s.floor): readonly number[] {
   return floor === raidFloor(s) ? bossSquads[s.raids % bossSquads.length] : formation(floor)
 }
 
+// best counts cleared floors across towers. Reaching a floor is not the same as beating it.
+export function clearedBefore(s: Progress, floor = s.floor) {
+  return (s.tower - 1) * SUMMIT + floor <= s.best
+}
+
+export function travelFactor(s: Progress) {
+  return clearedBefore(s) ? 1 - relicPercent(DEEP.flag, s.relics[DEEP.flag]) / 100 : 1
+}
+
+export function reducedLife(s: Progress, hp: number, floor: number) {
+  if (!clearedBefore(s, floor)) return hp
+  return Math.ceil(hp * (1 - relicPercent(DEEP.hammer, s.relics[DEEP.hammer]) / 100))
+}
+
+export function frontierLife(s: Progress) {
+  return reducedLife(s, enemyLife(s.reached, 0, s.tower), s.reached)
+}
+
 export function opponentLife(s: Progress) {
-  if (raiding(s)) return Math.ceil(standardLife(s.floor, s.tower) * RAID_LIFE)
-  return enemyLife(s.floor, s.target, s.tower) * (s.golden === s.target ? GOLDEN_LIFE : 1)
+  const hp = raiding(s) ? Math.ceil(standardLife(s.floor, s.tower) * RAID_LIFE)
+    : enemyLife(s.floor, s.target, s.tower) * (s.golden === s.target ? GOLDEN_LIFE : 1)
+  return reducedLife(s, hp, s.floor)
 }
 
 export function bounty(floor: number) {
@@ -382,7 +432,7 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
   return {
     version: 2, started: false, autoTrain: false, floor: 1, reached: 1, target: 0, hp: enemyLife(1), bossSeconds: 0, summit: false,
     levels: UNITS.map((_, i) => Number(i < 2)), magic: MAGIC.map(() => 0), relics: Array(RELICS.length).fill(0), chests: 0,
-    stones: 0, evolved: UNITS.map(() => 0), met: UNITS.map((_, i) => Number(i < 2)), goal: 0, tally: 0,
+    glow: -1, skyClaim: 0, stones: 0, evolved: UNITS.map(() => 0), met: UNITS.map((_, i) => Number(i < 2)), goal: 0, tally: 0,
     laps: 0, raids: 0, morale: 0, woundHp: 0, woundTime: 0, golden: -1,
     blessings: [0, 0, 0], active: [0, 0], cooldown: [0, 0],
     gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, familiar: -1, tower: 1,
@@ -391,7 +441,7 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
 }
 
 export function relicPower(s: Progress, i: number) {
-  return 1 + (s.relics[i] ?? 0) * RELICS[i].pct / 100
+  return 1 + relicPercent(i, s.relics[i], s.glow) / 100
 }
 
 export function blessingPower(s: Progress, i: number) {
@@ -405,6 +455,11 @@ export function spellPower(s: Progress, i: number) {
 
 export function spellDuration(s: Progress, i: number) {
   return DURATION[i] * Math.min(2, relicPower(s, 8))
+}
+
+// How long a spell rests once it has worn off.
+export function spellRest(s: Progress, i: number) {
+  return (COOLDOWN[i] - DURATION[i]) / relicPower(s, 7)
 }
 
 export function variantChance(s: Progress) {
@@ -543,7 +598,7 @@ export function spellCost(s: Progress, i: number) {
 // What the shop says about a spell: the effect, its strength now, and its strength one level later.
 export function magicStep(s: Progress, i: number) {
   const effect = [
-    '全員の攻撃力', '獲得ゴールド', '同時召喚数', '仲間の出現速度',
+    '全員の攻撃力', '獲得ゴールド', 'スライムの上限', '仲間の出現速度',
     '全員の攻撃力', '仲間からスライムへ', '色違い出現率', '会心率', 'ボスへのダメージ', '強化コスト軽減',
   ][i]
   const strength = (p: Progress) => {
@@ -557,6 +612,13 @@ export function magicStep(s: Progress, i: number) {
   }
   const next = { ...s, magic: s.magic.map((level, j) => i === j ? level + 1 : level) }
   return { effect, now: strength(s), next: s.magic[i] < MAGIC[i].cap ? strength(next) : '' }
+}
+
+// What casting one of the two spells of the battle does, by the rules that the game itself goes by.
+export function spellFacts(s: Progress, i: number) {
+  const seconds = (n: number) => Math.round(n * 10) / 10 + '秒'
+  const { effect, now } = magicStep(s, i)
+  return { effect, power: now, lasts: seconds(spellDuration(s, i)), rests: seconds(spellRest(s, i)) }
 }
 
 export function blessingCost(s: Progress, i: number) {
@@ -582,6 +644,11 @@ export function cleared(s: Progress) {
 export function rebirthGems(s: Progress) {
   const n = Math.floor(cleared(s) / 10)
   return cleared(s) >= PRESTIGE_FLOOR ? Math.round(n * n * relicPower(s, 15)) : 0
+}
+
+export function rebirthChests(s: Progress, preview = false) {
+  const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
+  return Math.min(9, Math.floor(floors / PRESTIGE_FLOOR))
 }
 
 export function rebirthStars(s: Progress, preview = false) {
@@ -627,13 +694,14 @@ export function garrisonRate(s: Progress) {
   return bounty(s.floor) * ratio * goldMultiplier(s, false)
 }
 
-// Leaving the tab never pays for hours of full-speed combat. The final ceiling is independent
-// of coins, spells, relics and the number of past rebirths, even on a repeat of floor one.
+export function offlinePercent(s: Progress) {
+  return OFFLINE_PCT * relicPower(s, DEEP.bank)
+}
+
+// A fixed share of passive income, including permanent progress but never kills or active spells.
 export function offlineReward(s: Progress, seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0 || !s.started || s.summit) return 0
-  const reduced = garrisonRate(s) * OFFLINE_PCT / 100
-  const rate = Math.min(reduced, bounty(s.floor) * OFFLINE_FLOORS / OFFLINE_CAP)
-  return Math.floor(rate * Math.min(OFFLINE_CAP, seconds))
+  return Math.floor(garrisonRate(s) * (Math.min(OFFLINE_CAP, seconds) * offlinePercent(s) / 100))
 }
 
 const suffix = ['', '万', '億', '兆', '京', '垓', '秭', '穣', '溝', '澗', '正', '載', '極']
