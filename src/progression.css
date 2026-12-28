@@ -11,11 +11,20 @@
 #travel-face[data-show="-1"] { filter: grayscale(.85); opacity: .76; }
 #next-ally { font-size: 14px; }
 #next-ally em { font: 21px/1 var(--num); }
-.sealed .face { background: #242036; }
-.sealed .rank { visibility: hidden; }
-.sealed .buy { gap: 3px; }
-.sealed .buy svg { width: 16px; height: 16px; color: #b3a6cc; }
-.sealed .buy span { color: #ffdf93; font: 19px/1 var(--num); }
+.sealed .face, .mystery .face { background: #242036; }
+.sealed .rank, .mystery .rank { visibility: hidden; }
+.sealed .buy, .mystery .buy { gap: 3px; }
+.sealed .buy svg, .mystery .buy svg { width: 16px; height: 16px; color: #b3a6cc; }
+.sealed .buy span, .mystery .buy span { color: #ffdf93; font: 19px/1 var(--num); }
+.mystery:not(.sealed) .buy span { color: #b8aed0; font-size: 15px; font-family: var(--font); }
+.mystery .face img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
+.mystery-unlock img, .milestone.unknown .goal-art img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
+.revealed-ally { animation: chest-fade 220ms var(--ease) both; }
+.breakthrough .buy:not([aria-disabled=true]) {
+  background: linear-gradient(#d1862e 0 47%, #b56122 47%); text-shadow: 1px 2px #5e2c18;
+  box-shadow: inset 0 3px #ffe082, inset 2px 0 #ebaa4b, inset -2px 0 #ebaa4b, inset 0 -4px #75381c, 0 2px #110d21;
+}
+.breakthrough .rank i { background: #ffdf73; box-shadow: 0 0 6px #ffbe3b; }
 .summary .interval .num { font-size: 18px; }
 .summary .interval .num .magnitude { font-size: 12px; }
 

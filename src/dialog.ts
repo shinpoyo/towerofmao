@@ -7,8 +7,9 @@ import { decode, encode } from './save.ts'
 import {
   FAMILIARS, FAMILIAR_PERIOD, LEVEL_CAP, LEVEL_SPEED_CAP, LEVEL_SPEED_PCT, MARCH_PCT, OFFLINE_CAP, OFFLINE_FLOORS, OFFLINE_PCT,
   PRESTIGE_FLOOR, REBIRTH_PCT, RELICS, SUMMIT, UNITS, UNLOCKS, WORLD_NAMES, bondPower, canHire, cleared, deploymentBonus,
-  familiarCount, fmt, garrisonRate, maxDemons, movement, nextRank, offlineReward, pace, rebirthBonus, rebirthGems,
-  rebirthStars, recordName, spawnPeriod, starsNeeded, startingGold, swings, timeText, unitPower, unitCost, unlocksOnRebirth, world,
+  familiarCount, fmt, garrisonRate, isKnownUnit, maxDemons, milestoneAt, movement, nextMilestone, offlineReward, pace,
+  rebirthBonus, rebirthGems, rebirthStars, recordName, spawnPeriod, starsNeeded, startingGold, swings, timeText, unitPower,
+  unitCost, unlocksOnRebirth, world,
 } from './rules.ts'
 
 const line = (label: string, detail: string | number) =>
@@ -89,7 +90,7 @@ export class Dialogs {
       <p>塔か「スライムを召喚」をタップ。長押しで連続召喚できます。同時召喚数の上限に達するとロックされ、戦場のスライムが退場するまで新たに召喚できません。魔法タブの「召喚レベル」を上げると上限が増えます。</p>
       <h3>仲間が自動で戦う</h3>
       <p>ゴールドでスライムを強化し、魔物たちを雇いましょう。仲間は全${UNITS.length - 1}種。退場しても何度でも現れます。「強化」は長押しで連続購入、名前を押すと能力を確認できます。</p>
-      <p>Lv.10で攻撃力が1.6倍に。以降Lv.20、40、60…と20の倍数に達するたびに2倍になります。顔の下のゲージが、次の倍率までの進み具合です。タブの赤い印は、新しく雇える仲間や強化できる魔法、手に入れた秘宝などの知らせです。</p>
+      <p>Lv.10・25・50・100・250・500・1000…のキリの良いレベルは突破コストが高くなる代わりに、攻撃力が大きく跳ね上がります。顔の下のゲージが次の節目までの進み具合です。魔王軍は次に仲間になる1体だけが姿を見せ、その先はシルエットで隠れています。</p>
       <h3 class="sheet-only">塔を広く見る</h3>
       <p class="sheet-only">開いているタブをもう一度押すか、メニューの上端を下へ引っ張ると、塔が画面いっぱいに広がります。どのタブを押してもメニューは戻ります。</p>
       <h3>ボスには魔法を</h3>
@@ -109,7 +110,9 @@ export class Dialogs {
 
   inspect(index: number) {
     const s = this.hooks.game().s, u = UNITS[index], level = s.levels[index]
-    const next = nextRank(level)
+    if (!isKnownUnit(s, index)) return
+    const next = nextMilestone(level)
+    const breakNext = level > 0 ? milestoneAt(level + 1) : null
     const attack = unitPower(s, index, level || 1)
     const locked = !canHire(s, index)
     this.show(`${portrait(u.sprite)}${u.name}　${level ? 'Lv.' + level : locked ? '未解放' : '未雇用'}`, `
@@ -124,8 +127,8 @@ export class Dialogs {
         line('出現速度ボーナス', '+' + deploymentBonus(s, index) + '%')}
       ${line('移動速度', (movement(index) / movement(3)).toFixed(2) + '倍')}
       ${level && level < LEVEL_CAP ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
-      ${next <= LEVEL_CAP ? line('次の倍率ボーナス', 'Lv.' + next + ' で' + (next === 10 ? '1.6' : '2') + '倍') : ''}
-      ${locked ? wide('see-unlocks', '星で解放する仲間を見る') : level < LEVEL_CAP ? wide('single-buy', (level ? '1レベル強化' : '雇用') + '　' + fmt(unitCost(index, level)) + ' G') : ''}
+      ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
+      ${locked ? wide('see-unlocks', '星で解放する仲間を見る') : level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level)) + ' G') : ''}
       <p id="buy-help" class="fine"></p>`)
     if (locked) {
       el('see-unlocks').onclick = () => {
@@ -211,9 +214,13 @@ export class Dialogs {
       <h3>星で解放する仲間と相棒</h3>
       <p class="fine">転生ごとに、突破した5階につき星を${fmt(s.tower)}個獲得。いまは<em> ★ ${fmt(s.stars)}</em>。解放後の仲間はゴールドで雇えます。</p>
       <div class="unlock-list">
-        ${UNLOCKS.map(u => `<div id="unlock-${u.sprite}" class="${s.stars >= u.stars ? 'earned' : ''}">
-          ${portrait(u.sprite)}<span>${u.name}<small>${u.type}　${s.stars >= u.stars ? '解放済み' : '★' + fmt(u.stars)}</small></span>
-        </div>`).join('')}
+        ${UNLOCKS.map(u => {
+          const earned = s.stars >= u.stars
+          const hidden = !earned && u.type === '仲間'
+          return `<div id="unlock-${u.sprite}" class="${earned ? 'earned' : ''}${hidden ? ' mystery-unlock' : ''}">
+            ${portrait(u.sprite)}<span>${hidden ? '？？？' : u.name}<small>${u.type}　${earned ? '解放済み' : '★' + fmt(u.stars)}</small></span>
+          </div>`
+        }).join('')}
       </div>`)
     const buttons = [...this.sheet.querySelectorAll<HTMLButtonElement>('[data-pick]')]
     const preview = (index: number) => {
@@ -405,7 +412,10 @@ export class Dialogs {
       ${line('全員の攻撃力', `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)}
       ${line('魔晶石', '+' + rebirthGems(s).toLocaleString('en-US') + ' 個')}
       ${unlocked.length ? `<h3>今回の転生で解放</h3><div class="new-allies">
-        ${unlocked.map(u => `<div>${portrait(u.sprite)}<span><small>${u.type}</small>${u.name}</span></div>`).join('')}</div>` : ''}
+        ${unlocked.map(u => {
+          const hidden = u.type === '仲間'
+          return `<div class="${hidden ? 'mystery-unlock' : ''}">${portrait(u.sprite)}<span><small>${u.type}</small>${hidden ? '？？？' : u.name}</span></div>`
+        }).join('')}</div>` : ''}
       ${!s.rebirths ? '<p>角ウサギが同行し、魔王軍の自動強化も使えるようになります。</p>' : ''}
       <p>星・相棒・秘宝・宝箱・契約・魔晶石・戦績を引き継ぎ、<em>${fmt(startingGold(s.rebirths + 1))} G</em>で1階から出発します。</p>
       <p class="fine">仲間の雇用、軍のレベルと魔法は初期化されます。元の階には戻れません。</p>
@@ -446,7 +456,7 @@ export class Dialogs {
       if (file.size <= 32000) snap = decode(await file.text())
     } catch { /* A file can become unavailable after selection. */ }
     if (!snap) {
-      this.show('読み込めませんでした', `<p>魔王の塔のセーブファイル（JSON）を選んでください。現在のデータは変更されていません。</p>${wide('back', '設定に戻る')}`)
+      this.show('読み込めませんでした', `<p>転生スライムの逆襲のセーブファイル（JSON）を選んでください。現在のデータは変更されていません。</p>${wide('back', '設定に戻る')}`)
       el('back').onclick = () => this.settings()
       return
     }

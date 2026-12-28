@@ -76,6 +76,12 @@ export class Sound {
     this.effect(390, 490, 0.08, 0.05, 'triangle', 0.16)
   }
 
+  breakthrough() {
+    this.effect(440, 554, 0.12, 0.05, 'triangle', 0)
+    this.effect(554, 659, 0.14, 0.052, 'triangle', 0.07)
+    this.effect(880, 1108, 0.28, 0.058, 'sine', 0.14)
+  }
+
   chestOpen(first: boolean) {
     this.effect(523, 523, 0.26, 0.05, 'triangle', 0)
     this.effect(659, 659, 0.28, 0.048, 'triangle', 0.04)

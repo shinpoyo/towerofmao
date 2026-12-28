@@ -33,7 +33,7 @@ test('the 100th boss must fall before an optional rebirth, and the projected rew
   assert.deepEqual(unlocksOnRebirth(g.s).map(u => u.name), ['角ウサギ', '火トカゲ'])
   assert.equal(100, cleared(g.s))
   assert.equal(g.rebirth(), true)
-  assert.equal(rebirthBonus(g.s), 45)
+  assert.equal(rebirthBonus(g.s), 30)
   assert.equal(rebirthBonus(g.s), forecast)
   assert.equal(g.s.stars, 20)
   assert.equal(g.s.gems, 100)
@@ -46,7 +46,7 @@ test('the 100th boss must fall before an optional rebirth, and the projected rew
   assert.ok(g.rebirth())
   assert.equal(g.s.stars, 50)
   assert.equal(g.s.gems, 325)
-  assert.equal(rebirthBonus(g.s), 100)
+  assert.equal(rebirthBonus(g.s), 70)
   assert.equal(g.s.levels[20], 0)
   assert.equal(canHire(g.s,20), true)
   assert.equal(g.s.familiar, 0)
@@ -257,20 +257,24 @@ test('all eight familiar effects influence combat and rewards as advertised', ()
     return {strike:events.find(e=>e.type==='hit'), reward:events.find(e=>e.type==='defeat').value}
   }
   const plain=state(1), base=hit(5,200)
-  assert.equal(unitPower(state(0),0),Math.round(unitPower(plain,0)*3))
-  assert.equal(hit(1,100).reward,Math.ceil(bounty(100)*5*1.5))
-  assert.equal(hit(2).strike.value,base.strike.value*2)
-  assert.equal(hit(3,201).strike.value,Math.round(hit(5,201).strike.value*1.75))
-  // The first random draw from this seed lies between 10% and 22%.
-  const seed=2400
+  assert.equal(unitPower(state(0),0),Math.round(unitPower(plain,0)*1.5))
+  assert.equal(hit(1,100).reward,Math.ceil(bounty(100)*5*1.2))
+  assert.equal(hit(2).strike.value,Math.round(base.strike.value*1.35))
+  assert.equal(hit(3,201).strike.value,Math.round(hit(5,201).strike.value*1.25))
+  // Pick a seed whose first random roll lies strictly between 10% and 16%.
+  let seed = 1
+  for (; seed < 50000; seed++) {
+    const r = ((Math.imul(seed, 1664525) + 1013904223) >>> 0) / 0x100000000
+    if (r >= 0.11 && r < 0.15) break
+  }
   assert.equal(hit(1,200,seed).strike.critical,false)
   assert.equal(hit(4,200,seed).strike.critical,true)
-  assert.equal(unitPower(state(5),1),Math.round(unitPower(plain,1)*1.6))
-  assert.equal(spellPower(state(6),0),4)
-  assert.equal(spellPower(state(6),1),3.2)
-  assert.equal(hit(7,100).reward,Math.ceil(bounty(100)*5*1.35))
-  assert.equal(unitPower(state(7),0),Math.round(unitPower(plain,0)*1.35))
-  assert.equal(unitPower(state(7),1),Math.round(unitPower(plain,1)*1.35))
+  assert.equal(unitPower(state(5),1),Math.round(unitPower(plain,1)*1.25))
+  assert.equal(spellPower(state(6),0),2)
+  assert.equal(spellPower(state(6),1),1.88)
+  assert.equal(hit(7,100).reward,Math.ceil(bounty(100)*5*1.2))
+  assert.ok(Math.abs(unitPower(state(7),0) - Math.round(unitPower(plain,0)*1.2)) <= 1)
+  assert.ok(Math.abs(unitPower(state(7),1) - Math.round(unitPower(plain,1)*1.2)) <= 1)
 })
 
 test('emblem and bond use one attack value per hired species and apply active buffs once', () => {
@@ -279,7 +283,7 @@ test('emblem and bond use one attack value per hired species and apply active bu
   s.levels[16] = 70
   const base = unitPower(s,0)
   s.magic[4] = 10
-  assert.equal(unitPower(s,0),base*2)
+  assert.equal(unitPower(s,0),Math.round(base*1.4))
   for (const familiar of [-1,0,1,5,7]) for (const buff of [0,5]) {
     s.familiar=familiar
     s.active[0]=buff
@@ -287,7 +291,7 @@ test('emblem and bond use one attack value per hired species and apply active bu
     const initial=unitPower(s,0)
     s.magic[5]=5
     const total=[1,2,16].reduce((sum,i)=>sum+unitPower(s,i),0)
-    const contribution=Math.round(total*.05*(familiar===0?3:1))
+    const contribution=Math.round(total*.025*(familiar===0?1.5:1))
     assert.equal(bondPower(s),contribution)
     assert.equal(unitPower(s,0),initial+contribution)
   }

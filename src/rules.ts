@@ -52,6 +52,19 @@ export function shopOrder(s: Progress) {
   })
 }
 
+// The single next ally the player can hire (lowest cost among unlocked, unhired allies), or -1.
+export function nextHireable(s: Progress) {
+  for (const i of shopOrder(s)) {
+    if (i > 0 && s.levels[i] === 0 && canHire(s, i)) return i
+  }
+  return -1
+}
+
+// Only hired units and the single next hireable ally reveal their identity and stats.
+export function isKnownUnit(s: Progress, i: number) {
+  return s.levels[i] > 0 || i === nextHireable(s)
+}
+
 export function isRanged(sprite: number) {
   return [5, 6, 20, 23, 34, 36, 41, 44, 45, 46].includes(sprite)
 }
@@ -59,14 +72,14 @@ export function isRanged(sprite: number) {
 // The first familiar joins on the first rebirth. Only the chosen one's ability is active.
 export const FAMILIAR_PERIOD = 2.4
 export const FAMILIARS = [
-  { name: '角ウサギ', sprite: 48, stars: 20,    effect: 'スライムの攻撃力 ×3',        color: '#ffd0ec' },
-  { name: '星ネコ',   sprite: 49, stars: 50,   effect: '撃破ゴールド +50%',          color: '#ffdb66' },
-  { name: '不死鳥',   sprite: 50, stars: 100,   effect: 'ボスへのダメージ ×2',        color: '#ff904a' },
-  { name: '氷の子竜', sprite: 51, stars: 200,  effect: '通常の敵へのダメージ +75%', color: '#69faff' },
-  { name: '花の妖精', sprite: 52, stars: 450,  effect: '会心率 10% → 22%',          color: '#9bff86' },
-  { name: '雷狼',     sprite: 53, stars: 1000,  effect: '仲間の攻撃力 +60%',         color: '#fff97d' },
-  { name: '星ダコ',   sprite: 54, stars: 2300, effect: '怒りと黄金の雨の効果 ×1.6', color: '#eaa1ff' },
-  { name: '太陽獅子', sprite: 55, stars: 4800, effect: '全員の攻撃力・撃破ゴールド +35%', color: '#ffe5a1' },
+  { name: '角ウサギ', sprite: 48, stars: 20,   effect: 'スライムの攻撃力 +50%',             color: '#ffd0ec' },
+  { name: '星ネコ',   sprite: 49, stars: 50,   effect: '撃破ゴールド +20%',                 color: '#ffdb66' },
+  { name: '不死鳥',   sprite: 50, stars: 100,  effect: 'ボスへのダメージ +35%',             color: '#ff904a' },
+  { name: '氷の子竜', sprite: 51, stars: 200,  effect: '通常の敵へのダメージ +25%',         color: '#69faff' },
+  { name: '花の妖精', sprite: 52, stars: 450,  effect: '会心率 10% → 16%',                  color: '#9bff86' },
+  { name: '雷狼',     sprite: 53, stars: 1000, effect: '仲間の攻撃力 +25%',                 color: '#fff97d' },
+  { name: '星ダコ',   sprite: 54, stars: 2300, effect: '怒りと黄金の雨の効果 +25%',         color: '#eaa1ff' },
+  { name: '太陽獅子', sprite: 55, stars: 4800, effect: '全員の攻撃力・撃破ゴールド +20%',   color: '#ffe5a1' },
 ] as const
 
 export function familiarCount(stars: number) {
@@ -88,21 +101,51 @@ export const MAGIC = [
 ] as const
 
 export const RELICS = [
-  { name: '覇王の冠',   art: 8,  effect: '全員の攻撃力',     pct: 20 },
-  { name: '紅蓮の短剣', art: 9,  effect: 'スライムの攻撃力', pct: 45 },
-  { name: '翠玉の首飾り', art: 10, effect: '獲得ゴールド',   pct: 25 },
-  { name: '戦鬼の小手', art: 11, effect: '仲間の攻撃力',     pct: 45 },
-  { name: '天翔ける靴', art: 12, effect: '攻撃速度',         pct: 10 },
-  { name: '征服の角笛', art: 13, effect: 'ボスへのダメージ', pct: 50 },
-  { name: '星読みの珠', art: 14, effect: '会心ダメージ',     pct: 60 },
-  { name: '宵の砂時計', art: 15, effect: '魔法の再使用速度', pct: 15 },
+  { name: '覇王の冠',     art: 8,  effect: '全員の攻撃力',     pct: 5 },
+  { name: '紅蓮の短剣',   art: 9,  effect: 'スライムの攻撃力', pct: 10 },
+  { name: '翠玉の首飾り', art: 10, effect: '獲得ゴールド',     pct: 6 },
+  { name: '戦鬼の小手',   art: 11, effect: '仲間の攻撃力',     pct: 10 },
+  { name: '天翔ける靴',   art: 12, effect: '攻撃速度',         pct: 3 },
+  { name: '征服の角笛',   art: 13, effect: 'ボスへのダメージ', pct: 12 },
+  { name: '星読みの珠',   art: 14, effect: '会心ダメージ',     pct: 15 },
+  { name: '宵の砂時計',   art: 15, effect: '魔法の再使用速度', pct: 5 },
 ] as const
 
+export const SPEED_RELIC_CAP = 50
+export const SPEED_MULT_CAP = 2.5
+
 export const BLESSINGS = [
-  { name: '闇の契約', art: 8, effect: '全員の攻撃力', pct: 40 },
-  { name: '欲望の契約', art: 6, effect: '獲得ゴールド', pct: 35 },
-  { name: '眷属の契約', art: 13, effect: '魔物の攻撃力', pct: 80 },
+  { name: '闇の契約',   art: 8,  effect: '全員の攻撃力', pct: 8 },
+  { name: '欲望の契約', art: 6,  effect: '獲得ゴールド', pct: 6 },
+  { name: '眷属の契約', art: 13, effect: '魔物の攻撃力', pct: 12 },
 ] as const
+
+// Round-number breakthrough levels cost more gold at once and reward a large power jump.
+export const MILESTONES = [
+  { level: 10,   costMult: 3,   powerMult: 2 },
+  { level: 25,   costMult: 3.5, powerMult: 2 },
+  { level: 50,   costMult: 4,   powerMult: 2.5 },
+  { level: 100,  costMult: 6,   powerMult: 3.5 },
+  { level: 250,  costMult: 7,   powerMult: 4 },
+  { level: 500,  costMult: 9,   powerMult: 5 },
+  { level: 1000, costMult: 12,  powerMult: 8 },
+  { level: 1500, costMult: 14,  powerMult: 8 },
+  { level: 2000, costMult: 16,  powerMult: 10 },
+  { level: 2500, costMult: 18,  powerMult: 10 },
+  { level: 3000, costMult: 20,  powerMult: 12 },
+] as const
+
+export function milestoneAt(level: number) {
+  return MILESTONES.find(m => m.level === level) ?? null
+}
+
+export function nextMilestone(level: number) {
+  return MILESTONES.find(m => m.level > level) ?? null
+}
+
+export function crossedMilestones(from: number, to: number) {
+  return MILESTONES.filter(m => m.level > from && m.level <= to)
+}
 
 export const BOSS_NAMES = [
   '聖王レオル', '氷妃セレナ', '闘将ガルド', '天使長ルミナ', '炎姫ベルナ', '翠弓のエルダ', '賢者オルド', '光の騎士アステル',
@@ -120,8 +163,8 @@ export const CYCLE_COST = 1.16
 export const MARCH_PCT = 2
 export const LEVEL_SPEED_PCT = 2
 export const LEVEL_SPEED_CAP = 60
-export const EMBLEM_PCT = 10
-export const BOND_PCT = 1
+export const EMBLEM_PCT = 4
+export const BOND_PCT = 0.5
 export const OFFLINE_CAP = 2 * 3600
 export const OFFLINE_PCT = 2
 export const OFFLINE_FLOORS = 3
@@ -185,8 +228,8 @@ function standardLife(floor: number, tower = 1) {
   // Keep the first 100 floors intact. Past that point, encourage another run as income
   // falls behind HP. Ease off near the summit where the base curve already dominates.
   const depth = Math.max(0, floor - PRESTIGE_FLOOR)
-  const ascent = (1 + depth / 100) ** 4.6 / (1 + (depth / 1200) ** 5)
-  const challenge = ascent * tower ** (6 * (n / (SUMMIT - 1)) ** 1.5)
+  const ascent = (1 + depth / 100) ** 3.6 / (1 + (depth / 1050) ** 5)
+  const challenge = ascent * tower ** (4.5 * (n / (SUMMIT - 1)) ** 1.5)
   return 180 * growth * (1 + 0.105 * Math.min(n, 115)) * challenge
 }
 
@@ -223,8 +266,8 @@ export function blessingPower(s: Progress, i: number) {
 }
 
 export function spellPower(s: Progress, i: number) {
-  const base = (i === 0 ? 2.5 : 2) + s.magic[i] * 0.25
-  return s.familiar === 6 ? Math.round(base * 160) / 100 : base
+  const base = (i === 0 ? 1.6 : 1.5) + s.magic[i] * 0.1
+  return Math.round(base * (s.familiar === 6 ? 125 : 100)) / 100
 }
 
 export function goldMultiplier(s: Progress, withMagic = true) {
@@ -237,12 +280,12 @@ export function maxDemons(s: Progress) {
 }
 
 export function pace(s: Progress, i: number) {
-  return UNITS[i].interval / Math.min(3.5, relicPower(s, 4))
+  return UNITS[i].interval / Math.min(SPEED_MULT_CAP, relicPower(s, 4))
 }
 
 // Faster attacks grant more strikes per visit, keeping each ally on screen for a useful time.
 export function swings(s: Progress, i: number) {
-  return Math.round(UNITS[i].swings * Math.min(3.5, relicPower(s, 4)))
+  return Math.round(UNITS[i].swings * Math.min(SPEED_MULT_CAP, relicPower(s, 4)))
 }
 
 export function deploymentBonus(s: Progress, i: number) {
@@ -264,9 +307,13 @@ export function movement(i: number) {
 export function unitPower(s: Progress, i: number, level = s.levels[i], boosted = true) {
   if (level === 0) return 0
   const n = level - 1
-  const curve = (1 + 0.14 * n) * 1.09 ** Math.min(n, 59) * 1.123 ** Math.max(0, n - 59)
-  const rank = (level >= 10 ? 1.6 : 1) * 2 ** Math.floor(level / 20)
-  const familiar = s.familiar === 7 ? 1.35 : (i === 0 && s.familiar === 0) ? 3 : (i > 0 && s.familiar === 5) ? 1.6 : 1
+  const curve = (1 + 0.14 * n) * 1.105 ** Math.min(n, 59) * 1.1585 ** Math.max(0, n - 59)
+  let rank = 1
+  for (const m of MILESTONES) {
+    if (level >= m.level) rank *= m.powerMult
+    else break
+  }
+  const familiar = s.familiar === 7 ? 1.2 : (i === 0 && s.familiar === 0) ? 1.5 : (i > 0 && s.familiar === 5) ? 1.25 : 1
   const multiplier = relicPower(s, 0) * blessingPower(s, 0) * (1 + rebirthBonus(s) / 100) * familiar
     * (i === 0 ? relicPower(s, 1) : relicPower(s, 3) * blessingPower(s, 2))
     * (1 + s.magic[4] * EMBLEM_PCT / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
@@ -279,23 +326,27 @@ export function bondPower(s: Progress, boosted = true) {
   if (!s.magic[5]) return 0
   let power = 0
   for (let i = 1; i < UNITS.length; i++) power += unitPower(s, i, s.levels[i], boosted)
-  return Math.round(power * s.magic[5] * BOND_PCT / 100 * (s.familiar === 0 ? 3 : 1))
+  return Math.round(power * s.magic[5] * BOND_PCT / 100 * (s.familiar === 0 ? 1.5 : 1))
 }
 
-// Attack power multiplies at level 10, 20, 40, 60 and so on.
+// Attack power jumps sharply at round-number milestones (10, 25, 50, 100, 250, 500, 1000...).
 export function nextRank(level: number) {
-  return level < 10 ? 10 : Math.floor(level / 20) * 20 + 20
+  return nextMilestone(level)?.level ?? LEVEL_CAP + 1
 }
 
 export function rankProgress(level: number) {
-  const next = nextRank(level)
-  const from = next === 10 ? 0 : next === 20 ? 10 : next - 20
-  return (level - from) / (next - from)
+  const next = nextMilestone(level)
+  if (!next) return 1
+  const idx = MILESTONES.indexOf(next)
+  const from = idx > 0 ? MILESTONES[idx - 1].level : 0
+  return Math.max(0, Math.min(1, (level - from) / (next.level - from)))
 }
 
 export function unitCost(i: number, level: number) {
   if (level === 0) return UNITS[i].hire
-  return Math.ceil(UNITS[i].baseCost * CYCLE_COST ** (level - 1))
+  const milestone = milestoneAt(level + 1)
+  const factor = milestone ? milestone.costMult : 1
+  return Math.ceil(UNITS[i].baseCost * CYCLE_COST ** (level - 1) * factor)
 }
 
 export function quote(s: Progress, i: number, batch: number) {
@@ -321,9 +372,12 @@ export function spellCost(s: Progress, i: number) {
 // What the shop says about a spell: the effect, its strength now, and its strength one level later.
 export function magicStep(s: Progress, i: number) {
   const effect = ['全員の攻撃力', '獲得ゴールド', '同時召喚数', '仲間の出現速度', '全員の攻撃力', '仲間からスライムへ'][i]
-  const strength = (p: Progress) =>
-    i < 2 ? `×${spellPower(p, i)}` : i === 2 ? maxDemons(p) + '体' :
-      `+${p.magic[i] * (i === 3 ? MARCH_PCT : i === 4 ? EMBLEM_PCT : BOND_PCT)}%`
+  const strength = (p: Progress) => {
+    if (i < 2) return `×${spellPower(p, i)}`
+    if (i === 2) return maxDemons(p) + '体'
+    const pct = Math.round(p.magic[i] * (i === 3 ? MARCH_PCT : i === 4 ? EMBLEM_PCT : BOND_PCT) * 10) / 10
+    return `+${pct}%`
+  }
   const next = { ...s, magic: s.magic.map((level, j) => i === j ? level + 1 : level) }
   return { effect, now: strength(s), next: s.magic[i] < MAGIC[i].cap ? strength(next) : '' }
 }
@@ -358,7 +412,7 @@ export function rebirthStars(s: Progress, preview = false) {
   return floors >= PRESTIGE_FLOOR ? Math.floor(floors / 5) * s.tower : 0
 }
 
-export const REBIRTH_PCT = 25
+export const REBIRTH_PCT = 10
 export function rebirthBonus(s: Progress, preview = false) {
   return REBIRTH_PCT * s.rebirths + s.stars + (preview ? REBIRTH_PCT + rebirthStars(s, true) : 0)
 }

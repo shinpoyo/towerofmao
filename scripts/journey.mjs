@@ -13,7 +13,7 @@ game.start()
 let peak = 0
 const report = []
 const extended = process.argv.includes('--extended')
-const goals = [PRESTIGE_FLOOR, 150, 250, 400, 600, 850, 1150, 1450, 1750, SUMMIT]
+const goals = [PRESTIGE_FLOOR, 150, 210, 290, 390, 510, 660, 840, 1050, 1280, 1520, 1760, SUMMIT]
 if (extended) goals.push(...Array(5).fill(SUMMIT))
 const traveled = new Set()
 const deployed = new Set()

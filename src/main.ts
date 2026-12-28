@@ -2,7 +2,7 @@ import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_NAMES, COOLDOWN, DURATION, FAMILIARS, MAGIC, PRESTIGE_FLOOR, UNITS, UNLOCKS, WORLD_NAMES,
-  bossIndex, fmt, maxDemons, nextRank, relicPower, world,
+  bossIndex, crossedMilestones, fmt, maxDemons, relicPower, world,
 } from './rules.ts'
 import { encode, newOptions, readSave, writeSave } from './save.ts'
 import type { Snapshot } from './save.ts'
@@ -244,9 +244,15 @@ async function boot() {
         break
       case 'upgrade': {
         const level = s.levels[event.index]
-        if (level >= nextRank(event.from)) {
-          const name = UNITS[event.index].name
-          notice(0, `${name} Lv.${level}　攻撃力ボーナス！`, 1550)
+        if (level) {
+          const hit = crossedMilestones(event.from, level)
+          if (hit.length) {
+            const name = UNITS[event.index].name
+            const top = hit[hit.length - 1]
+            const total = Math.round(hit.reduce((acc, m) => acc * m.powerMult, 1) * 10) / 10
+            sound.breakthrough()
+            notice(0, `${name} Lv.${top.level} 突破！ 攻撃力 ×${total}倍`, 1900)
+          }
         }
         save()
         break

@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS, SUMMIT, TICK, UNITS, bounty,
-  cleared, enemyLife, fmt, formation, freshGame, garrisonRate, goldMultiplier, magicStep, maxDemons, nextRank, pace, quote,
+  BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty,
+  cleared, enemyLife, fmt, formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, magicStep, maxDemons, nextHireable, nextRank, pace, quote,
   rankProgress, rebirthGems, spawnPeriod, spellPower, swings, unitCost, unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
@@ -92,18 +92,35 @@ test('bulk orders use the same rounded total as single orders and MAX never over
   assert.equal(g.train(-1), false)
 })
 
-test('level milestones make old allies relevant; spawn upgrades affect auto deployment', () => {
+test('round-number level milestones cost more and grant large power jumps; spawn upgrades affect auto deployment', () => {
   const s = freshGame(42)
   for (const i of [0, 1, 2, UNITS.length - 1]) {
-    assert.ok(unitPower(s, i, 10) >= unitPower(s, i, 9) * 1.5)
-    assert.ok(unitPower(s, i, 20) >= unitPower(s, i, 19) * 2)
+    for (const m of MILESTONES.slice(0, 7)) {
+      assert.ok(unitCost(i, m.level - 1) > unitCost(i, m.level - 2) * m.costMult * 0.9, `Lv.${m.level} should cost more`)
+      assert.ok(unitCost(i, m.level - 1) > unitCost(i, m.level), `Lv.${m.level} breakthrough exceeds next normal level`)
+      assert.ok(unitPower(s, i, m.level) >= unitPower(s, i, m.level - 1) * m.powerMult, `Lv.${m.level} should jump power`)
+    }
   }
   const old = spawnPeriod(s, 1)
   s.levels[1] = 10
   assert.ok(spawnPeriod(s, 1) < old)
-  s.relics[4] = 10
-  close(pace(s, 1), UNITS[1].interval / 2)
-  assert.equal(swings(s, 1), UNITS[1].swings * 2)
+  s.relics[4] = 20
+  close(pace(s, 1), UNITS[1].interval / 1.6)
+  assert.equal(swings(s, 1), Math.round(UNITS[1].swings * 1.6))
+})
+
+test('only hired units and the single next hireable ally are revealed; others stay hidden silhouettes', () => {
+  const g = new Game(freshGame(17))
+  assert.equal(nextHireable(g.s), 2)
+  assert.equal(isKnownUnit(g.s, 0), true)
+  assert.equal(isKnownUnit(g.s, 1), true)
+  assert.equal(isKnownUnit(g.s, 2), true)
+  assert.equal(isKnownUnit(g.s, 16), false)
+  assert.equal(isKnownUnit(g.s, 3), false)
+  assert.equal(g.train(2), true)
+  assert.equal(nextHireable(g.s), 16)
+  assert.equal(isKnownUnit(g.s, 16), true)
+  assert.equal(isKnownUnit(g.s, 3), false)
 })
 
 test('the march and ten-level milestones each add two points of deployment speed', () => {
@@ -123,20 +140,21 @@ test('the march and ten-level milestones each add two points of deployment speed
 
 test('the shop text of a spell matches the rule it describes', () => {
   const s = freshGame(42)
-  assert.deepEqual(magicStep(s, 0), { effect: '全員の攻撃力', now: '×' + spellPower(s, 0), next: '×' + spellPower({ ...s, magic: [1, 0, 0, 0] }, 0) })
+  assert.deepEqual(magicStep(s, 0), { effect: '全員の攻撃力', now: '×' + spellPower(s, 0), next: '×' + spellPower({ ...s, magic: [1, 0, 0, 0, 0, 0] }, 0) })
   assert.deepEqual(magicStep(s, 2), { effect: '同時召喚数', now: '5体', next: '6体' })
   assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+0%', next: '+2%' })
-  assert.deepEqual(magicStep(s, 4), { effect: '全員の攻撃力', now: '+0%', next: '+10%' })
-  assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+0%', next: '+1%' })
+  assert.deepEqual(magicStep(s, 4), { effect: '全員の攻撃力', now: '+0%', next: '+4%' })
+  assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+0%', next: '+0.5%' })
   s.magic = MAGIC.map(spell => spell.cap)
   assert.deepEqual(magicStep(s, 2), { effect: '同時召喚数', now: maxDemons(s) + '体', next: '' })
   assert.deepEqual(magicStep(s, 3), { effect: '仲間の出現速度', now: '+24%', next: '' })
+  assert.deepEqual(magicStep(s, 5), { effect: '仲間からスライムへ', now: '+5%', next: '' })
 })
 
 test('the rank gauge fills up exactly where attack power jumps', () => {
   const s = freshGame(42)
-  for (let level = 1; level < 200; level++) {
-    const jumps = unitPower(s, 14, level + 1) / unitPower(s, 14, level) > 1.5
+  for (let level = 1; level < 1100; level++) {
+    const jumps = unitPower(s, 14, level + 1) / unitPower(s, 14, level) > 1.8
     assert.equal(nextRank(level) === level + 1, jumps, 'level ' + level)
     assert.ok(rankProgress(level) >= 0 && rankProgress(level) < 1)
     if (jumps) assert.equal(rankProgress(level + 1), 0)
@@ -151,7 +169,7 @@ test('temporary magic boosts power and coins only during the buff and respects r
   assert.equal(g.cast(0), false)
   assert.equal(g.cast(1), true)
   assert.equal(unitPower(g.s, 0), Math.round(base * spellPower(g.s, 0)))
-  assert.equal(goldMultiplier(g.s), 2)
+  assert.equal(goldMultiplier(g.s), 1.5)
   g.advance(DURATION[0] + TICK)
   assert.equal(unitPower(g.s, 0), base)
   assert.ok(g.s.cooldown[0] > 0 && g.s.active[1] > 0)
@@ -193,8 +211,8 @@ test('regular, chest and boss floors award different loot; chests wait for the p
 })
 
 test('relic draw keeps working after the speed cap and bulk opening grants all stored chests', () => {
-  const relics = RELICS.map(() => 50)
-  relics[4] = 25
+  const relics = RELICS.map(() => 60)
+  relics[4] = SPEED_RELIC_CAP
   const g = almostCleared(500, { relics, chests: 2 })
   g.summon()
   g.advance(1)
@@ -202,8 +220,8 @@ test('relic draw keeps working after the speed cap and bulk opening grants all s
   const opened = g.openAllChests()
   assert.equal(opened.length, 3)
   assert.equal(g.s.chests, 0)
-  assert.equal(g.s.relics[4], 25)
-  assert.equal(g.s.relics.reduce((a,b) => a + b), 378)
+  assert.equal(g.s.relics[4], SPEED_RELIC_CAP)
+  assert.equal(g.s.relics.reduce((a,b) => a + b), 60 * 7 + SPEED_RELIC_CAP + 3)
   assert.deepEqual(g.openAllChests(), [])
 })
 
@@ -367,10 +385,10 @@ test('the army stays bounded even during a prolonged run of instant wins', () =>
 })
 
 test('balance smoke test: active play outpaces auto, both can reach the first prestige', () => {
-  const active = play({mode:'active',interval:15,seconds:1800,goal:PRESTIGE_FLOOR})
-  const auto = play({mode:'auto',interval:15,seconds:7200,goal:PRESTIGE_FLOOR})
+  const active = play({mode:'active',interval:15,seconds:2400,goal:PRESTIGE_FLOOR})
+  const auto = play({mode:'auto',interval:15,seconds:10800,goal:PRESTIGE_FLOOR})
   assert.equal(PRESTIGE_FLOOR, 100)
-  assert.ok(active.times[100] > 300 && active.times[100] < auto.times[100])
-  assert.ok(auto.times[100] < 7200)
+  assert.ok(active.times[100] > 400 && active.times[100] < auto.times[100])
+  assert.ok(auto.times[100] < 10800)
   assert.equal(auto.game.s.summons, 0)
 })

@@ -1,7 +1,8 @@
 import {
   BATCHES, BLESSINGS, DURATION, FAMILIARS, LEVEL_CAP, MAGIC, PRESTIGE_FLOOR, RELICS, UNITS, UNLOCKS, batchName,
-  canHire, cleared, contractQuote, familiarCount, fmt, magicStep, nextRank, quote, rankProgress, rebirthBonus,
-  rebirthGems, rebirthStars, shopOrder, spawnPeriod, spellCost, starsNeeded, unitPower,
+  canHire, cleared, contractQuote, crossedMilestones, familiarCount, fmt, isKnownUnit, magicStep, milestoneAt,
+  nextHireable, nextMilestone, quote, rankProgress, rebirthBonus, rebirthGems, rebirthStars, shopOrder, spawnPeriod,
+  spellCost, starsNeeded, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -117,7 +118,9 @@ export class Menu {
       if ((e.target as Element).closest('#next-ally')) {
         this.hooks.click()
         const s = this.game().s
-        const row = this.roster.find(row => !s.levels[Number(row.dataset.unitIndex)])
+        const next = nextHireable(s)
+        const row = this.roster.find(r => Number(r.dataset.unitIndex) === next)
+          ?? this.roster.find(r => !s.levels[Number(r.dataset.unitIndex)])
         this.rows.scrollTo({ top: row ? row.offsetTop : 0 })
         return
       }
@@ -253,6 +256,10 @@ export class Menu {
       if (!quiet) this.hooks.notify(`転生の星をあと ${starsNeeded(i) - s.stars} 個集めると雇えます`)
       return false
     }
+    if (train !== undefined && !isKnownUnit(s, i)) {
+      if (!quiet) this.hooks.notify('先に前の仲間を雇ってください')
+      return false
+    }
     const joining = train !== undefined && !s.levels[i]
     if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) return !joining
     const price = train !== undefined ? quote(s, i, this.batch).price : s.magic[i] < MAGIC[i].cap ? spellCost(s, i) : 0
@@ -292,8 +299,15 @@ export class Menu {
     const game = this.game()
     const s = game.s
     if (d.inspect !== undefined) {
+      const i = Number(d.inspect)
       this.hooks.click()
-      this.hooks.inspect(Number(d.inspect))
+      if (!isKnownUnit(s, i)) {
+        this.hooks.notify(canHire(s, i)
+          ? '前の仲間を雇うと正体がわかります'
+          : `転生の星をあと ${fmt(starsNeeded(i) - s.stars)} 個集めると解放されます`)
+      } else {
+        this.hooks.inspect(i)
+      }
     } else if (d.train !== undefined || d.learn !== undefined) {
       this.order(d)
     } else if (d.contract !== undefined) {
@@ -301,9 +315,10 @@ export class Menu {
       this.contractBatch = BATCHES[Number(d.contract)]
     } else if (d.road !== undefined) {
       this.hooks.click()
-      const unit = UNITS.findIndex(u => u.sprite === Number(d.road))
-      const companion = FAMILIARS.findIndex(f => f.sprite === Number(d.road))
-      if (unit >= 0) this.hooks.inspect(unit)
+      const sprite = Number(d.road)
+      const companion = FAMILIARS.findIndex(f => f.sprite === sprite)
+      const unit = UNITS.findIndex(u => u.sprite === sprite)
+      if (unit >= 0 && isKnownUnit(s, unit)) this.hooks.inspect(unit)
       else this.hooks.companions(companion >= 0 ? companion : undefined)
     } else if (d.bless !== undefined) {
       const i = Number(d.bless)
@@ -345,19 +360,7 @@ export class Menu {
         : `<button id="next-ally" aria-label="次に雇える仲間へ" title="未雇用の仲間へ移動">仲間 <em></em>${svg('chevron')}</button>`
       this.tools.innerHTML = `${choice}<div class="batches" aria-label="まとめて強化">
         ${BATCHES.map((n, j) => `<button data-batch="${j}">${batchName(n)}</button>`).join('')}</div>`
-      this.rows.innerHTML = shopOrder(s).map(i => {
-        const u = UNITS[i], locked = !canHire(s, i)
-        return `<div data-unit-index="${i}" class="row ${i === 0 ? 'starter' : u.sprite === 0 ? 'lord' : ''}${locked ? ' unknown sealed' : ''}">
-          <button class="face" data-inspect="${i}" tabindex="-1" aria-label="${u.name}の能力">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
-          <button class="detail" data-inspect="${i}" aria-label="${u.name}の詳細">
-            ${locked ? `<span class="title">${u.name}</span><span class="summary">転生で解放</span>` : title(u.name)}
-            <span class="summary" ${locked ? 'hidden' : ''}>${svg('sword')}<b class="num"></b>
-              <span class="interval">${i ? svg('clock') + '<span class="num"></span>' : '<span class="mode">タップ召喚</span>'}</span>
-            </span>
-          </button>
-          ${locked ? `<button class="buy" data-train="${i}" aria-disabled="true" aria-label="${u.name} 解放に転生の星 ${starsNeeded(i)} 個が必要">${svg('lock')}<span>★ ${fmt(starsNeeded(i))}</span></button>` : buy('train', i)}
-        </div>`
-      }).join('')
+      this.rows.innerHTML = shopOrder(s).map(i => this.armyRow(s, i)).join('')
       set(this.rows, 'aria-label', 'スライムと仲間の強化')
     }
     if (index === 1) {
@@ -397,11 +400,12 @@ export class Menu {
       const upcoming = UNLOCKS.filter(u => u.stars > s.stars)
       const next = upcoming[0]
       const count = upcoming.filter(u => u.stars === next.stars).length
+      const nextHidden = !!next && next.type === '仲間'
       this.rows.innerHTML = `<div class="rebirth">
-        <button data-road="${next?.sprite ?? -1}" class="milestone">
+        <button data-road="${next?.sprite ?? -1}" class="milestone${nextHidden ? ' unknown' : ''}">
           <span class="goal-art">${next ? portrait(next.sprite) : icon(8)}</span>
           <span class="goal-main">
-            <span class="goal-text">${next ? `<span>次は <b>${next.name}</b>${count > 1 ? ' ほか' + (count - 1) + '体' : ''}</span>
+            <span class="goal-text">${next ? `<span>次は <b>${nextHidden ? '？？？' : next.name}</b>${count > 1 ? ' ほか' + (count - 1) + '体' : ''}</span>
               <span class="stars">★ ${fmt(s.stars)} / ${fmt(next.stars)}</span>` : '<b>仲間と相棒をすべて解放！</b>'}</span>
             <span class="goal-track"><i id="future"></i><i style="width:${next ? 100 * s.stars / next.stars : 100}%"></i></span>
           </span>${svg('chevron')}
@@ -436,10 +440,41 @@ export class Menu {
     el('tab-' + index).querySelector('i')!.hidden = !on || index === this.tab && this.shown
   }
 
+  private armyRow(s: Progress, i: number) {
+    const u = UNITS[i]
+    const known = isKnownUnit(s, i)
+    const sealed = !canHire(s, i)
+    const kind = i === 0 ? 'starter' : u.sprite === 0 ? 'lord' : ''
+    if (!known) {
+      const hint = sealed ? '転生の星で解放' : '前の仲間を雇うと判明'
+      const badge = sealed ? `${svg('lock')}<span>★ ${fmt(starsNeeded(i))}</span>` : `${svg('lock')}<span>？？？</span>`
+      const aria = sealed ? `未解放の仲間 解放に転生の星 ${starsNeeded(i)} 個が必要` : '未発見の仲間 前の仲間を雇うと判明'
+      return `<div data-unit-index="${i}" data-known="0" class="row ${kind} unknown mystery${sealed ? ' sealed' : ''}">
+        <button class="face" data-inspect="${i}" tabindex="-1" aria-label="正体不明の仲間">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
+        <button class="detail" data-inspect="${i}" aria-label="${aria}">
+          <span class="title">？？？</span>
+          <span class="summary">${hint}</span>
+        </button>
+        <button class="buy" data-train="${i}" aria-disabled="true" aria-label="${aria}">${badge}</button>
+      </div>`
+    }
+    return `<div data-unit-index="${i}" data-known="1" class="row ${kind}">
+      <button class="face" data-inspect="${i}" tabindex="-1" aria-label="${u.name}の能力">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
+      <button class="detail" data-inspect="${i}" aria-label="${u.name}の詳細">
+        ${title(u.name)}
+        <span class="summary">${svg('sword')}<b class="num"></b>
+          <span class="interval">${i ? svg('clock') + '<span class="num"></span>' : '<span class="mode">タップ召喚</span>'}</span>
+        </span>
+      </button>
+      ${buy('train', i)}
+    </div>`
+  }
+
   // Marks a tab when the gold reaches something new there: an ally to hire or a spell to raise.
   private offers(s: Progress) {
+    const next = nextHireable(s)
     const found = [
-      UNITS.flatMap((u, i) => !s.levels[i] && canHire(s, i) && s.gold >= u.hire ? ['ally' + i] : []),
+      next >= 0 && s.gold >= UNITS[next].hire ? ['ally' + next] : [],
       MAGIC.flatMap((m, i) => s.magic[i] < m.cap && s.gold >= spellCost(s, i) ? [`spell${i}-${s.magic[i]}`] : []),
     ]
     found.forEach((names, tab) => {
@@ -458,26 +493,44 @@ export class Menu {
     for (const node of this.tools.querySelectorAll<HTMLButtonElement>('[data-batch]')) {
       set(node, 'aria-pressed', this.batch === BATCHES[Number(node.dataset.batch)])
     }
-    this.roster.forEach(row => {
+    this.roster.forEach((row, idx) => {
       const i = Number(row.dataset.unitIndex)
-      if (!canHire(s, i)) return
+      const known = isKnownUnit(s, i)
+      if ((row.dataset.known === '1') !== known) {
+        const temp = document.createElement('div')
+        temp.innerHTML = this.armyRow(s, i)
+        const nextRow = temp.firstElementChild as HTMLElement
+        if (known) nextRow.classList.add('revealed-ally')
+        row.replaceWith(nextRow)
+        hydrateImages(nextRow, this.art)
+        this.roster[idx] = row = nextRow
+      }
+      if (!known) return
       const current = s.levels[i]
       const { price, amount } = quote(s, i, this.batch)
       const power = unitPower(s, i, current || 1)
       const desc = row.querySelector('.summary')!
       const hire = !current
+      const breakNext = !hire ? milestoneAt(current + 1) : null
+      const crossed = !hire && amount > 0 ? crossedMilestones(current, current + amount) : []
+      const breakthrough = !!breakNext || crossed.length > 0
       row.classList.toggle('hire', hire)
+      row.classList.toggle('breakthrough', breakthrough)
       setText(row.querySelector('.level b')!, current)
       setAmount(desc.querySelector('b')!, fmt(power))
       const interval = i ? spawnPeriod(s, i).toFixed(2).replace(/0$/, '') : ''
       if (i) setAmount(desc.querySelector('.interval .num')!, interval + '秒')
       const stats = i ? `攻撃力 ${fmt(power)}　${interval}秒ごとに出現` : `攻撃力 ${fmt(power)}　タップで召喚`
-      const next = nextRank(current)
-      const bonus = next > LEVEL_CAP ? '' : `　Lv.${next}で攻撃力${next === 10 ? 1.6 : 2}倍`
-      row.querySelector<HTMLElement>('.rank i')!.style.transform = `scaleX(${next > LEVEL_CAP ? 1 : rankProgress(current).toFixed(3)})`
+      const next = nextMilestone(current)
+      const bonus = !next ? '' : `　Lv.${next.level}で攻撃力×${next.powerMult}倍（コスト×${next.costMult}倍）`
+      row.querySelector<HTMLElement>('.rank i')!.style.transform = `scaleX(${!next ? 1 : rankProgress(current).toFixed(3)})`
       set(row.querySelector('.detail')!, 'title', stats + bonus)
       set(row.querySelector('.detail')!, 'aria-label', `${UNITS[i].name} Lv.${current}　${stats}${bonus}　詳細`)
-      const verb = hire ? '雇用' : current === LEVEL_CAP ? 'MAX' : amount > 1 ? `強化 +${amount}` : '強化'
+      const verb = hire ? '雇用'
+        : current === LEVEL_CAP ? 'MAX'
+        : amount === 1 && breakNext ? `突破 ×${breakNext.powerMult}`
+        : amount > 1 && crossed.length ? `突破 +${amount}`
+        : amount > 1 ? `強化 +${amount}` : '強化'
       cost(row.querySelector('.buy')!, verb, price, s.gold, UNITS[i].name)
     })
   }

@@ -1,5 +1,5 @@
 import {
-  BATCHES, BLESSINGS, BOSS_BONUS_TIME, COOLDOWN, DURATION, FAMILIARS, FAMILIAR_PERIOD, LEVEL_CAP, MAGIC, RELICS, SUMMIT,
+  BATCHES, BLESSINGS, BOSS_BONUS_TIME, COOLDOWN, DURATION, FAMILIARS, FAMILIAR_PERIOD, LEVEL_CAP, MAGIC, RELICS, SPEED_RELIC_CAP, SUMMIT,
   TICK, UNITS, bounty, canHire, contractQuote, enemyLife, formation, freshGame, garrisonRate, goldMultiplier,
   isRanged, maxDemons, movement, offlineReward, pace, quote, rebirthGems, rebirthStars, relicPower, spawnPeriod, spellCost,
   startingGold, swings, unitCost, unitPower,
@@ -202,7 +202,7 @@ export class Game {
   private drawRelic() {
     const s = this.s
     // Start with an immediately useful crown, then favor items the player has seen less.
-    const choices = RELICS.map((_, i) => i).filter(i => i !== 4 || s.relics[4] < 25)
+    const choices = RELICS.map((_, i) => i).filter(i => i !== 4 || s.relics[4] < SPEED_RELIC_CAP)
     const least = Math.min(...choices.map(i => s.relics[i]))
     const pool = choices.filter(i => s.relics[i] <= least + 1)
     return s.relics[0] === 0 ? 0 : pool[Math.floor(this.random() * pool.length)]
@@ -257,19 +257,19 @@ export class Game {
   private hit(kind: number, fighter: number) {
     const s = this.s
     const { floor, target } = s
-    const critical = this.random() < (s.familiar === 4 ? 0.22 : 0.1)
+    const critical = this.random() < (s.familiar === 4 ? 0.16 : 0.1)
     const boss = floor % 10 === 0
     // A single familiar travels with the army and mirrors its strongest fighter's strike.
     const power = kind < 0 ? s.levels.reduce((best, lv, i) => lv ? Math.max(best, unitPower(s, i)) : best, 0)
       : unitPower(s, kind)
-    const matchup = boss ? (s.familiar === 2 ? 2 : 1) * relicPower(s, 5) : s.familiar === 3 ? 1.75 : 1
-    const value = Math.round(power * (critical ? 2 + 0.6 * s.relics[6] : 1) * matchup)
+    const matchup = boss ? (s.familiar === 2 ? 1.35 : 1) * relicPower(s, 5) : s.familiar === 3 ? 1.25 : 1
+    const value = Math.round(power * (critical ? 2 + (RELICS[6].pct / 100) * s.relics[6] : 1) * matchup)
     s.hp = Math.max(0, s.hp - value)
     this.emit({ type: 'hit', floor, target, kind, fighter, value, critical })
     if (s.hp > 0) return
     const squad = formation(floor)
     const fast = boss && s.bossSeconds <= BOSS_BONUS_TIME
-    const loot = s.familiar === 1 ? 1.5 : s.familiar === 7 ? 1.35 : 1
+    const loot = s.familiar === 1 || s.familiar === 7 ? 1.2 : 1
     const reward = Math.ceil(bounty(floor) * goldMultiplier(s) * loot / squad.length
       * (boss ? fast ? 5 : 3 : floor % 5 === 0 ? 2 : 1))
     this.earn(reward)
