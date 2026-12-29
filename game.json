@@ -1,0 +1,8 @@
+{
+  "id": "towerofmao",
+  "name": "転生スライムの逆襲",
+  "install": "npm ci",
+  "test": "npm test",
+  "build": "npm run build:site",
+  "output": "dist"
+}
