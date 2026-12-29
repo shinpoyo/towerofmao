@@ -402,12 +402,6 @@ body:not(.reduced) .summon.pressed:not(.locked) .stamp img { transform: scale(1.
 }
 .notice { top: 13%; }
 .notice img { width: 32px; height: 32px; }
-.notice.warn {
-  background: #2f0b17f5; color: #ffdfe3; border-color: #ff4e5f;
-  box-shadow: 0 0 0 2px #13040a, 0 5px 14px #1a040dc0;
-  text-shadow: 0 2px #26060f;
-}
-.notice.warn .warn-lock { width: 20px; height: 20px; color: #ff6978; flex: none; }
 #toast { position: fixed; top: calc(var(--head) + 8px + env(safe-area-inset-top)); max-width: min(95vw,540px); }
 @keyframes appear { from { opacity: 0; translate: 0 5px; } }
 #sheet {
@@ -773,18 +767,23 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
 #sky-chest svg { width: 64px; height: 34px; }
 #sky-chest img { width: 34px; height: 34px; image-rendering: pixelated; }
 #sky-chest img:last-child { width: 16px; height: 16px; align-self: end; margin-left: 16px; }
-/* On phones the tower fills the screen. Fly across the unoccupied storey above the fight. */
+/* On phones the tower fills the screen. Fly across the unoccupied lane below or beside the upper-right controls. */
 @media (max-width: 820px), (orientation: landscape) and (max-height: 530px) {
-  .sky-route { left: max(10px, var(--west)); right: 10px; width: auto; top: calc(var(--head) + var(--north) + 77px); bottom: auto; height: 48px; }
+  .sky-route { left: max(10px, var(--west)); right: 10px; width: auto; top: calc(var(--head) + var(--north) + 96px); bottom: auto; height: 48px; }
   #sky-chest { translate: calc((100cqw - 64px) * var(--flight)) var(--drift); }
 }
 @media (max-width: 820px) and (max-height: 750px), (orientation: landscape) and (max-height: 530px) {
-  .sky-route { top: calc(var(--head) + var(--north) + 3px); left: max(88px, var(--west)); right: 73px; }
-  .board:has(#floor-up:not([hidden])) .sky-route { left: max(162px, var(--west)); }
+  .sky-route { top: calc(var(--head) + var(--north) + 3px); left: max(6px, var(--west)); right: max(8px, var(--east)); }
+  .board:has(#chest-fab:not([hidden])) .sky-route { right: calc(max(10px, var(--east)) + 64px); }
+  .board:has(#floor-nav:not([hidden])) .sky-route { right: calc(max(8px, var(--east)) + 84px); }
+  .board:has(#floor-nav:not([hidden])):has(#chest-fab:not([hidden])) .sky-route { right: calc(max(10px, var(--east)) + 144px); }
+  .board:has(#floor-up:not([hidden])) .sky-route { right: calc(max(8px, var(--east)) + 162px); }
+  .board:has(#floor-up:not([hidden])):has(#chest-fab:not([hidden])) .sky-route { right: calc(max(10px, var(--east)) + 220px); }
 }
 @media (orientation: landscape) and (max-height: 530px) {
-  .board:has(#floor-up:not([hidden])) .sky-route { left: max(149px, var(--west)); right: 65px; }
-}
-@media (max-width: 350px) and (min-height: 751px) {
-  .sky-route { left: 116px; }
+  .board:has(#chest-fab:not([hidden])) .sky-route { right: 66px; }
+  .board:has(#floor-nav:not([hidden])) .sky-route { right: 80px; }
+  .board:has(#floor-nav:not([hidden])):has(#chest-fab:not([hidden])) .sky-route { right: 138px; }
+  .board:has(#floor-up:not([hidden])) .sky-route { right: 148px; }
+  .board:has(#floor-up:not([hidden])):has(#chest-fab:not([hidden])) .sky-route { right: 206px; }
 }

@@ -43,7 +43,6 @@ async function boot() {
   let uiClock = 0
   let hiddenSince = document.hidden ? Date.now() : 0
   let noticeTimer = 0
-  let noticeKind: 'info' | 'warn' = 'info'
   let toastTimer = 0
   let denyTimer = 0
   let chestPopTimer = 0
@@ -165,8 +164,6 @@ async function boot() {
   function notice(image: number, message: string, duration = 2500) {
     const node = el('notice')
     clearTimeout(noticeTimer)
-    noticeKind = 'info'
-    node.classList.remove('warn')
     node.innerHTML = icon(image) + '<span></span>'
     node.querySelector('span')!.textContent = message
     hydrateImages(node, art)
@@ -227,21 +224,6 @@ async function boot() {
   }
 
   function warnSummonLimit() {
-    const node = el('notice')
-    const message = game.s.magic[2] < MAGIC[2].cap ? '召喚レベルがたりません！' : 'スライムの上限です！'
-    clearTimeout(noticeTimer)
-    if (noticeKind !== 'warn' || node.hidden || node.querySelector('span')?.textContent !== message) {
-      noticeKind = 'warn'
-      node.classList.add('warn')
-      node.innerHTML = '<svg class="warn-lock" aria-hidden="true"><use href="#lock"/></svg><span></span>'
-      node.querySelector('span')!.textContent = message
-      node.hidden = false
-    }
-    noticeTimer = window.setTimeout(() => {
-      node.hidden = true
-      node.classList.remove('warn')
-      noticeKind = 'info'
-    }, 1500)
     summon.classList.add('denied')
     clearTimeout(denyTimer)
     denyTimer = window.setTimeout(() => summon.classList.remove('denied'), 160)
@@ -447,12 +429,6 @@ async function boot() {
     document.body.classList.toggle('summon-locked', locked)
     summon.classList.toggle('locked', locked)
     summon.setAttribute('aria-disabled', String(locked))
-    if (!locked && noticeKind === 'warn' && !el('notice').hidden) {
-      clearTimeout(noticeTimer)
-      el('notice').hidden = true
-      el('notice').classList.remove('warn')
-      noticeKind = 'info'
-    }
     setText(summon.querySelector('strong')!, s.summit ? '転生する' : locked ? 'スライム上限' : 'スライムを召喚')
     setText(summon.querySelector('small')!, s.summit ? '登頂達成！' : locked ? held ? '空いたら自動で召喚' : '枠が空くまでロック'
       : s.summons < SCHOOLING ? '長押しで連続召喚' : '仲間は別枠で自動出撃')

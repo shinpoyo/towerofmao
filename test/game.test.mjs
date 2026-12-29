@@ -127,27 +127,62 @@ test('round-number level milestones cost more and grant large power jumps; spawn
   assert.equal(swings(s, 1), Math.round(UNITS[1].swings * 1.6))
 })
 
-test('new hires compete with spending the same budget on breakthroughs and follow-up training', () => {
-  // Compare additional sustained damage per gold, including the change in deployment speed.
-  // The two golem cases give different winners depending on who is close to a breakthrough.
+test('newer allies push forward at equal evolution while breakthroughs still let veterans surge', () => {
+  const dps = (s, i) => unitPower(s, i, s.levels[i], false) * swings(s, i) / spawnPeriod(s, i)
+  const invest = (s, i, budget) => {
+    const hire = unitCost(i, 0, s)
+    assert.ok(budget >= hire)
+    s.levels[i] = 1
+    s.gold = budget - hire
+    const { amount, price } = quote(s, i, Infinity)
+    if (price <= s.gold) s.levels[i] += amount
+  }
+
+  // Near-tier breakthroughs stay competitive right before the milestone, while hiring a newer ally
+  // decisively outpaces pouring that gold into much older allies.
   const choices = [
-    [3, 2, 9], [5, 3, 24], [5, 18, 8], [6, 19, 9],
-    [10, 2, 99], [10, 2, 100], [15, 17, 229], [28, 21, 297], [31, 24, 508],
+    [3, 2, 9, 0.8], [5, 3, 24, 0.8], [5, 18, 8, 0.8], [6, 19, 9, 0.8],
+    [10, 2, 99, 1.5], [10, 2, 100, 1.5], [15, 17, 229, 2.0], [28, 21, 297, 2.0], [31, 24, 508, 2.0],
   ]
-  for (const [hire, veteran, level] of choices) {
+  for (const [hire, veteran, level, minRatio] of choices) {
     const s = freshGame(42)
-    s.gold = unitCost(hire, 0, s)
+    const budget = unitCost(hire, 0, s)
+    s.gold = budget
     s.levels[veteran] = level
     const { amount, price } = quote(s, veteran, Infinity)
-    assert.ok(price <= s.gold && amount > 0)
-    const dps = i => unitPower(s, i, s.levels[i], false) * swings(s, i) / spawnPeriod(s, i)
-    const before = dps(veteran)
+    assert.ok(price <= budget && amount > 0)
+    const before = dps(s, veteran)
     s.levels[veteran] += amount
-    const training = (dps(veteran) - before) / price
+    const training = (dps(s, veteran) - before) / price
     s.levels[hire] = 1
-    const ratio = (dps(hire) / s.gold) / training
-    assert.ok(ratio >= 0.8 && ratio <= 1.3, `${UNITS[hire].name} vs ${UNITS[veteran].name} Lv.${level}: ${ratio}`)
+    const ratio = (dps(s, hire) / budget) / training
+    assert.ok(ratio >= minRatio, `${UNITS[hire].name} vs ${UNITS[veteran].name} Lv.${level}: ${ratio} < ${minRatio}`)
   }
+
+  // At a fresh hire, the newest ally takes #1 over older allies funded to the same total budget.
+  for (const [newer, older, budget] of [[15, 14, 1e18], [15, 27, 1e18], [28, 15, 1e22], [31, 30, 3e40]]) {
+    const s = freshGame(42)
+    invest(s, newer, budget)
+    invest(s, older, budget)
+    assert.ok(dps(s, newer) > dps(s, older), `${UNITS[newer].name} should beat ${UNITS[older].name} at ${budget}G`)
+  }
+
+  // Tug-of-war: a veteran hitting a breakthrough temporarily jumps ahead, until the newer ally hits its own milestone.
+  const tug = freshGame(42)
+  invest(tug, 14, 2e19) // 古竜 hits Lv.50 breakthrough
+  invest(tug, 15, 2e19) // 魔王 is still climbing toward Lv.25
+  assert.ok(dps(tug, 14) > dps(tug, 15), '古竜 Lv.50 breakthrough temporarily overtakes 魔王')
+  const retake = freshGame(42)
+  invest(retake, 14, 1e20)
+  invest(retake, 15, 1e20) // 魔王 hits Lv.25 breakthrough
+  assert.ok(dps(retake, 15) > dps(retake, 14), '魔王 Lv.25 retakes the lead')
+
+  // Evolution still lets an evolved older ally outshine an unevolved newer one.
+  const evolved = freshGame(42)
+  evolved.evolved[14] = 2
+  invest(evolved, 14, 1e18)
+  invest(evolved, 15, 1e18)
+  assert.ok(dps(evolved, 14) > dps(evolved, 15), 'evolved 古竜+2 outpaces unevolved 魔王 at the same budget')
 })
 
 test('only hired units and the single next hireable ally are revealed; others stay hidden silhouettes', () => {

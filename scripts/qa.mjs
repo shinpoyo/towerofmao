@@ -222,13 +222,10 @@ async function exercise(browser, tag, touch) {
     assert.equal(await page.locator('#summon').getAttribute('aria-disabled'), 'true', 'summon locks at cap')
     const call = await page.locator('#summon').boundingBox()
     const center = [call.x + call.width / 2, call.y + call.height / 2]
-    // On a busy machine a slime may retire right before the press, which then fills its place.
-    for (let n = 0; n < 4 && !(await text('#notice')).includes('召喚レベルがたりません'); n++) {
-      if (touch) await page.touchscreen.tap(...center)
-      else await page.mouse.click(...center)
-    }
+    if (touch) await page.touchscreen.tap(...center)
+    else await page.mouse.click(...center)
     assert.ok(Number(await text('#summoned')) <= 5, 'locked tap cannot exceed cap')
-    assert.ok((await text('#notice')).includes('召喚レベルがたりません'), 'shows cap warning on locked press')
+    assert.equal(await page.locator('#notice').isVisible(), false, 'locked tap shows no summon-level warning banner')
     await capture(page, name + '-locked')
     const poor = (await stored(page)).s.gold
     assert.equal(await text('#quest-count'), '受け取る', 'five slimes meet the first goal')
@@ -464,7 +461,8 @@ async function progression(browser,tag) {
   try {
     const data = play({mode:'auto',goal:100,seconds:10800,interval:15}).game.s
     assert.equal(data.floor,101)
-    data.gems=10
+    const spent = EVOLVE_COSTS[0] + EVOLVE_COSTS[1] + EVOLVE_COSTS[0] * 2
+    data.gems = Math.max(10, spent - rebirthGems(data) + 12)
     // Enough for every spell, so that no victory during the check brings another one within reach.
     data.gold=1e200
     await seed(page,data)
@@ -484,7 +482,7 @@ async function progression(browser,tag) {
     assert.equal((await stored(page)).s.rebirths,0)
     await page.tap('[data-reset]')
     await page.tap('#accept')
-    const afterRebirthGems = 8 + rebirthGems(data)
+    const afterRebirthGems = data.gems - 2 + rebirthGems(data)
     assert.equal((await stored(page)).s.gems,afterRebirthGems)
     await page.locator('#rebirth-fx').waitFor({state:'visible'})
     await capture(page,tag+'rebirth-fx')
@@ -501,7 +499,6 @@ async function progression(browser,tag) {
     await page.tap('#evolve')
     await page.tap('[data-evolve="0"]')
     await page.tap('#evolve')
-    const spent = EVOLVE_COSTS[0] + EVOLVE_COSTS[1] + EVOLVE_COSTS[0] * 2
     assert.deepEqual((await stored(page)).s.evolved.slice(0,3),[1,2,0],'the slime costs twice as much')
     assert.equal((await stored(page)).s.gems,afterRebirthGems-spent)
     assert.equal(await page.getAttribute('#evolve','aria-disabled'),'true')

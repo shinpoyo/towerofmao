@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Game } from '../src/game.ts'
 import { RETURNING, guided, tasks } from '../src/goals.ts'
 import {
-  EVOLVE_COSTS, LATE_EVOLVE_STEP, LEVEL_CAP, STAGES, STAGE_MULT, STONE_TO_GEMS, UNITS, bondPower, enemyLife, evolveCost,
+  EVOLVE_COSTS, LATE_EVOLVE_STEP, LEVEL_CAP, STAGES, STAGE_CAP, STAGE_MULT, STONE_TO_GEMS, UNITS, bondPower, enemyLife, evolveCost,
   formation, freshGame, isKnownUnit, rebirthGems, stagePower, unitCost, unitName, unitPower,
 } from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
@@ -60,10 +60,10 @@ test('stages past the fifth scale quadratically in gems and add a tenth, staying
   }
   assert.equal(g.s.gems, 0)
   assert.ok(Math.abs(stagePower(g.s.evolved[1]) - fifth * 5) < 1e-9)
-  g.s.evolved.fill(1e6 - 1)
+  g.s.evolved.fill(STAGE_CAP - 1)
   g.s.met.fill(1)
   for (const i of UNITS.keys()) assert.ok(Number.isSafeInteger(evolveCost(g.s, i)))
-  g.s.evolved.fill(1e6)
+  g.s.evolved.fill(STAGE_CAP)
   assert.equal(evolveCost(g.s, 1), 0)
   g.s.relics.fill(250)
   g.s.blessings.fill(100)
