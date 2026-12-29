@@ -4,13 +4,15 @@ import type { Art } from './sprites.ts'
 import { CHAPTERS, found, readable } from './book.ts'
 import type { Page } from './book.ts'
 import type { ChestReward, Game } from './game.ts'
+import { discovery, evolution, relicCrest, runLoot } from './rewards.ts'
+import type { Rebirth } from './rewards.ts'
 import { DAILY } from './goals.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
   CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
   REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, STAR_BONUS_PCT, offlinePercent, offlineReward, rebirthChests,
-  relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, WORLD_NAMES,
+  relicFloor, relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, WORLD_NAMES,
   bondPower, canBefriend, canEvolve, canHire, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, maxDemons,
   milestoneAt, movement, nextMilestone, pace, rebirthBonus, rebirthGems, rebirthStars, recordName,
   relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, startingGold, swings, timeText, unitName,
@@ -44,7 +46,7 @@ interface Hooks {
   canSave: () => boolean
   chestOpened: () => void
   chestShake: () => void
-  chestFanfare: (first: boolean) => void
+  chestFanfare: (first: boolean, discovery: boolean) => void
 }
 
 const sparksMarkup = Array.from({ length: 16 }, (_, i) => {
@@ -321,15 +323,14 @@ export class Dialogs {
   }
 
   // Gems make a chosen unit stronger for good. The dialog stays open while the player decides how far to go.
-  evolve(index?: number, chests?: number) {
+  evolve(index?: number, reward?: Rebirth, unlocked = '') {
     const game = this.hooks.game(), s = game.s
     const met = shopOrder(s).filter(i => s.met[i])
     // The one that has come furthest is the player's favourite. Until there is one, the bat makes the case.
     const favorite = met.reduce((best, i) => s.evolved[i] > s.evolved[best] ? i : best, 1)
     let chosen = index ?? favorite
     this.show(`${icon(3)}進化${purse}`, `
-      ${chests !== undefined ? `<div class="run-loot">${chests ? `<span>${icon(2)}宝箱 ＋${chests}個</span>` : ''}
-        <span>${s.glow >= 0 ? icon(RELICS[s.glow].art) + RELICS[s.glow].name + ' がこの周だけ2倍' : '最初に開けた秘宝の効果が2倍'}</span></div>` : ''}
+      ${reward ? runLoot(s, reward, unlocked) : ''}
       <div class="companions evolvers">
         ${met.map(i => `<button data-evolve="${i}" class="companion"></button>`).join('')}
       </div>
@@ -337,6 +338,7 @@ export class Dialogs {
       <button id="evolve" class="raised gold wide"></button>
       <p class="fine">進化は転生後も続きます。</p>`)
     const buttons = [...this.sheet.querySelectorAll<HTMLButtonElement>('[data-evolve]')]
+    let lastRise = -Infinity
     const paint = (burst = false) => {
       setAmount(el('purse'), fmt(s.gems))
       for (const button of buttons) {
@@ -351,10 +353,11 @@ export class Dialogs {
       const power = (n: number) => '×' + Math.round(stagePower(n) * 10) / 10
       const now = portrait(sprite, stage)
       el('evolve-stage').innerHTML = `
-        <span class="evolve-look">${burst ? celebrate(now) : now}</span>${svg('chevron')}
+        ${burst ? evolution(now, stage, performance.now() - lastRise < 400) : `<span class="evolve-look">${now}</span>`}${svg('chevron')}
         <span class="evolve-look">${portrait(sprite, stage + 1)}</span>
         <strong>${stagedName(name, stage)}</strong><i></i><strong>${stagedName(name, stage + 1)}</strong>
-        <b>${power(stage)}</b><span>攻撃力</span><b class="next">${power(stage + 1)}</b>`
+        <b class="current-power">${power(stage)}</b><span>攻撃力</span><b class="next">${power(stage + 1)}</b>`
+      if (burst) lastRise = performance.now()
       const price = evolveCost(s, chosen), button = el('evolve')
       button.setAttribute('aria-disabled', String(!canEvolve(s, chosen)))
       button.innerHTML = price ? '進化させる' + gemPrice(price) : '最大まで進化'
@@ -380,8 +383,7 @@ export class Dialogs {
       if (this.sheet.open) this.sheet.close()
       return
     }
-    const more = count > 1 ? `　残り ${fmt(count)}個` : ''
-    this.show(`${icon(2)}宝箱を開ける${more}`, `
+    this.show(`${icon(2)}宝箱を開ける`, `
       <div class="chest-view">
         <button id="chest-open" class="chest-stage" aria-label="宝箱をタップして開ける">
           <span class="chest-rays" aria-hidden="true"></span>
@@ -393,46 +395,26 @@ export class Dialogs {
         <button id="chest-open-btn" class="raised gold wide">宝箱を開ける</button>
         ${count > 1 ? `<button id="chest-open-all" class="raised secondary wide">まとめて全部開ける（${fmt(count)}個）</button>` : ''}
       </div>`)
-    const triggerSingle = () => {
+    const open = (all: boolean) => {
       if (this.pending) {
         const done = this.pending
         this.clearReveal()
         done()
         return
       }
-      const reward = game.openChest()
-      if (!reward) { this.sheet.close(); return }
-      this.hooks.chestOpened()
-      const finish = () => {
-        this.hooks.chestFanfare(reward.first)
-        this.showChestReward(reward)
-      }
-      if (!this.options.motion) { finish(); return }
-      el('chest-open').classList.add('shaking')
-      el('chest-open').querySelector('.chest-hint')!.textContent = '開封中…'
-      el<HTMLButtonElement>('chest-open-btn').disabled = true
-      const allBtn = document.getElementById('chest-open-all') as HTMLButtonElement | null
-      if (allBtn) allBtn.disabled = true
-      this.hooks.chestShake()
-      this.pending = finish
-      this.revealTimer = window.setTimeout(() => {
-        this.clearReveal()
-        finish()
-      }, 280)
-    }
-    const triggerAll = () => {
-      if (this.pending) return
-      const rewards = game.openAllChests()
+      const single = all ? null : game.openChest()
+      const rewards = all ? game.openAllChests() : single ? [single] : []
       if (!rewards.length) { this.sheet.close(); return }
       this.hooks.chestOpened()
-      const hasNew = rewards.some(r => r.first)
       const finish = () => {
-        this.hooks.chestFanfare(hasNew)
-        this.showChestSummary(rewards)
+        if (single) this.showChestReward(single)
+        else this.showChestSummary(rewards)
       }
       if (!this.options.motion) { finish(); return }
-      el('chest-open').classList.add('shaking')
-      el('chest-open').querySelector('.chest-hint')!.textContent = '一斉開封中…'
+      const box = el('chest-open')
+      box.classList.add('shaking')
+      if (rewards.some(discovery)) box.classList.add('glint')
+      box.querySelector('.chest-hint')!.textContent = all ? '一斉開封中…' : '開封中…'
       el<HTMLButtonElement>('chest-open-btn').disabled = true
       const allBtn = document.getElementById('chest-open-all') as HTMLButtonElement | null
       if (allBtn) allBtn.disabled = true
@@ -443,10 +425,9 @@ export class Dialogs {
         finish()
       }, 280)
     }
-    el('chest-open').onclick = triggerSingle
-    el('chest-open-btn').onclick = triggerSingle
+    el('chest-open').onclick = el('chest-open-btn').onclick = () => open(false)
     const allBtn = document.getElementById('chest-open-all')
-    if (allBtn) allBtn.onclick = triggerAll
+    if (allBtn) allBtn.onclick = () => open(true)
   }
 
   private showChestReward(reward: ChestReward) {
@@ -455,24 +436,21 @@ export class Dialogs {
     const beforePct = relicPercent(reward.relic, reward.level - 1, game.s.glow)
     const afterPct = relicPercent(reward.relic, reward.level, game.s.glow)
     const left = game.s.chests
-    const badge = reward.first
-      ? '<span class="chest-tag new">NEW!</span>'
-      : `<span class="chest-tag">Lv.${reward.level - 1} → Lv.${reward.level}</span>`
-    this.show(`${icon(2)}秘宝を獲得！${left ? `　あと ${fmt(left)}個` : ''}`, `
+    const rare = discovery(reward)
+    this.hooks.chestFanfare(reward.first, rare)
+    const badge = reward.first ? 'NEW!' : `Lv.${reward.level - 1} → Lv.${reward.level}`
+    this.show(`${icon(2)}秘宝を獲得！`, `
       <div class="chest-view">
-        <div class="chest-stage revealed">
-          <span class="chest-rays bright" aria-hidden="true"></span>
-          <span class="chest-flash" aria-hidden="true"></span>
-          <span class="chest-sparks" aria-hidden="true">${sparksMarkup}</span>
-          <span class="relic-drop">${icon(relic.art, 'relic-img')}</span>
-          ${badge}
+        <div class="chest-stage revealed${rare ? ' discovery' : ''}">
+          ${rare ? relicCrest(reward.relic) : `<span class="chest-rays bright" aria-hidden="true"></span>${celebrate(icon(relic.art, 'relic-img'))}`}
+          <span class="chest-tag${reward.first ? ' new' : ''}">${relicFloor(reward.relic) ? '<small>深層秘宝</small>' : ''}${badge}</span>
           <strong class="chest-name">${relic.name}${game.s.glow === reward.relic ? '　×2' : ''}</strong>
-          <span class="chest-effect">${relic.effect} <b>${relic.sign}${beforePct}% → ${relic.sign}${afterPct}%</b></span>
+          <span class="chest-effect">${relic.effect} <b>${reward.first ? '' : relic.sign + beforePct + '% → '}${relic.sign}${afterPct}%</b></span>
         </div>
         ${left > 0
           ? `<button id="chest-next" class="raised gold wide">次の宝箱を開ける（残り ${fmt(left)}個）</button>
              <div class="button-pair">
-               <button id="chest-open-all" class="raised secondary">残り全部開ける</button>
+               <button id="chest-open-all" class="raised secondary">全部開ける</button>
                <button id="chest-done" class="raised secondary">あとで開ける</button>
              </div>`
           : `<button id="chest-done" class="raised gold wide">塔へ戻る</button>`}
@@ -485,7 +463,6 @@ export class Dialogs {
         const rewards = game.openAllChests()
         if (!rewards.length) { this.sheet.close(); return }
         this.hooks.chestOpened()
-        this.hooks.chestFanfare(rewards.some(r => r.first))
         this.showChestSummary(rewards)
       }
     }
@@ -503,18 +480,25 @@ export class Dialogs {
         grouped.set(r.relic, { relic: r.relic, added: 1, level: r.level, first: r.first })
       }
     }
-    const items = [...grouped.values()]
+    // One reveal per batch. Bring the discoveries to the top, deepest first.
+    const priority = (item: Pick<ChestReward, 'relic' | 'first'>) => item.first ? relicFloor(item.relic) : 0
+    const items = [...grouped.values()].sort((a, b) => priority(b) - priority(a))
+    const rare = items.filter(discovery)
+    this.hooks.chestFanfare(items.some(item => item.first), rare.length > 0)
     this.show(`${icon(2)}宝箱 ${fmt(rewards.length)}個を開封！`, `
       <div class="chest-view">
-        <div class="chest-banner-burst">
+        ${rare.length ? `<div class="chest-banner-burst discovery">
+          ${relicCrest(rare[0].relic)}
+          <strong class="chest-name">深層秘宝を${rare.length > 1 ? rare.length + '種' : ''}発見！</strong>
+        </div>` : `<div class="chest-banner-burst">
           <span class="chest-flash" aria-hidden="true"></span>
           <span class="chest-sparks" aria-hidden="true">${sparksMarkup}</span>
           <p class="chest-summary-lead">獲得した秘宝がすべて反映されました</p>
-        </div>
+        </div>`}
         <div class="chest-loot-grid">
           ${items.map((item, idx) => {
             const relic = RELICS[item.relic]
-            return `<div class="chest-loot-item" style="--stagger:${Math.min(280, idx * 35)}ms">
+            return `<div class="chest-loot-item${discovery(item) ? ' discovered' : ''}" style="--stagger:${Math.min(280, idx * 35)}ms">
               ${icon(relic.art)}
               <span>
                 <b>${relic.name}</b>

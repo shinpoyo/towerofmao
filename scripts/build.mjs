@@ -38,15 +38,15 @@ async function prepare() {
 let staticFiles
 export async function bundle() {
   staticFiles ??= prepare()
-  const [base, css, progression, js, assets] = await Promise.all([
-    text('src/shell.html'), text('src/style.css'), text('src/progression.css'),
+  const [base, css, progression, rewards, js, assets] = await Promise.all([
+    text('src/shell.html'), text('src/style.css'), text('src/progression.css'), text('src/rewards.css'),
     build({
       entryPoints: ['src/main.ts'], target: 'es2020', format: 'iife', bundle: true, write: false,
       minify: true, legalComments: 'none', charset: 'utf8',
     }), staticFiles,
   ])
   const styles = css.replace('TWILIGHT_URL', assets.twilight).replace('AURORA_URL', assets.aurora).replace('DAWN_URL', assets.dawn)
-  const content = base.replace('/* STYLES */', () => [assets.fontCss, styles, progression].join('\n'))
+  const content = base.replace('/* STYLES */', () => [assets.fontCss, styles, progression, rewards].join('\n'))
     .replace('ATLAS_URL', data('image/webp', assets.atlas.image))
     .replace('/* SCRIPTS */', () => `const SPRITE_RECTS=${JSON.stringify(assets.atlas.rects)},MUSIC='${assets.music}';\n` + js.outputFiles[0].text)
     .replace('<!-- LICENSES -->', () => `<!-- ${assets.licenses.replaceAll('--','—')} -->`)

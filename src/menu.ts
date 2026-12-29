@@ -334,8 +334,18 @@ export class Menu {
     el('more').hidden = this.rows.scrollTop + this.rows.clientHeight + 6 >= this.rows.scrollHeight
   }
 
+  // Only the first successful purchase of a hold gives the number a little kick.
+  private markLevel(button: HTMLElement) {
+    if (document.body.classList.contains('reduced')) return
+    const label = button.closest('.row')?.querySelector('.level')
+    if (!label || label.getAnimations().length) return
+    label.animate([{ transform: 'translateY(-2px) scale(1.12)' }, { transform: 'none' }],
+      { duration: 180, easing: 'cubic-bezier(.23,1,.32,1)' })
+  }
+
   // Buys a level of a unit or a spell. Returns whether holding the button should go on to the next one.
-  private order({ train, learn }: DOMStringMap, quiet = false) {
+  private order(button: HTMLElement, quiet = false) {
+    const { train, learn } = button.dataset
     const game = this.game(), s = game.s
     const i = Number(train ?? learn)
     if (train !== undefined && !canHire(s, i)) {
@@ -344,7 +354,10 @@ export class Menu {
     }
     if (train !== undefined && !isKnownUnit(s, i)) return false
     const joining = train !== undefined && !s.levels[i]
-    if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) return !joining
+    if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) {
+      if (!quiet) this.markLevel(button)
+      return !joining
+    }
     const price = train !== undefined ? quote(s, i, this.batch).price : s.magic[i] < MAGIC[i].cap ? spellCost(s, i) : 0
     if (!quiet) this.hooks.notify(price ? 'ゴールドが足りません' : '最高レベルです')
     return price > 0
@@ -357,7 +370,7 @@ export class Menu {
     const button = (e.target as Element).closest<HTMLElement>('[data-train],[data-learn]')
     if (!button || !e.isPrimary || e.button !== 0) return
     const repeat = () => {
-      const more = this.order(button.dataset, this.ordered)
+      const more = this.order(button, this.ordered)
       this.ordered = true
       this.update()
       this.holding = more ? window.setTimeout(repeat, 90) : 0
@@ -393,14 +406,15 @@ export class Menu {
         this.hooks.inspect(i)
       }
     } else if (d.train !== undefined || d.learn !== undefined) {
-      this.order(d)
+      this.order(node)
     } else if (d.contract !== undefined) {
       this.hooks.click()
       this.contractBatch = BATCHES[Number(d.contract)]
     } else if (d.bless !== undefined) {
       const i = Number(d.bless)
       const { price } = contractQuote(s, i, this.contractBatch)
-      if (!game.bless(i, this.contractBatch)) this.hooks.notify(price ? '魔晶石が足りません' : '最高レベルです')
+      if (game.bless(i, this.contractBatch)) this.markLevel(node)
+      else this.hooks.notify(price ? '魔晶石が足りません' : '最高レベルです')
     } else if (d.quest !== undefined) {
       const task = game.claim(Number(d.quest))
       if (task) this.hooks.reward(node, task.prize, task.amount)

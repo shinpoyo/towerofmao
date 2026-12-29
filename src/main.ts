@@ -67,7 +67,7 @@ async function boot() {
     reincarnate: () => game.rebirth(), canSave: () => storageReady,
     chestOpened: () => { save(); renderHud() },
     chestShake: () => sound.chestShake(),
-    chestFanfare: first => sound.chestOpen(first),
+    chestFanfare: (first, discovery) => sound.chestOpen(first, discovery),
   })
   const menu = new Menu(() => game, art, !options.panel, {
     notify: toast, inspect: i => sheet.inspect(i), rebirth: () => sheet.confirmRebirth(), click: () => sound.click(),
@@ -313,15 +313,12 @@ async function boot() {
         lockedUntil = 0
         menu.restart()
         const unlocked = UNLOCKS.filter(u => u.stars > s.stars - event.stars && u.stars <= s.stars)
-        notice(3, `${event.climbed ? '第' + s.tower + '塔へ' : '転生！'}　★ +${event.stars}　魔晶石 +${fmt(event.gems)}`, 2200)
-        if (unlocked.length) {
-          const names = unlocked.slice(0, 2).map(u => u.name).join('・')
-          toast(names + (unlocked.length > 2 ? ` ほか${unlocked.length - 2}体` : '') + ' を解放！')
-          menu.badge(3)
-        }
+        el('notice').hidden = true
+        const names = unlocked.slice(0, 2).map(u => u.name).join('・')
+        if (unlocked.length) menu.badge(3)
         save()
         // Offer to spend the new gems on an evolution before the next climb begins.
-        sheet.evolve(undefined, event.chests)
+        sheet.evolve(undefined, event, names + (unlocked.length > 2 ? ` ほか${unlocked.length - 2}体` : ''))
         break
       }
       case 'evolve': save(); break

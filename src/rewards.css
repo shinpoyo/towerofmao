@@ -1,0 +1,234 @@
+/* A small shower of pixel stars. All effects are local to the picture, never over the controls. */
+.stardust {
+  position: absolute; inset: 0; pointer-events: none; color: var(--tint);
+  --at: 0ms; --reach: 120px; --height: 68px;
+}
+.stardust i {
+  position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: currentColor;
+  opacity: 0; animation: scatter 580ms cubic-bezier(.12,.69,.21,1) calc(var(--at) + var(--lag));
+}
+.stardust i:nth-child(odd) { color: #fffbe0; }
+.stardust i:nth-child(3n+1) {
+  box-shadow: 0 -4px, 0 4px, -4px 0, 4px 0, 0 0 10px 2px var(--tint);
+}
+.stardust::before, .stardust::after {
+  content: ''; position: absolute; inset: -3%; opacity: 0; border-radius: 50%;
+  animation: nova 380ms var(--ease) var(--at);
+}
+.stardust::before { background: radial-gradient(closest-side, #fffee5, var(--tint) 48%, transparent); }
+.stardust::after { border: 2px solid; box-shadow: 0 0 9px, inset 0 0 9px; }
+@keyframes scatter {
+  0% { opacity: 0; }
+  14%, 56% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(var(--x) * var(--reach)), calc(var(--y) * var(--height))) scale(.55); }
+}
+@keyframes nova {
+  0% { opacity: .85; transform: scale(.8); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+
+/* Rebirth. The blue flame contracts, then the star, gem and chest land in sequence. */
+.run-loot {
+  position: relative; margin-bottom: 10px; overflow: hidden; text-align: center;
+  background: linear-gradient(115deg, #154764, #35275c 56%, #251a42);
+  box-shadow: inset 0 0 0 2px #17152d; border: 2px solid #83dfea; border-radius: 6px;
+  text-shadow: 1px 2px #151731; font-size: 14px;
+}
+.run-head {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 7px 8px;
+  background: radial-gradient(ellipse at 40% 140%, #57f8ff55, transparent 70%); line-height: 1.15;
+}
+.run-head::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent 28%, #beffff54 48%, #fff8c233 50%, transparent 70%);
+  opacity: 0; animation: sweep 560ms ease-out 145ms;
+}
+@keyframes sweep {
+  from { transform: translateX(-60%) skewX(-23deg); opacity: 0; }
+  32% { opacity: 1; }
+  to { transform: translateX(70%) skewX(-23deg); opacity: 0; }
+}
+.run-head > div, .run-unlock { position: relative; }
+.run-head strong {
+  display: block; font-size: 21px; font-weight: bold; letter-spacing: .1em; color: #fff3be;
+  animation: prize-land 300ms var(--ease) 130ms both;
+}
+.vortex {
+  --tint: #68fcff; position: relative; flex: none; width: 58px; height: 58px;
+  display: grid; place-items: center; border-radius: 50%; background: radial-gradient(#90fff5, #2acfee4a 50%, transparent 70%);
+}
+.vortex .stardust { --reach: 96px; --height: 46px; --at: 150ms; }
+.vortex::before, .relic-crest::before {
+  content: ''; position: absolute; inset: -65%; pointer-events: none;
+  background: repeating-conic-gradient(from 8deg, var(--tint) 0deg 6deg, transparent 6deg 20deg);
+  mask-image: radial-gradient(closest-side, #0008 12%, transparent 95%);
+  animation: fan 720ms var(--ease);
+}
+.vortex img {
+  position: relative; width: 100%; height: 100%; image-rendering: pixelated;
+  filter: drop-shadow(0 2px 3px #082048); animation: reborn 500ms ease-out;
+}
+@keyframes reborn {
+  0% { transform: rotate(-135deg); }
+  24% { transform: scale(.76) rotate(-70deg); }
+  44% { transform: scale(1.25) rotate(8deg); }
+  100% { transform: none; }
+}
+.run-prizes { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 4px; flex-wrap: wrap; }
+.run-prizes b {
+  display: flex; align-items: center; gap: 3px; font: 26px/1 var(--num); color: #ffde78;
+  animation: prize-land 280ms var(--ease) 160ms both;
+}
+.run-prizes b:nth-child(2) { color: #f1c8ff; animation-delay: 220ms; }
+.run-prizes b:nth-child(3) { animation-delay: 270ms; }
+.run-prizes img, .run-glow img { width: 23px; height: 23px; image-rendering: pixelated; }
+.run-unlock { color: #afffe5; padding: 0 5px 4px; animation: chest-fade 240ms var(--ease) 320ms both; }
+.run-glow {
+  background: #110e28aa; color: #ffe49e; padding: 4px; display: flex; align-items: center; justify-content: center; gap: 5px;
+}
+@keyframes prize-land {
+  0% { opacity: .3; transform: translateY(7px) scale(.93); }
+  52% { opacity: 1; transform: translateY(-2px) scale(1.12); }
+  100% { transform: none; }
+}
+
+/* The stage colour and the new multiplier burst from the upgraded unit, on the left. */
+.risen .stardust { --at: 85ms; --reach: 78px; --height: 59px; }
+.risen .stardust::after { inset: 74% 2% 8%; animation-name: pulse-ring; }
+.risen::before {
+  content: ''; position: absolute; inset: 0 -9% 12%; opacity: 0;
+  background: repeating-linear-gradient(90deg, var(--tint) 0 3px, transparent 3px 12px, var(--tint) 12px 17px, transparent 17px 26px);
+  mask-image: linear-gradient(transparent, #000 80%, transparent); animation: lift 380ms ease-out 55ms;
+}
+@keyframes lift {
+  0% { transform: translateY(18%) scaleY(.45); }
+  26% { opacity: .62; }
+  100% { transform: translateY(-36%); opacity: 0; }
+}
+@keyframes pulse-ring {
+  0% { transform: scale(.72); opacity: 0; }
+  22% { opacity: 1; }
+  100% { transform: scale(1.63,1.5); opacity: 0; }
+}
+.risen img { position: relative; animation: ascend 360ms ease-out; }
+.risen ~ .current-power { animation: power-up 480ms ease-out; }
+.risen ~ strong:first-of-type .stage { animation: prize-land 260ms var(--ease) 90ms both; }
+.quick-rise::before { content: none; }
+.quick-rise img, .quick-rise ~ .current-power, .quick-rise ~ strong:first-of-type .stage {
+  animation: tap-up 160ms var(--ease);
+}
+@keyframes ascend {
+  0% { transform: translateY(2px) scale(1.06,.9); }
+  30% { transform: translateY(-6px) scale(1.14); }
+  66% { transform: translateY(1px) scale(1.04,.96); }
+  100% { transform: none; }
+}
+@keyframes power-up {
+  0% { transform: translateY(2px); }
+  25% { transform: translateY(-2px) scale(1.24); color: #ffffdb; }
+  63% { transform: scale(1.09); color: #9effc7; }
+  100% { transform: none; }
+}
+@keyframes tap-up {
+  25% { transform: translateY(-2px) scale(1.08); }
+}
+
+/* The lock gives a hint during the usual shake. No extra wait before the result or the next box. */
+.glint .chest-box::after {
+  content: ''; position: absolute; width: 210px; height: 4px; background: #fffac6;
+  box-shadow: 0 0 8px 2px #ffc258, 0 0 28px 7px #ffb538; animation: unlock 280ms ease-out both;
+}
+@keyframes unlock {
+  0%, 28% { transform: scaleX(.05); opacity: 0; }
+  84% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scale(1.15,2); opacity: .65; }
+}
+.discovery {
+  background: radial-gradient(ellipse at 50% 26%, #ac5c40, #54265d 41%, #251436 78%);
+  border: 2px solid #ffd87b; box-shadow: inset 0 0 0 2px #602d45, inset 0 0 20px #ff984633;
+}
+.relic-crest {
+  --tint: #ffd454; position: relative; display: grid; place-items: center;
+  width: 92px; height: 92px; isolation: isolate; pointer-events: none;
+}
+.relic-crest::before { inset: -110%; }
+.relic-crest .stardust { --reach: 155px; --height: 84px; }
+.relic-crest svg {
+  position: absolute; width: 82%; height: 68%; right: 84%; top: 23%;
+  animation: unfurl 450ms var(--ease) both;
+}
+.relic-crest svg + svg { left: 84%; scale: -1 1; }
+.relic-crest img { position: relative; width: 100%; height: 100%; animation: treasure 470ms var(--ease); }
+@keyframes fan {
+  from { transform: rotate(-24deg) scale(.8); }
+  to { transform: none; }
+}
+@keyframes unfurl {
+  0% { transform: translate(54%, 12%) rotate(-20deg) scale(.65); opacity: 0; }
+  45% { transform: translate(-5%, -8%) rotate(6deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes treasure {
+  0% { transform: translateY(14px) scale(.9); }
+  40% { transform: translateY(-4px) scale(1.16); }
+  100% { transform: none; }
+}
+.chest-tag small { font: 700 13px/1 var(--font); margin-right: 7px; vertical-align: 1px; }
+.chest-effect b { white-space: nowrap; }
+.discovery .chest-tag {
+  border-radius: 3px; background: linear-gradient(#fff1a6 0 46%,#ffc657 46%); border-color: #fff4bc;
+  color: #60203b; box-shadow: 0 2px #8f4032, 0 0 14px #ffbb4566;
+}
+.discovery .chest-name { color: #fff0a9; font-weight: bold; letter-spacing: .08em; }
+.chest-banner-burst.discovery { display: grid; justify-items: center; gap: 3px; line-height: 1.25; }
+.chest-banner-burst .relic-crest { width: 64px; height: 64px; }
+.chest-banner-burst .chest-name { font-size: 17px; }
+.chest-loot-item.discovered { background: linear-gradient(115deg,#633452,#392645); border-color: #ffcd72; }
+.discovered b { color: #ffe5a1; }
+
+/* Scroll the list, keeping the best find and the exit in view. */
+#dialog-body:has(.chest-loot-grid) { display: flex; flex-direction: column; }
+.chest-view:has(.chest-loot-grid) { display: grid; min-height: 0; grid-template-rows: auto minmax(0,1fr) auto; }
+.chest-loot-grid { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.chest-view .button-pair { width: 100%; margin-top: 0; }
+@media (max-width: 374px) {
+  .chest-view .wide { font-size: 14px; }
+  .chest-view .button-pair button { font-size: 13px; }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  #sheet:has(.chest-view) { width: min(680px,94%); max-width: none; }
+  #dialog-body:has(.chest-view) { padding: 9px 12px 11px; }
+  .chest-view { display: grid; grid-template-columns: 1.15fr 1fr; gap: 8px 12px; }
+  .chest-view .wide { margin-top: 0; font-size: 14px; }
+  .chest-view .button-pair { gap: 4px; }
+  .chest-view .button-pair button { font-size: 13px; }
+  .chest-stage { grid-area: 1 / 1 / 4 / 2; min-height: 164px; padding: 6px; gap: 4px; }
+  .revealed { grid-row: 1 / 3; }
+  .chest-stage .relic-crest, .chest-stage .relic-drop img { width: 70px; height: 70px; }
+  .chest-name { font-size: 18px; line-height: 1.2; }
+  .chest-effect { font-size: 12px; line-height: 1.2; }
+  .chest-effect b { font-size: 17px; }
+  .chest-view:has(.chest-loot-grid) { grid-template-columns: 1fr 1.15fr; grid-template-rows: minmax(0,1fr) auto; }
+  .chest-loot-grid { grid-area: 1 / 2 / 3 / 3; grid-template-columns: 1fr; }
+}
+
+/* Give the roster its own scroll area on short screens. The rewards and purchase stay put. */
+#dialog-body:has(.run-loot) > .evolvers { flex: 0 1 auto; min-height: 58px; overflow-y: auto; overscroll-behavior: contain; }
+@media (max-height: 680px), (max-width: 374px) {
+  .run-head { padding: 5px; gap: 8px; }
+  .vortex { width: 46px; height: 46px; }
+  .run-head strong { font-size: 17px; }
+  .run-prizes { gap: 7px; }
+  .run-prizes b { font-size: 21px; }
+  .run-prizes img, .run-glow img { width: 19px; height: 19px; }
+  .run-loot { font-size: 12px; }
+  .run-loot ~ .evolve-stage { --look: 66px; padding-block: 6px; }
+  .run-loot ~ .fine { display: none; }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  #dialog-body:has(.run-loot) { grid-template-rows: auto 1fr auto; }
+  .run-loot { grid-area: 1 / 1; margin: 0; }
+  #dialog-body:has(.run-loot) > .evolvers { grid-area: 2 / 1 / 4 / 2; max-height: calc(88dvh - 209px); }
+  .run-loot ~ .evolve-stage { grid-area: 1 / 2 / 3 / 3; --look: clamp(52px,100dvh - 268px,92px); }
+  .run-loot ~ #evolve { grid-area: 3 / 2; }
+}

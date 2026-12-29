@@ -12,6 +12,7 @@ export class Sound {
   private lastSpawn = 0
   private lastDeny = 0
   private lastClick = 0
+  private lastEvolution = -Infinity
   private unlocked = false
 
   constructor(options: Options) {
@@ -38,7 +39,7 @@ export class Sound {
     } else this.music?.pause()
   }
 
-  private effect(from: number, to: number, length: number, gain: number, type: OscillatorType = 'sine', delay = 0) {
+  private effect(from: number, to: number, length: number, gain: number, type: OscillatorType = 'sine', delay = 0, swell = 0) {
     const ctx = this.context
     if (!this.options.sound || !ctx || document.hidden || ctx.state !== 'running') return
     const osc = ctx.createOscillator()
@@ -48,7 +49,8 @@ export class Sound {
     osc.frequency.setValueAtTime(from, start)
     osc.frequency.exponentialRampToValueAtTime(to, start + length)
     volume.gain.setValueAtTime(0.0001, start)
-    volume.gain.exponentialRampToValueAtTime(gain, start + 0.007)
+    if (swell) volume.gain.linearRampToValueAtTime(gain, start + swell)
+    else volume.gain.exponentialRampToValueAtTime(gain, start + 0.007)
     volume.gain.exponentialRampToValueAtTime(0.0001, start + length)
     osc.connect(volume)
     volume.connect(ctx.destination)
@@ -95,7 +97,32 @@ export class Sound {
     this.effect(1318, 1318, 0.3, 0.05, 'sine', 0.14)
   }
 
-  private evolve() {
+  // The inward swell breaks as the stars come out.
+  private rebirth() {
+    this.effect(104, 660, 0.17, 0.047, 'triangle', 0, 0.134)
+    this.effect(230, 68, 0.32, 0.062, 'triangle', 0.16)
+    this.effect(533, 523, 0.72, 0.05, 'sine', 0.16)
+    this.effect(1046, 1053, 0.58, 0.033, 'sine', 0.176)
+    this.effect(1568, 1590, 0.51, 0.024, 'sine', 0.246)
+  }
+
+  private evolve(t: number, stage: number) {
+    const gap = t - this.lastEvolution
+    if (gap < 65) return
+    this.lastEvolution = t
+    const pitch = 620 + 56 * Math.min(stage, 5)
+    // Rapid purchases keep the tactile tick without stacking the bright tails.
+    if (gap < 400) {
+      this.effect(pitch, pitch * 1.5, 0.105, 0.036, 'triangle')
+      return
+    }
+    this.effect(310, pitch, 0.124, 0.046, 'triangle', 0, 0.055)
+    this.effect(248, 120, 0.14, 0.044, 'triangle', 0.10)
+    this.effect(pitch, pitch, 0.30, 0.046, 'sine', 0.10)
+    this.effect(pitch * 2, pitch * 2.04, 0.25, 0.025, 'sine', 0.127)
+  }
+
+  private befriend() {
     this.effect(196, 1175, 0.42, 0.055, 'triangle', 0)
     this.effect(784, 784, 0.4, 0.05, 'triangle', 0.3)
     this.effect(988, 988, 0.4, 0.045, 'triangle', 0.34)
@@ -118,7 +145,17 @@ export class Sound {
     this.effect(990, 1320, 0.16, 0.052, 'sine', 0.055)
   }
 
-  chestOpen(first: boolean) {
+  chestOpen(first: boolean, discovery = false) {
+    if (discovery) {
+      // A glass strike with a pair of close overtones and two lighter reflections.
+      this.effect(365, 175, 0.18, 0.04, 'triangle')
+      this.effect(887, 880, 0.76, 0.053)
+      this.effect(1754, 1760, 0.49, 0.024)
+      this.effect(1767, 1763, 0.43, 0.017)
+      this.effect(2220, 2200, 0.35, 0.019, 'sine', 0.094)
+      this.effect(2640, 2630, 0.42, 0.014, 'sine', 0.182)
+      return
+    }
     this.effect(523, 523, 0.26, 0.05, 'triangle', 0)
     this.effect(659, 659, 0.28, 0.048, 'triangle', 0.04)
     this.effect(784, 784, 0.34, 0.052, 'triangle', 0.08)
@@ -158,13 +195,15 @@ export class Sound {
       case 'raid': if (e.won) this.breakthrough(); else this.threat(); break
       case 'record': this.breakthrough(); break
       case 'goal': case 'trophy': this.goal(); break
-      case 'evolve': case 'befriend': this.evolve(); break
+      case 'evolve': this.evolve(t, e.stage); break
+      case 'befriend': this.befriend(); break
       case 'upgrade': this.effect(490, 935, 0.14, 0.048, 'triangle'); break
       case 'recruit': case 'blessing': case 'familiar': this.effect(250, 1220, 0.36, 0.065, 'triangle'); break
       case 'floor':
         if (e.chest) this.chestGet()
         break
-      case 'spell': case 'rebirth': this.effect(98, 1150, 0.65, 0.07, 'triangle'); break
+      case 'rebirth': this.rebirth(); break
+      case 'spell': this.effect(98, 1150, 0.65, 0.07, 'triangle'); break
     }
   }
 }

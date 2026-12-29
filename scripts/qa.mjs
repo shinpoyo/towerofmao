@@ -1161,6 +1161,8 @@ async function hints(browser,tag,touch) {
   const cdp = touch && browser.browserType() === chromium && await page.context().newCDPSession(page)
   const finger = async (sel,time) => {
     if (cdp) {
+      // The spell moves with the drawer. Read its final position before sending coordinates.
+      await settled(page)
       const box = await page.locator(sel).boundingBox()
       await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]})
       await sleep(time)
@@ -1437,6 +1439,74 @@ async function treasures(browser,tag,touch) {
   } finally { await page.close() }
 }
 
+async function celebrations(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const fixture = level(201,{gems:100,chests:4,met:UNITS.map((_,i)=>Number(i<15)),relics:RELICS.map((_,i)=>Number(i<DEEP.flag))})
+  const rebirth = async () => {
+    await press('#tab-3')
+    await press('[data-reset]')
+    await press('#accept')
+    assert.match(await page.innerText('.run-loot'),/転生成功/)
+    assert.deepEqual(await page.locator('.run-prizes b').allTextContents(),['★+40','+'+rebirthGems(fixture),'+1'])
+  }
+  try {
+    await seed(page,fixture)
+    await rebirth()
+    await capture(page,name+'run-loot')
+    const position = await page.locator('#evolve').boundingBox()
+    const taps = await page.locator('#evolve').evaluate(button => {
+      button.click()
+      const first = !!document.querySelector('.risen .stardust')
+      button.click()
+      return [first,!!document.querySelector('.quick-rise'),!!document.querySelector('.risen .stardust')]
+    })
+    assert.deepEqual(taps,[true,true,false],'fast repeats upgrade immediately without stacking bursts')
+    assert.equal((await stored(page)).s.evolved[1],2)
+    assert.deepEqual(await page.locator('#evolve').boundingBox(),position,'the next upgrade stays under the finger')
+    await press('#close')
+    await press('#chest-fab')
+    const skip = await page.locator('#chest-open').evaluate(box => {
+      box.click()
+      const glint = box.classList.contains('glint')
+      box.click()
+      return glint
+    })
+    assert.ok(skip)
+    assert.equal((await stored(page)).s.chests,4,'skipping the shake spends only one chest')
+    assert.equal(await page.textContent('.discovery .chest-name'),RELICS[DEEP.flag].name)
+    await press('#chest-open-all')
+    await capture(page,name+'discoveries')
+    assert.equal(await page.locator('.relic-crest').count(),1,'one celebration for all discoveries')
+    assert.equal(await page.locator('.discovered').count(),3)
+    assert.equal(await page.textContent('.chest-loot-item:first-child b'),RELICS[DEEP.hammer].name)
+    assert.equal((await stored(page)).s.chests,0)
+
+    // At the summit no attacks can consume the roll for the second flag.
+    await seed(page,level(SUMMIT,{best:SUMMIT,hp:0,summit:true,seed:1150,chests:1,relics:RELICS.map(()=>1)}))
+    await press('#chest-fab')
+    await press('#chest-open-btn')
+    await page.waitForSelector('#chest-done')
+    assert.equal(await page.textContent('.chest-name'),RELICS[DEEP.flag].name)
+    assert.match(await page.textContent('.chest-tag'),/Lv.1 → Lv.2/)
+    assert.equal(await page.locator('.discovery').count(),0)
+
+    await seed(page,fixture,0,{...newOptions(),motion:false,sound:false})
+    await rebirth()
+    await press('#evolve')
+    const still = () => page.locator('#sheet').evaluate(d => d.getAnimations({subtree:true}).length === 0)
+    assert.ok(await still())
+    await press('#close')
+    await press('#chest-fab')
+    await press('#chest-open-all')
+    assert.equal(await page.locator('.discovery').count(),1,'results are immediate even with motion off')
+    assert.equal(await page.locator('.discovered').count(),4)
+    assert.ok(await still())
+    console.log('✓',name,'rebirth, quick evolution, discovery, skip, repeats, bulk and motion off')
+  } finally { await page.close() }
+}
+
 async function skyRoute(browser,tag) {
   const page=await fresh(browser,320,568,true)
   try {
@@ -1520,7 +1590,7 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,calm].filter(wanted)) {
+    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,celebrations,calm].filter(wanted)) {
       await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
     if (engine===chromium) await Promise.all([holds,progression,sizes,library,skyRoute].filter(wanted).map(flow => flow(browser,label)))
