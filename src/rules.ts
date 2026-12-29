@@ -48,9 +48,8 @@ export function nextHireable(s: Progress) {
 }
 
 // Only hired units and the single next hireable ally reveal their identity and stats.
-// An ally that has evolved keeps its place in the player's plans through every rebirth.
 export function isKnownUnit(s: Progress, i: number) {
-  return s.levels[i] > 0 || s.evolved[i] > 0 || i === nextHireable(s)
+  return s.levels[i] > 0 || i === nextHireable(s)
 }
 
 // Evolution lasts through every rebirth and shares gems with permanent contracts. Each of the first five stages
