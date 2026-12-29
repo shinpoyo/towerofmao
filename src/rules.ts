@@ -1,38 +1,38 @@
 // Balancing tables and display values live together so the shop quotes the combat values.
 export const UNITS = [
-  { name: 'スライム',     sprite: 1,  hire: 0,      baseCost: 12,     attack: 7,       interval: 0.82, cycle: 0,   swings: 4 },
-  { name: 'コウモリ',     sprite: 2,  hire: 0,      baseCost: 12,     attack: 5,       interval: 0.91, cycle: 3.2, swings: 5 },
-  { name: 'ゴブリン',     sprite: 4,  hire: 60,     baseCost: 26,     attack: 16,      interval: 0.59, cycle: 3.5, swings: 6 },
-  { name: 'スケルトン',   sprite: 3,  hire: 300,    baseCost: 78,     attack: 68,      interval: 0.96, cycle: 4.0, swings: 5 },
-  { name: '黒魔道士',     sprite: 6,  hire: 1650,   baseCost: 360,    attack: 280,     interval: 0.79, cycle: 4.1, swings: 6 },
-  { name: 'ゴーレム',     sprite: 7,  hire: 9400,   baseCost: 1850,   attack: 1680,    interval: 1.12, cycle: 4.8, swings: 5 },
-  { name: 'ドラゴン',     sprite: 5,  hire: 58000,  baseCost: 10500,  attack: 10900,   interval: 1.34, cycle: 5.4, swings: 5 },
-  { name: 'ゴースト',     sprite: 16, hire: 360000, baseCost: 62000,  attack: 68000,   interval: 0.95, cycle: 5.2, swings: 6 },
-  { name: '狼男',         sprite: 17, hire: 2.7e6,  baseCost: 4.6e5,  attack: 4.6e5,   interval: 0.64, cycle: 4.3, swings: 6 },
-  { name: 'ミミック',     sprite: 18, hire: 2.4e7,  baseCost: 4.1e6,  attack: 5.2e6,   interval: 0.83, cycle: 4.5, swings: 6 },
-  { name: 'ミノタウロス', sprite: 19, hire: 3.6e8,  baseCost: 6e7,    attack: 9.7e7,   interval: 1.04, cycle: 5.5, swings: 5 },
-  { name: 'リッチ',       sprite: 20, hire: 8.6e9,  baseCost: 1.4e9,  attack: 2.7e9,   interval: 1.28, cycle: 5.2, swings: 5 },
-  { name: '九尾',         sprite: 21, hire: 4.8e11, baseCost: 7.8e10, attack: 1.6e11,  interval: 0.89, cycle: 4.9, swings: 6 },
-  { name: 'ケルベロス',   sprite: 22, hire: 3e13,   baseCost: 4.7e12, attack: 1.05e13, interval: 0.65, cycle: 4.8, swings: 7 },
-  { name: '古竜',         sprite: 23, hire: 3.2e15, baseCost: 5.0e14, attack: 1.5e15,  interval: 0.78, cycle: 5.4, swings: 7 },
-  { name: '魔王',         sprite: 0,  hire: 7e17,   baseCost: 1.02e17, attack: 5.2e17, interval: 1.14, cycle: 5.9, swings: 6 },
+  { name: 'スライム',     sprite: 1,  hire: 0,      baseCost: 12,     attack: 7,       trainingBase: 7,       interval: 0.82, cycle: 0,   swings: 4 },
+  { name: 'コウモリ',     sprite: 2,  hire: 0,      baseCost: 12,     attack: 5,       trainingBase: 5,       interval: 0.91, cycle: 3.2, swings: 5 },
+  { name: 'ゴブリン',     sprite: 4,  hire: 60,     baseCost: 26,     attack: 16,      trainingBase: 16,      interval: 0.59, cycle: 3.5, swings: 6 },
+  { name: 'スケルトン',   sprite: 3,  hire: 300,    baseCost: 78,     attack: 150,     trainingBase: 68,      interval: 0.96, cycle: 4.0, swings: 5 },
+  { name: '黒魔道士',     sprite: 6,  hire: 1650,   baseCost: 360,    attack: 960,     trainingBase: 280,     interval: 0.79, cycle: 4.1, swings: 6 },
+  { name: 'ゴーレム',     sprite: 7,  hire: 9400,   baseCost: 1850,   attack: 10000,   trainingBase: 1680,    interval: 1.12, cycle: 4.8, swings: 5 },
+  { name: 'ドラゴン',     sprite: 5,  hire: 58000,  baseCost: 10500,  attack: 95000,   trainingBase: 10900,   interval: 1.34, cycle: 5.4, swings: 5 },
+  { name: 'ゴースト',     sprite: 16, hire: 360000, baseCost: 62000,  attack: 560000,  trainingBase: 68000,   interval: 0.95, cycle: 5.2, swings: 6 },
+  { name: '狼男',         sprite: 17, hire: 2.7e6,  baseCost: 4.6e5,  attack: 4e6,     trainingBase: 4.6e5,   interval: 0.64, cycle: 4.3, swings: 6 },
+  { name: 'ミミック',     sprite: 18, hire: 2.4e7,  baseCost: 4.1e6,  attack: 4.4e7,   trainingBase: 5.2e6,   interval: 0.83, cycle: 4.5, swings: 6 },
+  { name: 'ミノタウロス', sprite: 19, hire: 3.6e8,  baseCost: 6e7,    attack: 2.5e9,   trainingBase: 9.7e7,   interval: 1.04, cycle: 5.5, swings: 5 },
+  { name: 'リッチ',       sprite: 20, hire: 8.6e9,  baseCost: 1.4e9,  attack: 8.2e10,  trainingBase: 2.7e9,   interval: 1.28, cycle: 5.2, swings: 5 },
+  { name: '九尾',         sprite: 21, hire: 4.8e11, baseCost: 7.8e10, attack: 4.6e12,  trainingBase: 1.6e11,  interval: 0.89, cycle: 4.9, swings: 6 },
+  { name: 'ケルベロス',   sprite: 22, hire: 3e13,   baseCost: 4.7e12, attack: 2.9e14,  trainingBase: 1.05e13, interval: 0.65, cycle: 4.8, swings: 7 },
+  { name: '古竜',         sprite: 23, hire: 3.2e15, baseCost: 5.0e14, attack: 4.1e16,  trainingBase: 1.5e15,  interval: 0.78, cycle: 5.4, swings: 7 },
+  { name: '魔王',         sprite: 0,  hire: 7e17,   baseCost: 1.02e17, attack: 1.4e19,  trainingBase: 5.2e17,  interval: 1.14, cycle: 5.9, swings: 6 },
   // Preserve the indices of the original roster. Only the shop sorts by hiring cost.
-  { name: 'マタンゴ',     sprite: 32, hire: 140,    baseCost: 45,      attack: 28,     interval: 0.72, cycle: 3.9, swings: 5, stars: 0 },
-  { name: 'キラービー',   sprite: 33, hire: 720,    baseCost: 156,     attack: 118,    interval: 0.49, cycle: 4.2, swings: 7, stars: 0 },
-  { name: 'パンプキン',   sprite: 34, hire: 3900,   baseCost: 740,     attack: 660,    interval: 1.02, cycle: 4.4, swings: 5, stars: 0 },
-  { name: '鉄カブト',     sprite: 35, hire: 22000,  baseCost: 4000,    attack: 4300,   interval: 1.15, cycle: 4.9, swings: 5, stars: 0 },
-  { name: '火トカゲ',     sprite: 36, hire: 120,    baseCost: 36,      attack: 35,     interval: 0.72, cycle: 3.6, swings: 6, stars: 20 },
-  { name: '忍びガエル',   sprite: 37, hire: 2800,   baseCost: 510,     attack: 545,    interval: 0.45, cycle: 4.3, swings: 8, stars: 40 },
-  { name: 'マミー',       sprite: 38, hire: 1.6e5,  baseCost: 2.8e4,   attack: 36400,  interval: 1.01, cycle: 4.5, swings: 6, stars: 75 },
-  { name: 'トレント',     sprite: 39, hire: 9.6e5,  baseCost: 1.7e5,   attack: 2.7e5,  interval: 1.26, cycle: 4.8, swings: 5, stars: 140 },
-  { name: '大サソリ',     sprite: 40, hire: 9.4e7,  baseCost: 1.6e7,   attack: 3.1e7,  interval: 0.66, cycle: 4.3, swings: 6, stars: 180 },
-  { name: '魔眼',         sprite: 41, hire: 5.4e10, baseCost: 8.6e9,   attack: 2.3e10, interval: 0.75, cycle: 5.1, swings: 7, stars: 270 },
-  { name: '氷マンモス',   sprite: 42, hire: 4.5e14, baseCost: 7e13,     attack: 3.6e14, interval: 1.35, cycle: 5.6, swings: 5, stars: 350 },
-  { name: '赤鬼',         sprite: 43, hire: 5.6e16, baseCost: 8.2e15,   attack: 4.7e16, interval: 0.93, cycle: 5.3, swings: 7, stars: 520 },
-  { name: '海竜',         sprite: 44, hire: 6.2e21, baseCost: 8.3e20,   attack: 5.7e21, interval: 0.94, cycle: 5.1, swings: 7, stars: 720 },
-  { name: '吸血伯爵',     sprite: 45, hire: 3.5e27, baseCost: 4.2e26,   attack: 3.9e27, interval: 0.61, cycle: 4.8, swings: 8, stars: 1200 },
-  { name: '骨竜',         sprite: 46, hire: 7.5e33, baseCost: 8.4e32,   attack: 1.4e34, interval: 1.24, cycle: 5.6, swings: 7, stars: 2200 },
-  { name: '魔神騎士',     sprite: 47, hire: 2.8e40, baseCost: 3.4e39,   attack: 8.5e40, interval: 0.94, cycle: 5.5, swings: 8, stars: 3600 },
+  { name: 'マタンゴ',     sprite: 32, hire: 140,    baseCost: 45,      attack: 51,      trainingBase: 28,      interval: 0.72, cycle: 3.9, swings: 5, stars: 0 },
+  { name: 'キラービー',   sprite: 33, hire: 720,    baseCost: 156,     attack: 290,     trainingBase: 118,     interval: 0.49, cycle: 4.2, swings: 7, stars: 0 },
+  { name: 'パンプキン',   sprite: 34, hire: 3900,   baseCost: 740,     attack: 3300,    trainingBase: 660,     interval: 1.02, cycle: 4.4, swings: 5, stars: 0 },
+  { name: '鉄カブト',     sprite: 35, hire: 22000,  baseCost: 4000,    attack: 27000,   trainingBase: 4300,    interval: 1.15, cycle: 4.9, swings: 5, stars: 0 },
+  { name: '火トカゲ',     sprite: 36, hire: 120,    baseCost: 36,      attack: 47,      trainingBase: 35,      interval: 0.72, cycle: 3.6, swings: 6, stars: 20 },
+  { name: '忍びガエル',   sprite: 37, hire: 2800,   baseCost: 510,     attack: 1800,    trainingBase: 545,     interval: 0.45, cycle: 4.3, swings: 8, stars: 40 },
+  { name: 'マミー',       sprite: 38, hire: 1.6e5,  baseCost: 2.8e4,   attack: 2.5e5,   trainingBase: 36400,   interval: 1.01, cycle: 4.5, swings: 6, stars: 75 },
+  { name: 'トレント',     sprite: 39, hire: 9.6e5,  baseCost: 1.7e5,   attack: 2.1e6,   trainingBase: 2.7e5,   interval: 1.26, cycle: 4.8, swings: 5, stars: 140 },
+  { name: '大サソリ',     sprite: 40, hire: 9.4e7,  baseCost: 1.6e7,   attack: 2.4e8,   trainingBase: 3.1e7,   interval: 0.66, cycle: 4.3, swings: 6, stars: 180 },
+  { name: '魔眼',         sprite: 41, hire: 5.4e10, baseCost: 8.6e9,   attack: 5.1e11,  trainingBase: 2.3e10,  interval: 0.75, cycle: 5.1, swings: 7, stars: 270 },
+  { name: '氷マンモス',   sprite: 42, hire: 4.5e14, baseCost: 7e13,     attack: 1e16,    trainingBase: 3.6e14,  interval: 1.35, cycle: 5.6, swings: 5, stars: 350 },
+  { name: '赤鬼',         sprite: 43, hire: 5.6e16, baseCost: 8.2e15,   attack: 1e18,    trainingBase: 4.7e16,  interval: 0.93, cycle: 5.3, swings: 7, stars: 520 },
+  { name: '海竜',         sprite: 44, hire: 6.2e21, baseCost: 8.3e20,   attack: 6.2e23,  trainingBase: 5.7e21,  interval: 0.94, cycle: 5.1, swings: 7, stars: 720 },
+  { name: '吸血伯爵',     sprite: 45, hire: 3.5e27, baseCost: 4.2e26,   attack: 4.6e29,  trainingBase: 3.9e27,  interval: 0.61, cycle: 4.8, swings: 8, stars: 1200 },
+  { name: '骨竜',         sprite: 46, hire: 7.5e33, baseCost: 8.4e32,   attack: 2.8e36,  trainingBase: 1.4e34,  interval: 1.24, cycle: 5.6, swings: 7, stars: 2200 },
+  { name: '魔神騎士',     sprite: 47, hire: 2.8e40, baseCost: 3.4e39,   attack: 2.1e43,  trainingBase: 8.5e40,  interval: 0.94, cycle: 5.5, swings: 8, stars: 3600 },
 ] as const
 
 export function starsNeeded(i: number) {
@@ -619,7 +619,11 @@ export function movement(i: number, variant = 0) {
 export function unitPower(s: Progress, i: number, level = s.levels[i], boosted = true) {
   if (level === 0) return 0
   const n = level - 1
+  const unit = UNITS[i]
+  // Price starting attacks against the DPS bought by spending the hire fee on an older ally.
+  // Training overtakes that head start, so it doesn't compound into every late breakthrough.
   const curve = (1 + 0.14 * n) * 1.105 ** Math.min(n, 59) * 1.1585 ** Math.max(0, n - 59)
+  const base = Math.max(unit.attack * 1.11 ** n, unit.trainingBase * curve)
   let rank = 1
   for (const m of MILESTONES) {
     if (level >= m.level) rank *= m.powerMult
@@ -631,7 +635,7 @@ export function unitPower(s: Progress, i: number, level = s.levels[i], boosted =
     * (1 + magicEmblemPct(s.magic[4] ?? 0) / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
   // One contribution per hired species, independent of how many copies happen to be on screen.
   const bond = i === 0 ? bondPower(s, boosted) : 0
-  return Math.round(UNITS[i].attack * curve * rank * multiplier + bond)
+  return Math.round(base * rank * multiplier + bond)
 }
 
 export function bondPower(s: Progress, boosted = true) {

@@ -127,6 +127,30 @@ test('round-number level milestones cost more and grant large power jumps; spawn
   assert.equal(swings(s, 1), Math.round(UNITS[1].swings * 1.6))
 })
 
+test('new hires compete with spending the same budget on breakthroughs and follow-up training', () => {
+  // Compare additional sustained damage per gold, including the change in deployment speed.
+  // The two golem cases give different winners depending on who is close to a breakthrough.
+  const choices = [
+    [3, 2, 9], [5, 3, 24], [5, 18, 8], [6, 19, 9],
+    [10, 2, 99], [10, 2, 100], [15, 17, 229], [28, 21, 297], [31, 24, 508],
+  ]
+  for (const [hire, veteran, level] of choices) {
+    const s = freshGame(42)
+    s.stars = 3600
+    s.gold = unitCost(hire, 0, s)
+    s.levels[veteran] = level
+    const { amount, price } = quote(s, veteran, Infinity)
+    assert.ok(price <= s.gold && amount > 0)
+    const dps = i => unitPower(s, i, s.levels[i], false) * swings(s, i) / spawnPeriod(s, i)
+    const before = dps(veteran)
+    s.levels[veteran] += amount
+    const training = (dps(veteran) - before) / price
+    s.levels[hire] = 1
+    const ratio = (dps(hire) / s.gold) / training
+    assert.ok(ratio >= 0.8 && ratio <= 1.3, `${UNITS[hire].name} vs ${UNITS[veteran].name} Lv.${level}: ${ratio}`)
+  }
+})
+
 test('only hired units and the single next hireable ally are revealed; others stay hidden silhouettes', () => {
   const g = new Game(freshGame(17))
   assert.equal(nextHireable(g.s), 2)
@@ -544,9 +568,12 @@ test('every floor and level has finite costs, rewards and display strings', () =
     assert.ok(Number.isFinite(bounty(floor)))
   }
   for (const i of UNITS.keys()) {
+    let previous = 0
     for (let level = 1; level <= LEVEL_CAP; level++) {
       assert.ok(Number.isFinite(unitCost(i, level)))
-      assert.ok(Number.isFinite(unitPower(s, i, level)))
+      const power = unitPower(s, i, level)
+      assert.ok(Number.isFinite(power) && power > previous, `${UNITS[i].name} Lv.${level} must increase attack`)
+      previous = power
     }
   }
   assert.deepEqual([0,10,1234,10150,1e8,1e16,1e80].map(fmt),['0','10','1,234','1.01万','1億','1京','1.00e80'])
