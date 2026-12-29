@@ -5,8 +5,8 @@ import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
   DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, PAL_ORDER, RAID_LAPS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
-  canHire, enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, spellFacts,
-  unitPower,
+  enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, spellFacts,
+  startingGold, unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
 import { GUIDE, QUESTS, questGems, questsOf } from '../src/goals.ts'
@@ -74,8 +74,8 @@ async function layout(page, label) {
         }
       }
       for (const node of document.querySelectorAll('.topbar button,.actions button,.tabs button,.toolbar button,.floor-nav button')) {
-        // An open card lies over the goal, and a tap puts it away.
-        if (!shown(node) || q('#sheet').open || node.id === 'quest' && !q('#hint').hidden) continue
+        // An open dialog or full-screen rebirth celebration covers the screen, and a tap puts it away.
+        if (!shown(node) || q('#sheet').open || !q('#rebirth-fx').hidden || node.id === 'quest' && !q('#hint').hidden) continue
         const box = node.getBoundingClientRect(), x = box.x + box.width/2, y = box.y + box.height/2
         const reach = [[0,-20],[0,20],[-16,0],[16,0]].every(([dx,dy]) => node.contains(document.elementFromPoint(x+dx,y+dy)))
         if (!reach) results.errors.push((node.id || node.textContent.trim()) + ' is hard to tap')
@@ -200,13 +200,13 @@ async function exercise(browser, tag, touch) {
     await hit('#summon')
     assert.equal(await text('#summoned'), '2')
     assert.equal(await page.locator('[data-train]:visible').count(), 4, 'only known allies plus one mystery silhouette are shown')
-    assert.equal(await page.locator('[data-unit-index="16"]').getAttribute('data-known'), '0', 'allies past the next one stay hidden silhouettes')
-    assert.equal(await text('[data-unit-index="16"] .title'), '？？？')
+    assert.equal(await page.locator('[data-unit-index="20"]').getAttribute('data-known'), '0', 'allies past the next one stay hidden silhouettes')
+    assert.equal(await text('[data-unit-index="20"] .title'), '？？？')
     await hit('[data-train="2"]')
     assert.equal((await stored(page)).s.levels[2], 1)
-    assert.equal(await page.locator('[data-unit-index="16"]').getAttribute('data-known'), '1', 'hiring reveals the next ally immediately')
+    assert.equal(await page.locator('[data-unit-index="20"]').getAttribute('data-known'), '1', 'hiring reveals the next ally immediately')
     assert.equal(await page.locator('[data-train]:visible').count(), 5)
-    assert.ok((await text('[data-unit-index="16"] .title')).includes('マタンゴ'))
+    assert.ok((await text('[data-unit-index="20"] .title')).includes('火トカゲ'))
     await hit('[data-train="0"]')
     const after = (await stored(page)).s
     assert.equal(after.levels[0], 2)
@@ -486,9 +486,17 @@ async function progression(browser,tag) {
     await page.tap('#accept')
     const afterRebirthGems = 8 + rebirthGems(data)
     assert.equal((await stored(page)).s.gems,afterRebirthGems)
+    await page.locator('#rebirth-fx').waitFor({state:'visible'})
+    await capture(page,tag+'rebirth-fx')
+    await page.tap('#rebirth-fx')
+    await page.locator('#rebirth-fx').waitFor({state:'hidden'})
+    assert.equal(await page.locator('#sheet').isVisible(),false,'rebirth returns straight to the main screen')
+    assert.equal(await page.getAttribute('#tab-0','aria-selected'),'true')
+    await page.tap('#tab-3')
+    await page.tap('#evolution')
     await capture(page,tag+'evolve')
     await page.tap('#evolve')
-    assert.equal((await stored(page)).s.evolved[1],1,'a rebirth offers its gems to evolve the bat')
+    assert.equal((await stored(page)).s.evolved[1],1,'rebirth gems evolve the bat')
     await capture(page,tag+'evolved')
     await page.tap('#evolve')
     await page.tap('[data-evolve="0"]')
@@ -501,12 +509,12 @@ async function progression(browser,tag) {
     await page.tap('#evolve',{force:true})
     assert.equal((await stored(page)).s.evolved[0],1,'nothing evolves without enough gems')
     await page.tap('#close')
+    await page.tap('#tab-0')
     assert.equal(await page.textContent('[data-unit-index="1"] .stage'),'+2')
     const returned = await stored(page)
     assert.equal(returned.s.floor,1)
     assert.equal(returned.s.rebirths,1)
     assert.equal(returned.s.gems, afterRebirthGems - spent)
-    assert.equal(returned.s.stars,20)
     assert.equal(returned.s.familiar,-1)
     assert.equal(returned.s.best,100)
     assert.equal(returned.s.chests,data.chests)
@@ -580,7 +588,7 @@ async function progression(browser,tag) {
     assert.equal((await stored(page)).s.floor,1)
     assert.equal((await stored(page)).s.best,SUMMIT)
     assert.equal((await stored(page)).s.tower,2)
-    assert.equal((await stored(page)).s.stars,400)
+    assert.equal((await stored(page)).s.gems,20002)
     console.log('✓',tag,'relics, contract, cancel, rebirth, automation, export/import, offline, boss, summit')
   } catch (err) {
     await page.screenshot({path:resolve(destination,tag+'progress-error.png')})
@@ -626,12 +634,12 @@ async function companions(browser,tag,touch) {
     assert.ok(await page.isVisible('#expedition'))
     assert.equal(await page.isVisible('#companions i'),false)
 
-    const s=level(320,{tower:2,best:2319,rebirths:10,hp:enemyLife(320,0,2),stars:1740,
+    const s=level(320,{tower:2,best:2319,rebirths:10,hp:enemyLife(320,0,2),
       familiar:3, gold:1.25e10,gems:FAMILIARS[4].gems+110})
-    s.levels=UNITS.map((u,i)=>canHire(s,i) ? 3 : 0)
+    s.levels=UNITS.map((_,i)=>i < 30 ? 3 : 0)
     await seed(page,s)
     assert.ok((await page.getAttribute('#tower','aria-label')).includes('第2塔'))
-    assert.equal(await page.locator('.sealed:visible').count(),1,'at most one sealed silhouette is shown')
+    assert.equal(await page.locator('.mystery:visible').count(),1,'at most one hidden silhouette is shown')
     assert.ok(await page.isVisible('#expedition'))
     await capture(page,name+'companion-battle')
     await press('#expedition')
@@ -645,11 +653,10 @@ async function companions(browser,tag,touch) {
     await ready(page)
     assert.equal((await stored(page)).s.familiar,2)
     assert.equal(await page.getAttribute('#expedition img','data-unit'),'50')
-    await press('[data-inspect="30"].detail')
-    assert.ok((await label('#toast')).includes('転生を重ねると解放されます'))
     await press('#tab-3')
     await capture(page,name+'rebirth')
-    assert.equal(await label('#star-gain'),'1,740 (+126)')
+    assert.equal(await label('#rebirth-count'),'10')
+    assert.equal(await label('#start-gold'),fmt(startingGold(11)))
     assert.ok(await page.isVisible('#companions i'))
     await press('#companions')
     assert.equal(await label('#dialog-title'),'相棒'+s.gems)
@@ -678,10 +685,12 @@ async function companions(browser,tag,touch) {
     assert.equal(await label('#toast'),'魔晶石が足りません')
     await press('[data-reset]')
     await press('#accept')
-    await page.locator('#evolve').waitFor()
-    await press('#close')
+    await page.locator('#rebirth-fx').waitFor({state:'visible'})
+    await press('#rebirth-fx')
+    await page.locator('#rebirth-fx').waitFor({state:'hidden'})
+    assert.equal(await page.getAttribute('#tab-0','aria-selected'),'true')
     const after=(await stored(page)).s
-    assert.equal(after.stars,1866)
+    assert.equal(after.rebirths,11)
     assert.deepEqual([after.familiar,after.pals],[2,mine.pals])
     assert.equal(after.tower,2)
     assert.equal(after.blessings[0],10)
@@ -869,7 +878,7 @@ async function growth(browser,tag,touch) {
     assert.equal(await page.getAttribute('[data-evolve="1"]','aria-pressed'),'true')
     await press('#close')
 
-    const purse = level(33,{golden:0,hp:1,best:140,rebirths:1,stars:28,familiar:0,gold:0})
+    const purse = level(33,{golden:0,hp:1,best:140,rebirths:1,familiar:0,gold:0})
     await seed(page,purse)
     await press('#summon')
     await page.waitForFunction(()=>document.querySelector('#gold').textContent !== '0')
@@ -897,7 +906,7 @@ async function records(browser,tag,touch) {
   const dot = sel => page.locator(sel+' i').last().isVisible()
   const save = async () => (await stored(page)).s
   try {
-    const grown = level(121,{best:120,rebirths:1,stars:24,familiar:0,summons:900,kills:400,earned:2e30,raids:7,skies:1,gilded:1,called:[0,9,4,0,0,0],
+    const grown = level(121,{best:120,rebirths:1,familiar:0,summons:900,kills:400,earned:2e30,raids:7,skies:1,gilded:1,called:[0,9,4,0,0,0],
       relics:RELICS.map((_,i)=>Number(i < 5)),levels:UNITS.map((_,i)=>i < 9 ? 90 : 0),met:UNITS.map((_,i)=>Number(i < 9)),
       slain:Array.from({length:24},(_,i)=>i < 12 ? 40 - i : 0),news:['ally3','foe11'],trophies:{floor:3,kills:2}})
     const busy = {...grown,...daily([0,100,38],[4,2,1],[6,5,5])}
@@ -1090,7 +1099,7 @@ async function melee(browser,tag,touch) {
     // Fifteen slimes and the nine cheapest allies wear one enemy after the other down.
     const allies = [1,2,3,4,5,16,17,18,19]
     for (const [floor,target] of [[52,0],[53,1]]) {
-      await seed(page,level(floor,{target,hp:enemyLife(floor,target),summons:900,gold:5e5,familiar:0,rebirths:1,stars:24,magic:[4,3,10,12,0,0,0,0,0,0],
+      await seed(page,level(floor,{target,hp:enemyLife(floor,target),summons:900,gold:5e5,familiar:0,rebirths:1,magic:[4,3,10,12,0,0,0,0,0,0],
         levels:UNITS.map((_,i)=>i ? allies.includes(i) ? 9 : 0 : 64),met:UNITS.map((_,i)=>Number(!i || allies.includes(i)))}))
       await page.locator('#spell-0').evaluate(button => button.click())
       await sleep(1500)
@@ -1178,7 +1187,7 @@ async function hints(browser,tag,touch) {
   const ask = sel => touch ? finger(sel,600) : page.hover(sel)
   const leave = () => touch ? page.tap('#tab-1') : page.mouse.move(3,3)
   try {
-    const s = level(52,{summons:49,rebirths:1,stars:24,familiar:0,magic:[8,6,3,0,0,0,0,0,0,0],relics:RELICS.map((_,i)=>i === 7 ? 2 : i === 8 ? 6 : 0),
+    const s = level(52,{summons:49,rebirths:1,familiar:0,magic:[8,6,3,0,0,0,0,0,0,0],relics:RELICS.map((_,i)=>i === 7 ? 2 : i === 8 ? 6 : 0),
       levels:UNITS.map((_,i)=>i < 8 ? 9 : 0),met:UNITS.map((_,i)=>Number(i < 8))})
     const facts = [0,1].map(i => spellFacts(s,i))
     const tells = async i => {
@@ -1326,7 +1335,7 @@ async function calm(browser,tag,touch) {
         .observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true}))
     })
     // A boss, a busy army and a finished goal: as much as the screen ever shows without the player.
-    await seed(page,level(60,{gold:5.3e6,...daily([0,100,30],[4,2,1],[6,5,5]),chests:1,rebirths:1,stars:48,familiar:0,levels:UNITS.map((_,i)=>i<8?8:0),met:UNITS.map((_,i)=>Number(i<8))}))
+    await seed(page,level(60,{gold:5.3e6,...daily([0,100,30],[4,2,1],[6,5,5]),chests:1,rebirths:1,familiar:0,levels:UNITS.map((_,i)=>i<8?8:0),met:UNITS.map((_,i)=>Number(i<8))}))
     await page.locator('#quest.ready').waitFor()
     await sleep(700)
     const measure = async () => {
@@ -1390,7 +1399,7 @@ async function treasures(browser,tag,touch) {
   const name = tag + (touch ? 'phone-' : 'pc-')
   const press = sel => touch ? page.tap(sel) : page.click(sel)
   try {
-    const s = level(200,{best:199,rebirths:2,stars:50,familiar:1,seconds:SKY_PERIOD+6,chests:1,glow:0,
+    const s = level(200,{best:199,rebirths:2,familiar:1,seconds:SKY_PERIOD+6,chests:1,glow:0,
       relics:RELICS.map((_,i)=> i < DEEP.flag ? 2 : i === DEEP.flag || i === DEEP.map ? 1 : 0)})
     await seed(page,s)
     await press('#tab-2')
@@ -1448,13 +1457,24 @@ async function celebrations(browser,tag,touch) {
     await press('#tab-3')
     await press('[data-reset]')
     await press('#accept')
-    assert.match(await page.innerText('.run-loot'),/転生成功/)
-    assert.deepEqual(await page.locator('.run-prizes b').allTextContents(),['★+40','+'+rebirthGems(fixture),'+1'])
+    await page.locator('#rebirth-fx').waitFor({state:'visible'})
+    const stage = await page.locator('#rebirth-fx').boundingBox()
+    const vp = page.viewportSize()
+    assert.ok(stage && Math.abs(stage.width - vp.width) <= 1 && Math.abs(stage.height - vp.height) <= 1,'rebirth celebration uses the full viewport')
+    assert.match(await page.innerText('#rebirth-fx'),/転生成功/)
+    assert.deepEqual(await page.locator('#rebirth-fx .run-prizes b').allTextContents(),['+'+rebirthGems(fixture),'+1'])
+    assert.equal(await page.locator('#sheet').isVisible(),false,'rebirth stays on the main screen without forcing evolution open')
+    assert.equal(await page.getAttribute('#tab-0','aria-selected'),'true')
   }
   try {
     await seed(page,fixture)
     await rebirth()
     await capture(page,name+'run-loot')
+    await press('#rebirth-fx')
+    await page.locator('#rebirth-fx').waitFor({state:'hidden'})
+    await press('#tab-3')
+    await press('#evolution')
+    await page.evaluate(()=>Promise.all(document.querySelector('#sheet').getAnimations().map(a=>a.finished)))
     const position = await page.locator('#evolve').boundingBox()
     const taps = await page.locator('#evolve').evaluate(button => {
       button.click()
@@ -1494,6 +1514,12 @@ async function celebrations(browser,tag,touch) {
 
     await seed(page,fixture,0,{...newOptions(),motion:false,sound:false})
     await rebirth()
+    const stillFx = await page.locator('#rebirth-fx').evaluate(d => d.getAnimations({subtree:true}).length === 0)
+    assert.ok(stillFx,'motion off keeps the full-screen banner still')
+    await press('#rebirth-fx')
+    await page.locator('#rebirth-fx').waitFor({state:'hidden'})
+    await press('#tab-3')
+    await press('#evolution')
     await press('#evolve')
     const still = () => page.locator('#sheet').evaluate(d => d.getAnimations({subtree:true}).length === 0)
     assert.ok(await still())
@@ -1542,7 +1568,7 @@ async function skyRoute(browser,tag) {
 const SCREENS = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],[821,700],
   [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]
 // A late save with long numbers everywhere. None of its quests is met while the sizes are checked.
-const high = level(1459,{pals:[1,1,0,1,1,0,1,1], hp:enemyLife(1459)/3, summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, stars:5400, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:RELICS.map(r=>r.cap ? Math.min(r.cap,18) : 18),autoTrain:false,
+const high = level(1459,{pals:[1,1,0,1,1,0,1,1], hp:enemyLife(1459)/3, summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:RELICS.map(r=>r.cap ? Math.min(r.cap,18) : 18),autoTrain:false,
   ...daily([1,200,145],[4,5,0],[8,3,1]), evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1),
   kills:87654, raids:1999, gilded:1999, skies:999, earned:9.87e229, called:[0,9999,9999,9999,9999,9999], slain:Array(24).fill(123456),
   sent:UNITS.map(()=>123456), news:['ally2','foe7','relic3']})

@@ -92,12 +92,12 @@ test('the gems of a day match one more rebirth at the best floor', () => {
 })
 
 test('whoever is stuck in front of a boss can still finish every quest', () => {
-  const levels = UNITS.map(u => !u.stars && u.hire < 4e5 ? 42 : 0)
+  const levels = UNITS.map(u => u.hire < 4e5 ? 42 : 0)
   const seen = new Set()
   for (const day of [1, 2, 3]) {
     const g = new Game(progress(50, { gold: 0, levels, gilded: 1, skies: 1, seconds: SKY_PERIOD - 120 }))
     g.today(day)
-    const army = shopOrder(g.s).filter(i => g.s.levels[i])
+    const army = shopOrder().filter(i => g.s.levels[i])
     let seconds = 0
     for (; tasks(g.s).some(t => t.state !== 'paid') && seconds < 3600; seconds++) {
       g.summon()
@@ -212,7 +212,7 @@ test('first meetings turn up in the book, are counted there and outlast a rebirt
 })
 
 test('games from before the book get what they must have seen, and start fresh with the rest', () => {
-  const old = { ...progress(141, { best: SUMMIT + 140, tower: 2, rebirths: 9, stars: 9 * 20, familiar: 0, raids: 18, goal: 55, tally: 20 }) }
+  const old = { ...progress(141, { best: SUMMIT + 140, tower: 2, rebirths: 9, familiar: 0, raids: 18, goal: 55, tally: 20 }), stars: 9 * 20 }
   for (const key of ['slain', 'called', 'sent', 'news', 'gilded', 'skies', 'day', 'daily', 'trophies', 'pals']) delete old[key]
   const s = restored(old)
   const guards = [...Array(SUMMIT).keys(), ...Array(140).keys()].flatMap(i => formation(i + 1)).length

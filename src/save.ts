@@ -1,7 +1,7 @@
 import {
   CONTRACT_CAP, COOLDOWN, DURATION, FAMILIARS, FOES, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS,
-  SLIME_VARIANTS, STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, canHire, cleared, enemyLife, formation, freshGame, frontierLife,
-  opponentLife, opponents, provenVictims, skyTime, starsNeeded,
+  SLIME_VARIANTS, STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, cleared, enemyLife, formation, freshGame, frontierLife,
+  opponentLife, opponents, provenVictims, skyTime,
 } from './rules.ts'
 import type { Daily, Progress } from './rules.ts'
 import { CHAPTERS } from './book.ts'
@@ -46,12 +46,13 @@ function vector(value: unknown, limits: readonly number[], integer = true): valu
 
 // Saves from before evolution receive gems in place of the stones their past rebirths would have brought,
 // and remember the allies that such a fortune must have hired.
-function addEvolution(s: Progress) {
+function addEvolution(s: Progress, legacyStars: number) {
   const minimum = PRESTIGE_FLOOR / 5 * s.rebirths
-  const legacyStones = 4 * s.rebirths + Math.floor((s.stars - minimum) / 10)
+  const legacyStones = 4 * s.rebirths + Math.floor((legacyStars - minimum) / 10)
   s.gems = Math.min(Number.MAX_SAFE_INTEGER, s.gems + legacyStones * STONE_TO_GEMS)
   s.evolved = UNITS.map(() => 0)
-  s.met = UNITS.map((u, i) => Number(s.levels[i] > 0 || s.rebirths > 0 && !starsNeeded(i) && u.hire * 20 <= s.earned))
+  // Indices 20..31 used to be gated by rebirth stars before all allies became hireable with gold.
+  s.met = UNITS.map((u, i) => Number(s.levels[i] > 0 || s.rebirths > 0 && i < 20 && u.hire * 20 <= s.earned))
   s.goal = s.rebirths || s.reached > 10 ? RETURNING : 0
   s.tally = s.laps = s.raids = s.morale = s.woundHp = s.woundTime = 0
   s.golden = -1
@@ -127,14 +128,15 @@ export function decode(raw: string | null): Snapshot | null {
     if (!vector(s.blessings, Array(3).fill(CONTRACT_CAP))) return null
     if (!vector(s.active, DURATION.map(d => d * 2), false) || !vector(s.cooldown, COOLDOWN.map(c => c * 2), false)) return null
     const minimumStars = s.rebirths * (PRESTIGE_FLOOR / 5)
+    let legacyStars = valid(s.stars, s.rebirths ? Number.MAX_SAFE_INTEGER : 0, true, minimumStars) ? s.stars : minimumStars
     if (s.version === 1) {
       if (!Array.isArray(s.levels) || ![8, 16].includes(s.levels.length)) return null
       if (!Array.isArray(s.magic) || s.magic.length !== 4) return null
       s.levels.push(...Array(UNITS.length - s.levels.length).fill(0))
       s.magic.push(...Array(MAGIC.length - s.magic.length).fill(0))
-      // One permanent relic drops every five floors. Only past runs pay out stars here.
+      // One permanent relic drops every five floors. Only past runs pay out legacy stars for migration.
       const prior = s.relics.reduce((a: number, b: number) => a + b, 0) + s.chests - Math.floor(cleared(s) / 5)
-      s.stars = s.rebirths ? Math.max(minimumStars, prior) : 0
+      legacyStars = s.rebirths ? Math.max(minimumStars, prior) : 0
       s.tower = 1
       s.familiar = s.rebirths ? 0 : -1
       s.version = 2
@@ -142,15 +144,14 @@ export function decode(raw: string | null): Snapshot | null {
       s.magic = [...s.magic, ...Array(MAGIC.length - s.magic.length).fill(0)]
     }
     if (!vector(s.magic, MAGIC.map(m => m.cap))) return null
-    if (!valid(s.stars, s.rebirths ? Number.MAX_SAFE_INTEGER : 0, true, minimumStars)) return null
     if (!valid(s.tower, Math.min(s.rebirths + 1, Math.floor(Number.MAX_SAFE_INTEGER / SUMMIT)), true, 1)) return null
-    if (s.pals === undefined) s.pals = PAL_STARS.map(stars => Number(s.stars >= stars))
+    if (s.pals === undefined) s.pals = PAL_STARS.map(stars => Number(legacyStars >= stars))
     if (!vector(s.pals, FAMILIARS.map(() => 1)) || !valid(s.familiar, FAMILIARS.length - 1, true, -1)) return null
     if (s.familiar < 0 ? s.pals.includes(1) : !s.pals[s.familiar]) return null
     if (!valid(s.best, SUMMIT * s.tower, true, SUMMIT * (s.tower - 1) + cleared(s))) return null
-    if (!vector(s.levels, UNITS.map((_, i) => canHire(s, i) ? LEVEL_CAP : 0)) || !s.levels[0] || !s.levels[1]) return null
+    if (!vector(s.levels, UNITS.map(() => LEVEL_CAP)) || !s.levels[0] || !s.levels[1]) return null
     if (s.evolved === undefined) {
-      addEvolution(s)
+      addEvolution(s, legacyStars)
       // An unpublished version could stop in front of an enemy that does not exist here.
       if (s.tactics) s.hp = Math.min(s.hp, enemyLife(s.floor, s.target, s.tower))
     } else if (s.stones !== undefined) {

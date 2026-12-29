@@ -13,19 +13,17 @@
 #travel-face[data-show="-1"] img, #expedition.waiting img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
 #next-ally { font-size: 14px; }
 #next-ally em, #evolution em { font: 21px/1 var(--num); }
-.sealed .face, .mystery .face { background: #242036; }
-.sealed .rank, .mystery .rank { visibility: hidden; }
-.sealed .buy, .mystery .buy { gap: 3px; }
-.sealed .buy svg, .mystery .buy svg { width: 16px; height: 16px; color: #b3a6cc; }
-.sealed .buy span, .mystery .buy span { color: #ffdf93; font: 19px/1 var(--num); }
-.mystery:not(.sealed) .buy svg { width: 22px; height: 22px; }
-.mystery:not(.sealed) .face, .mystery:not(.sealed) .detail { cursor: default; }
-.mystery:not(.sealed) .face:active, .mystery:not(.sealed) .detail:active { transform: none; }
+.mystery .face { background: #242036; }
+.mystery .rank { visibility: hidden; }
+.mystery .buy { gap: 3px; }
+.mystery .buy svg { width: 22px; height: 22px; color: #b3a6cc; }
+.mystery .buy span { color: #ffdf93; font: 19px/1 var(--num); }
+.mystery .face, .mystery .detail { cursor: default; }
+.mystery .face:active, .mystery .detail:active { transform: none; }
 @media (hover: hover) and (pointer: fine) {
-  .mystery:not(.sealed) .face:hover, .mystery:not(.sealed) .detail:hover { filter: none; }
+  .mystery .face:hover, .mystery .detail:hover { filter: none; }
 }
 .mystery .face img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
-.mystery-unlock img { filter: brightness(.06) drop-shadow(0 1px #5a5069); }
 .revealed-ally { animation: chest-fade 220ms var(--ease) both; }
 .breakthrough .buy:not([aria-disabled=true]) {
   background: linear-gradient(#d1862e 0 47%, #b56122 47%); text-shadow: 1px 2px #5e2c18;
@@ -47,7 +45,6 @@
 .forecast b { font: 21px/1 var(--num); color: #a4f6c3; vertical-align: middle; }
 .gain { display: inline-flex; align-items: center; gap: 4px; color: var(--sun); }
 .gain img { width: 19px; height: 19px; }
-#star-gain { color: var(--sun); }
 .rebirth .raised:not([aria-disabled=true]) {
   background: linear-gradient(#8e4aca 0 46%,#723aad 46%); color: #fff7df; text-shadow: 1px 2px #431967;
   box-shadow: inset 0 3px #c696f5,inset 2px 0 #ab79ca,inset -2px 0 #ab79ca,inset 0 -4px #472460,0 2px #110d21;

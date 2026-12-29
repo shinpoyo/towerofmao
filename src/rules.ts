@@ -17,45 +17,32 @@ export const UNITS = [
   { name: '古竜',         sprite: 23, hire: 3.2e15, baseCost: 5.0e14, attack: 4.1e16,  trainingBase: 1.5e15,  interval: 0.78, cycle: 5.4, swings: 7 },
   { name: '魔王',         sprite: 0,  hire: 7e17,   baseCost: 1.02e17, attack: 1.4e19,  trainingBase: 5.2e17,  interval: 1.14, cycle: 5.9, swings: 6 },
   // Preserve the indices of the original roster. Only the shop sorts by hiring cost.
-  { name: 'マタンゴ',     sprite: 32, hire: 140,    baseCost: 45,      attack: 51,      trainingBase: 28,      interval: 0.72, cycle: 3.9, swings: 5, stars: 0 },
-  { name: 'キラービー',   sprite: 33, hire: 720,    baseCost: 156,     attack: 290,     trainingBase: 118,     interval: 0.49, cycle: 4.2, swings: 7, stars: 0 },
-  { name: 'パンプキン',   sprite: 34, hire: 3900,   baseCost: 740,     attack: 3300,    trainingBase: 660,     interval: 1.02, cycle: 4.4, swings: 5, stars: 0 },
-  { name: '鉄カブト',     sprite: 35, hire: 22000,  baseCost: 4000,    attack: 27000,   trainingBase: 4300,    interval: 1.15, cycle: 4.9, swings: 5, stars: 0 },
-  { name: '火トカゲ',     sprite: 36, hire: 120,    baseCost: 36,      attack: 47,      trainingBase: 35,      interval: 0.72, cycle: 3.6, swings: 6, stars: 20 },
-  { name: '忍びガエル',   sprite: 37, hire: 2800,   baseCost: 510,     attack: 1800,    trainingBase: 545,     interval: 0.45, cycle: 4.3, swings: 8, stars: 40 },
-  { name: 'マミー',       sprite: 38, hire: 1.6e5,  baseCost: 2.8e4,   attack: 2.5e5,   trainingBase: 36400,   interval: 1.01, cycle: 4.5, swings: 6, stars: 75 },
-  { name: 'トレント',     sprite: 39, hire: 9.6e5,  baseCost: 1.7e5,   attack: 2.1e6,   trainingBase: 2.7e5,   interval: 1.26, cycle: 4.8, swings: 5, stars: 140 },
-  { name: '大サソリ',     sprite: 40, hire: 9.4e7,  baseCost: 1.6e7,   attack: 2.4e8,   trainingBase: 3.1e7,   interval: 0.66, cycle: 4.3, swings: 6, stars: 180 },
-  { name: '魔眼',         sprite: 41, hire: 5.4e10, baseCost: 8.6e9,   attack: 5.1e11,  trainingBase: 2.3e10,  interval: 0.75, cycle: 5.1, swings: 7, stars: 270 },
-  { name: '氷マンモス',   sprite: 42, hire: 4.5e14, baseCost: 7e13,     attack: 1e16,    trainingBase: 3.6e14,  interval: 1.35, cycle: 5.6, swings: 5, stars: 350 },
-  { name: '赤鬼',         sprite: 43, hire: 5.6e16, baseCost: 8.2e15,   attack: 1e18,    trainingBase: 4.7e16,  interval: 0.93, cycle: 5.3, swings: 7, stars: 520 },
-  { name: '海竜',         sprite: 44, hire: 6.2e21, baseCost: 8.3e20,   attack: 6.2e23,  trainingBase: 5.7e21,  interval: 0.94, cycle: 5.1, swings: 7, stars: 720 },
-  { name: '吸血伯爵',     sprite: 45, hire: 3.5e27, baseCost: 4.2e26,   attack: 4.6e29,  trainingBase: 3.9e27,  interval: 0.61, cycle: 4.8, swings: 8, stars: 1200 },
-  { name: '骨竜',         sprite: 46, hire: 7.5e33, baseCost: 8.4e32,   attack: 2.8e36,  trainingBase: 1.4e34,  interval: 1.24, cycle: 5.6, swings: 7, stars: 2200 },
-  { name: '魔神騎士',     sprite: 47, hire: 2.8e40, baseCost: 3.4e39,   attack: 2.1e43,  trainingBase: 8.5e40,  interval: 0.94, cycle: 5.5, swings: 8, stars: 3600 },
+  { name: 'マタンゴ',     sprite: 32, hire: 140,    baseCost: 45,      attack: 51,      trainingBase: 28,      interval: 0.72, cycle: 3.9, swings: 5 },
+  { name: 'キラービー',   sprite: 33, hire: 720,    baseCost: 156,     attack: 290,     trainingBase: 118,     interval: 0.49, cycle: 4.2, swings: 7 },
+  { name: 'パンプキン',   sprite: 34, hire: 3900,   baseCost: 740,     attack: 3300,    trainingBase: 660,     interval: 1.02, cycle: 4.4, swings: 5 },
+  { name: '鉄カブト',     sprite: 35, hire: 22000,  baseCost: 4000,    attack: 27000,   trainingBase: 4300,    interval: 1.15, cycle: 4.9, swings: 5 },
+  { name: '火トカゲ',     sprite: 36, hire: 120,    baseCost: 36,      attack: 47,      trainingBase: 35,      interval: 0.72, cycle: 3.6, swings: 6 },
+  { name: '忍びガエル',   sprite: 37, hire: 2800,   baseCost: 510,     attack: 1800,    trainingBase: 545,     interval: 0.45, cycle: 4.3, swings: 8 },
+  { name: 'マミー',       sprite: 38, hire: 1.6e5,  baseCost: 2.8e4,   attack: 2.5e5,   trainingBase: 36400,   interval: 1.01, cycle: 4.5, swings: 6 },
+  { name: 'トレント',     sprite: 39, hire: 9.6e5,  baseCost: 1.7e5,   attack: 2.1e6,   trainingBase: 2.7e5,   interval: 1.26, cycle: 4.8, swings: 5 },
+  { name: '大サソリ',     sprite: 40, hire: 9.4e7,  baseCost: 1.6e7,   attack: 2.4e8,   trainingBase: 3.1e7,   interval: 0.66, cycle: 4.3, swings: 6 },
+  { name: '魔眼',         sprite: 41, hire: 5.4e10, baseCost: 8.6e9,   attack: 5.1e11,  trainingBase: 2.3e10,  interval: 0.75, cycle: 5.1, swings: 7 },
+  { name: '氷マンモス',   sprite: 42, hire: 4.5e14, baseCost: 7e13,     attack: 1e16,    trainingBase: 3.6e14,  interval: 1.35, cycle: 5.6, swings: 5 },
+  { name: '赤鬼',         sprite: 43, hire: 5.6e16, baseCost: 8.2e15,   attack: 1e18,    trainingBase: 4.7e16,  interval: 0.93, cycle: 5.3, swings: 7 },
+  { name: '海竜',         sprite: 44, hire: 6.2e21, baseCost: 8.3e20,   attack: 6.2e23,  trainingBase: 5.7e21,  interval: 0.94, cycle: 5.1, swings: 7 },
+  { name: '吸血伯爵',     sprite: 45, hire: 3.5e27, baseCost: 4.2e26,   attack: 4.6e29,  trainingBase: 3.9e27,  interval: 0.61, cycle: 4.8, swings: 8 },
+  { name: '骨竜',         sprite: 46, hire: 7.5e33, baseCost: 8.4e32,   attack: 2.8e36,  trainingBase: 1.4e34,  interval: 1.24, cycle: 5.6, swings: 7 },
+  { name: '魔神騎士',     sprite: 47, hire: 2.8e40, baseCost: 3.4e39,   attack: 2.1e43,  trainingBase: 8.5e40,  interval: 0.94, cycle: 5.5, swings: 8 },
 ] as const
 
-export function starsNeeded(i: number) {
-  const unit = UNITS[i]
-  return 'stars' in unit ? unit.stars : 0
+export function shopOrder() {
+  return [...UNITS.keys()].sort((a, b) => UNITS[a].hire - UNITS[b].hire || a - b)
 }
 
-export function canHire(s: Progress, i: number) {
-  return s.stars >= starsNeeded(i)
-}
-
-export function shopOrder(s: Progress) {
-  return [...UNITS.keys()].sort((a, b) => {
-    const unlockA = canHire(s, a) ? 0 : starsNeeded(a)
-    const unlockB = canHire(s, b) ? 0 : starsNeeded(b)
-    return unlockA - unlockB || UNITS[a].hire - UNITS[b].hire || a - b
-  })
-}
-
-// The single next ally the player can hire (lowest cost among unlocked, unhired allies), or -1.
+// The single next ally the player can hire (lowest cost among unhired allies), or -1.
 export function nextHireable(s: Progress) {
-  for (const i of shopOrder(s)) {
-    if (i > 0 && s.levels[i] === 0 && canHire(s, i)) return i
+  for (const i of shopOrder()) {
+    if (i > 0 && s.levels[i] === 0) return i
   }
   return -1
 }
@@ -128,10 +115,6 @@ export function canBefriend(s: Progress, i: number) {
   return !!ally && !s.pals[i] && s.gems >= ally.gems
 }
 
-// The allies that the stars of a rebirth open up for hire.
-export const UNLOCKS = UNITS.map((u, i) => ({ stars: starsNeeded(i), name: u.name }))
-  .filter(u => u.stars).sort((a, b) => a.stars - b.stars)
-
 export const GIANT = 5
 export const GIANT_CHANCE = 0.002
 export const SLIME_VARIANTS = [
@@ -189,6 +172,7 @@ export function magicDiscountPct(level: number) { return tiered(level, 20, 0.8, 
 // Save indices never change. Deep relics have a larger first step, then a fixed increment.
 export const DEEP = { flag: 16, bank: 17, hammer: 18, twins: 19, bell: 20, coin: 21, key: 22, map: 23 } as const
 export const CHEST_EVERY = 10
+export const GUARANTEED_CHEST_EVERY = 100
 export const REPEAT_CHEST_PCT = 10
 export const RELICS = [
   { name: '覇王の冠',         art: 8,  effect: '全員の攻撃力',         pct: 5,   cap: 0,  sign: '+' },
@@ -236,6 +220,10 @@ export function relicStatText(i: number, level: number, glow = -1) {
   const r = RELICS[i]
   const amount = relicPercent(i, level, glow)
   return `${r.effect} ${r.sign}${amount}%${r.cap && level >= r.cap ? '（最大）' : ''}`
+}
+
+export function guaranteedChest(s: Progress, floor = s.floor) {
+  return floor % CHEST_EVERY === 0 && (!clearedBefore(s, floor) || floor % GUARANTEED_CHEST_EVERY === 0)
 }
 
 export function repeatChestChance(s: Progress) {
@@ -370,7 +358,6 @@ export interface Progress {
   gems: number
   best: number
   rebirths: number
-  stars: number
   // Which familiars have joined, and the one that is along: its place in the list, or -1.
   pals: number[]
   familiar: number
@@ -522,7 +509,7 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
     slain: FOES.map(() => 0), called: SLIME_VARIANTS.map(() => 0), sent: UNITS.map(() => 0), news: [], gilded: 0, skies: 0,
     day: 0, daily: [], trophies: {},
     blessings: [0, 0, 0], active: [0, 0], cooldown: [0, 0],
-    gold: startingGold(0), gems: 0, best: 0, rebirths: 0, stars: 0, pals: FAMILIARS.map(() => 0), familiar: -1, tower: 1,
+    gold: startingGold(0), gems: 0, best: 0, rebirths: 0, pals: FAMILIARS.map(() => 0), familiar: -1, tower: 1,
     kills: 0, summons: 0, earned: 0, seconds: 0, seed,
   }
 }
@@ -630,7 +617,7 @@ export function unitPower(s: Progress, i: number, level = s.levels[i], boosted =
     else break
   }
   const familiar = s.familiar === 7 ? 1.2 : (i === 0 && s.familiar === 0) ? 1.5 : (i > 0 && s.familiar === 5) ? 1.25 : 1
-  const multiplier = relicPower(s, 0) * blessingPower(s, 0) * (1 + rebirthBonus(s) / 100) * familiar
+  const multiplier = relicPower(s, 0) * blessingPower(s, 0) * familiar
     * (i === 0 ? relicPower(s, 1) : relicPower(s, 3) * blessingPower(s, 2)) * stagePower(s.evolved[i])
     * (1 + magicEmblemPct(s.magic[4] ?? 0) / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
   // One contribution per hired species, independent of how many copies happen to be on screen.
@@ -668,7 +655,7 @@ export function unitCost(i: number, level: number, s?: Progress) {
 
 export function quote(s: Progress, i: number, batch: number) {
   const level = s.levels[i]
-  if (level >= LEVEL_CAP || !canHire(s, i)) return { amount: 0, price: 0 }
+  if (level >= LEVEL_CAP) return { amount: 0, price: 0 }
   // Recruiting and upgrading are distinct. MAX always shows at least the next price.
   const limit = level ? Math.min(batch, LEVEL_CAP - level) : 1
   let amount = 1
@@ -738,30 +725,12 @@ export function cleared(s: Progress) {
 
 export function rebirthGems(s: Progress) {
   const n = Math.floor(cleared(s) / 10)
-  return cleared(s) >= PRESTIGE_FLOOR ? Math.round(n * n * 0.5 * relicPower(s, 15)) : 0
+  return cleared(s) >= PRESTIGE_FLOOR ? Math.round(n * n * 0.5 * s.tower * relicPower(s, 15)) : 0
 }
 
 export function rebirthChests(s: Progress, preview = false) {
   const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
   return Math.min(5, Math.floor(floors / 200))
-}
-
-export function rebirthStars(s: Progress, preview = false) {
-  const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
-  return floors >= PRESTIGE_FLOOR ? Math.floor(floors / 5) * s.tower : 0
-}
-
-export const REBIRTH_PCT = 5
-export const STAR_BONUS_PCT = 0.5
-export function rebirthBonus(s: Progress, preview = false) {
-  const total = REBIRTH_PCT * s.rebirths + s.stars * STAR_BONUS_PCT
-    + (preview ? REBIRTH_PCT + rebirthStars(s, true) * STAR_BONUS_PCT : 0)
-  return Math.round(total * 10) / 10
-}
-
-export function unlocksOnRebirth(s: Progress) {
-  const after = s.stars + rebirthStars(s)
-  return UNLOCKS.filter(u => u.stars > s.stars && u.stars <= after)
 }
 
 export function startingGold(rebirths: number) {

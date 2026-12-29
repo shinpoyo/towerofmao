@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  FAMILIARS, PRESTIGE_FLOOR, SUMMIT, UNITS, blessingCost, canHire, freshGame,
-  maxDemons, rebirthBonus, rebirthGems, rebirthStars,
+  FAMILIARS, PRESTIGE_FLOOR, SUMMIT, UNITS, blessingCost, freshGame,
+  maxDemons, rebirthGems,
 } from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
 import { spend, tend } from './balance.mjs'
@@ -52,18 +52,15 @@ for (const [run,target] of goals.entries()) {
   const snap = decode(encode(game.s, newOptions()))
   assert.deepEqual(snap.s, game.s)
   game = new Game(snap.s)
-  assert.ok(game.s.levels.every((lv,i) => !lv || canHire(game.s,i)))
   report.push({
     転生数: game.s.rebirths, 塔: game.s.tower, 突破階: target, 経過秒: Math.round(game.s.seconds - start),
-    雇用種: game.s.levels.filter(Boolean).length - 1, 星: game.s.stars, 相棒: FAMILIARS[game.s.familiar]?.name ?? 'なし',
+    雇用種: game.s.levels.filter(Boolean).length - 1, 相棒: FAMILIARS[game.s.familiar]?.name ?? 'なし',
     目標: game.s.goal - metGoals, 強敵: game.s.raids - raids, 進化: game.s.evolved.reduce((a, b) => a + b, 0),
   })
   if (run + 1 < goals.length) {
     const old = game.s
     assert.ok(game.rebirth())
     assert.equal(game.s.tower, old.tower + Number(old.summit))
-    assert.equal(game.s.stars, old.stars + rebirthStars(old))
-    assert.equal(rebirthBonus(game.s), rebirthBonus(old, true))
     assert.equal(game.s.familiar, old.familiar)
     assert.equal(game.s.gems, old.gems + rebirthGems(old))
     for (const kept of ['pals', 'evolved', 'met', 'goal', 'raids', 'slain', 'called', 'sent', 'gilded', 'skies', 'day', 'daily', 'trophies']) {

@@ -55,7 +55,7 @@ const allyPage = (s: Progress, i: number): Page => ({
 
 // The slime and its colours come first, then the allies in the order in which they can be hired.
 function allies(s: Progress) {
-  const [slime, ...rest] = shopOrder(s).map(i => allyPage(s, i))
+  const [slime, ...rest] = shopOrder().map(i => allyPage(s, i))
   return [slime, ...SLIME_VARIANTS.slice(1).map(v => slimePage(s, v.id)), ...rest]
 }
 

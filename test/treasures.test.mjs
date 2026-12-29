@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, OFFLINE_CAP, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT,
-  bounty, enemyLife, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, maxDemons,
+  DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, GUARANTEED_CHEST_EVERY, OFFLINE_CAP, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT,
+  bounty, enemyLife, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, guaranteedChest, maxDemons,
   offlineReward, opponentLife, rebirthChests, relicFloor, relicPercent, relicPower, relicStatText, repeatChestChance,
   travelFactor, unitPower,
 } from '../src/rules.ts'
@@ -204,6 +204,29 @@ test('repeated 10th floors roll 10% base chest chance boosted up to 30% by the t
     assert.equal(g.s.floor, 11)
     assert.equal(g.s.chests, expectedChests)
     assert.equal(g.s.gems, 0, 'repeated boss never pays first-clear gems')
+  }
+})
+
+test('repeated multiples of 100 always drop a chest without boss gems, and can still double with the twin key', () => {
+  assert.equal(guaranteedChest(at(10, 9).s), true)
+  assert.equal(guaranteedChest(at(10, 100).s), false)
+  assert.equal(guaranteedChest(at(90, 200).s), false)
+  assert.equal(guaranteedChest(at(110, 200).s), false)
+  assert.equal(guaranteedChest(at(GUARANTEED_CHEST_EVERY, 200).s), true)
+  assert.equal(guaranteedChest(at(200, 300).s), true)
+  assert.equal(guaranteedChest(at(SUMMIT, SUMMIT).s), true)
+  assert.equal(guaranteedChest({ ...at(100, SUMMIT + 200).s, tower: 2 }), true)
+  for (const [floor, keyLv, expectedChests] of [[90, 0, 0], [100, 0, 1], [200, 0, 1], [SUMMIT, 0, 1], [100, 10, 2]]) {
+    const g = at(floor, SUMMIT)
+    g.s.relics[DEEP.key] = keyLv
+    g.s.hp = 1
+    g.summon()
+    // Crit misses (0.9); if a repeat roll runs it fails (0.99); twin key triggers when enabled (0.05 < 25%).
+    const rolls = keyLv ? [0.9, 0.05, 0.9] : [0.9, 0.99, 0.9]
+    g.random = () => rolls.shift() ?? 0.99
+    g.advance(1)
+    assert.equal(g.s.chests, expectedChests, `floor ${floor} keyLv ${keyLv}`)
+    assert.equal(g.s.gems, 0, 'repeated 100th boss never pays first-clear gems')
   }
 })
 

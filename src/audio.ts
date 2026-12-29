@@ -97,13 +97,15 @@ export class Sound {
     this.effect(1318, 1318, 0.3, 0.05, 'sine', 0.14)
   }
 
-  // The inward swell breaks as the stars come out.
+  // Inward pull resolves into a full-screen burst and rising radiant chord.
   private rebirth() {
-    this.effect(104, 660, 0.17, 0.047, 'triangle', 0, 0.134)
-    this.effect(230, 68, 0.32, 0.062, 'triangle', 0.16)
-    this.effect(533, 523, 0.72, 0.05, 'sine', 0.16)
-    this.effect(1046, 1053, 0.58, 0.033, 'sine', 0.176)
-    this.effect(1568, 1590, 0.51, 0.024, 'sine', 0.246)
+    this.effect(104, 660, 0.175, 0.052, 'triangle', 0, 0.14)
+    this.effect(240, 62, 0.38, 0.068, 'triangle', 0.165)
+    this.effect(523, 523, 0.85, 0.054, 'sine', 0.17)
+    this.effect(659, 662, 0.78, 0.042, 'sine', 0.21)
+    this.effect(784, 788, 0.72, 0.038, 'sine', 0.25)
+    this.effect(1046, 1054, 0.68, 0.036, 'sine', 0.29)
+    this.effect(1568, 1592, 0.62, 0.028, 'sine', 0.34)
   }
 
   private evolve(t: number, stage: number) {

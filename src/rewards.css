@@ -27,69 +27,143 @@
   100% { opacity: 0; transform: scale(1.9); }
 }
 
-/* Rebirth. The blue flame contracts, then the star, gem and chest land in sequence. */
-.run-loot {
-  position: relative; margin-bottom: 10px; overflow: hidden; text-align: center;
-  background: linear-gradient(115deg, #154764, #35275c 56%, #251a42);
-  box-shadow: inset 0 0 0 2px #17152d; border: 2px solid #83dfea; border-radius: 6px;
-  text-shadow: 1px 2px #151731; font-size: 14px;
+/* Full-screen rebirth celebration. Runs strictly on transform & opacity, ends cleanly, and never blocks a tap. */
+.rebirth-stage {
+  position: fixed; inset: 0; z-index: 40; overflow: hidden; cursor: pointer;
+  display: grid; place-items: center; padding: 20px;
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
 }
-.run-head {
-  position: relative; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 7px 8px;
-  background: radial-gradient(ellipse at 40% 140%, #57f8ff55, transparent 70%); line-height: 1.15;
+.rebirth-stage[hidden] { display: none; }
+.rebirth-stage.leaving { opacity: 0; transform: scale(1.03); pointer-events: none; }
+.rebirth-backdrop {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at 50% 44%, #206b8ee6 0%, #241944eb 46%, #0c071bf2 100%);
+  animation: rebirth-veil 240ms var(--ease) both;
 }
-.run-head::before {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(90deg, transparent 28%, #beffff54 48%, #fff8c233 50%, transparent 70%);
-  opacity: 0; animation: sweep 560ms ease-out 145ms;
+.rebirth-rays {
+  position: absolute; left: 50%; top: 42%; width: 170vmax; height: 170vmax;
+  margin: -85vmax 0 0 -85vmax; pointer-events: none;
+  background: repeating-conic-gradient(from 4deg, #74f8ff47 0deg 6deg, transparent 6deg 16deg, #e5b8ff33 16deg 20deg, transparent 20deg 30deg);
+  mask-image: radial-gradient(circle, #000 10%, #000b 45%, transparent 74%);
+  -webkit-mask-image: radial-gradient(circle, #000 10%, #000b 45%, transparent 74%);
+  animation: rebirth-rays 1900ms var(--ease) 140ms both;
 }
-@keyframes sweep {
-  from { transform: translateX(-60%) skewX(-23deg); opacity: 0; }
-  32% { opacity: 1; }
-  to { transform: translateX(70%) skewX(-23deg); opacity: 0; }
+.rebirth-pillar {
+  position: absolute; inset-block: 0; left: 50%; width: min(260px, 56vw); margin-left: calc(min(260px, 56vw) / -2);
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #7efdff66 28%, #fffdf0cc 50%, #7efdff66 72%, transparent);
+  animation: rebirth-pillar 600ms var(--ease) 145ms both;
 }
-.run-head > div, .run-unlock { position: relative; }
-.run-head strong {
-  display: block; font-size: 21px; font-weight: bold; letter-spacing: .1em; color: #fff3be;
-  animation: prize-land 300ms var(--ease) 130ms both;
+.rebirth-flash {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at 50% 42%, #ffffff 0%, #9bffffcc 38%, #52b7ff44 74%, transparent 100%);
+  animation: rebirth-flash 500ms var(--ease) 150ms both;
 }
-.vortex {
-  --tint: #68fcff; position: relative; flex: none; width: 58px; height: 58px;
-  display: grid; place-items: center; border-radius: 50%; background: radial-gradient(#90fff5, #2acfee4a 50%, transparent 70%);
+.rebirth-ring {
+  position: absolute; left: 50%; top: 42%; width: min(240px, 54vmin); height: min(240px, 54vmin);
+  margin: calc(min(240px, 54vmin) / -2) 0 0 calc(min(240px, 54vmin) / -2);
+  border-radius: 50%; pointer-events: none;
+  border: 4px solid #96ffff; box-shadow: 0 0 28px #66f4ff, inset 0 0 22px #7cf8ff;
+  animation: rebirth-ring 760ms var(--ease) 160ms both;
 }
-.vortex .stardust { --reach: 96px; --height: 46px; --at: 150ms; }
-.vortex::before, .relic-crest::before {
-  content: ''; position: absolute; inset: -65%; pointer-events: none;
-  background: repeating-conic-gradient(from 8deg, var(--tint) 0deg 6deg, transparent 6deg 20deg);
-  mask-image: radial-gradient(closest-side, #0008 12%, transparent 95%);
-  animation: fan 720ms var(--ease);
+.rebirth-ring.second {
+  border-color: #f3c8ff; box-shadow: 0 0 24px #d98aff, inset 0 0 18px #f0beff;
+  animation-delay: 225ms; animation-duration: 840ms;
 }
-.vortex img {
-  position: relative; width: 100%; height: 100%; image-rendering: pixelated;
-  filter: drop-shadow(0 2px 3px #082048); animation: reborn 500ms ease-out;
+.rebirth-sparks { position: absolute; inset: 0; pointer-events: none; }
+.rebirth-sparks i {
+  position: absolute; left: 50%; top: 42%; width: 6px; height: 6px; margin: -3px;
+  background: #fffbe0; opacity: 0;
+  animation: rebirth-spark 940ms cubic-bezier(.12,.72,.2,1) calc(165ms + var(--lag)) both;
+}
+.rebirth-sparks .spark-r0 { background: #ffffff; width: 7px; height: 7px; box-shadow: 0 -7px #7efdff, 0 7px #7efdff, -7px 0 #7efdff, 7px 0 #7efdff, 0 0 16px #7efdff; }
+.rebirth-sparks .spark-r1 { background: #f2c9ff; width: 6px; height: 6px; box-shadow: 0 -4px #f2c9ff, 0 4px #f2c9ff, -4px 0 #f2c9ff, 4px 0 #f2c9ff, 0 0 12px #d48cff; }
+.rebirth-sparks .spark-r2 { background: #ffe47a; width: 6px; height: 6px; box-shadow: 0 0 10px #ffb940; }
+.rebirth-card {
+  position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: 10px; max-width: min(460px, 92vw); padding: 12px 18px;
+  text-shadow: 0 3px #120c28, 0 -2px #120c28, 2px 0 #120c28, -2px 0 #120c28;
+}
+.rebirth-emblem {
+  position: relative; width: 118px; height: 118px; display: grid; place-items: center; border-radius: 50%;
+  background: radial-gradient(circle, #c8fffb 0%, #3adcf777 48%, transparent 74%);
+  animation: reborn 660ms var(--ease) both;
+}
+.rebirth-emblem img {
+  width: 106px; height: 106px; image-rendering: pixelated;
+  filter: drop-shadow(0 0 18px #7efdffcc) drop-shadow(0 5px 6px #071936);
+}
+.rebirth-title {
+  font-size: clamp(32px, 7vw, 48px); font-weight: 700; letter-spacing: .12em; line-height: 1.1; color: #fff6c6;
+  text-shadow: 0 3px #100824, 0 -2px #100824, 2px 0 #100824, -2px 0 #100824, 0 0 22px #5ef6ffbb;
+  animation: prize-land 360ms var(--ease) 170ms both;
+}
+.run-prizes { display: flex; align-items: center; justify-content: center; gap: 20px; flex-wrap: wrap; margin-top: 2px; }
+.run-prizes b {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 8px;
+  background: #140e2ae0; border: 2px solid #9d78cf; box-shadow: 0 4px 0 #0a0618, 0 0 18px #a975ff66;
+  font: 34px/1 var(--num); color: #f5d2ff;
+  animation: prize-land 310ms var(--ease) 230ms both;
+}
+.run-prizes b:nth-child(2) {
+  color: #ffe384; border-color: #e6ab52; box-shadow: 0 4px 0 #0a0618, 0 0 18px #ffbf4766;
+  animation-delay: 295ms;
+}
+.run-prizes img { width: 30px; height: 30px; image-rendering: pixelated; }
+.run-glow {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; max-width: 100%;
+  padding: 7px 14px; border-radius: 6px; background: #140e2ae6; border: 1.5px solid #ffd47a99;
+  color: #ffeaa8; font-size: 15px; line-height: 1.3;
+  animation: chest-fade 260ms var(--ease) 350ms both;
+}
+.run-glow img { width: 24px; height: 24px; flex: none; image-rendering: pixelated; }
+.rebirth-hint {
+  margin-top: 4px; font-size: 13px; letter-spacing: .08em; color: #dcd0f5;
+  animation: rebirth-hint 240ms var(--ease) 580ms both;
+}
+@keyframes rebirth-veil {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes rebirth-rays {
+  0% { opacity: 0; transform: scale(.75) rotate(-18deg); }
+  14% { opacity: .95; }
+  100% { opacity: .35; transform: scale(1.18) rotate(24deg); }
+}
+@keyframes rebirth-pillar {
+  0% { opacity: 0; transform: scaleX(.22); }
+  20% { opacity: .95; transform: scaleX(1.12); }
+  100% { opacity: 0; transform: scaleX(1.45); }
+}
+@keyframes rebirth-flash {
+  0% { opacity: 0; }
+  18% { opacity: .76; }
+  100% { opacity: 0; }
+}
+@keyframes rebirth-ring {
+  0% { opacity: .95; transform: scale(.6); }
+  100% { opacity: 0; transform: scale(4.2); }
+}
+@keyframes rebirth-spark {
+  0% { opacity: 0; transform: translate(0, 0) scale(.8); }
+  12%, 52% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(var(--x) * min(46vw, 440px)), calc(var(--y) * min(42vh, 360px))) scale(.45); }
+}
+@keyframes rebirth-hint {
+  from { opacity: 0; }
+  to { opacity: .78; }
 }
 @keyframes reborn {
-  0% { transform: rotate(-135deg); }
-  24% { transform: scale(.76) rotate(-70deg); }
-  44% { transform: scale(1.25) rotate(8deg); }
-  100% { transform: none; }
-}
-.run-prizes { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 4px; flex-wrap: wrap; }
-.run-prizes b {
-  display: flex; align-items: center; gap: 3px; font: 26px/1 var(--num); color: #ffde78;
-  animation: prize-land 280ms var(--ease) 160ms both;
-}
-.run-prizes b:nth-child(2) { color: #f1c8ff; animation-delay: 220ms; }
-.run-prizes b:nth-child(3) { animation-delay: 270ms; }
-.run-prizes img, .run-glow img { width: 23px; height: 23px; image-rendering: pixelated; }
-.run-unlock { color: #afffe5; padding: 0 5px 4px; animation: chest-fade 240ms var(--ease) 320ms both; }
-.run-glow {
-  background: #110e28aa; color: #ffe49e; padding: 4px; display: flex; align-items: center; justify-content: center; gap: 5px;
+  0% { opacity: .4; transform: scale(.72) rotate(-140deg); }
+  26% { opacity: 1; transform: scale(.68) rotate(-55deg); }
+  46% { transform: scale(1.28) rotate(12deg); }
+  100% { opacity: 1; transform: none; }
 }
 @keyframes prize-land {
-  0% { opacity: .3; transform: translateY(7px) scale(.93); }
-  52% { opacity: 1; transform: translateY(-2px) scale(1.12); }
-  100% { transform: none; }
+  0% { opacity: 0; transform: translateY(12px) scale(.92); }
+  56% { opacity: 1; transform: translateY(-2px) scale(1.09); }
+  100% { opacity: 1; transform: none; }
 }
 
 /* The stage colour and the new multiplier burst from the upgraded unit, on the left. */
@@ -151,7 +225,12 @@
   --tint: #ffd454; position: relative; display: grid; place-items: center;
   width: 92px; height: 92px; isolation: isolate; pointer-events: none;
 }
-.relic-crest::before { inset: -110%; }
+.relic-crest::before {
+  content: ''; position: absolute; inset: -110%; pointer-events: none;
+  background: repeating-conic-gradient(from 8deg, var(--tint) 0deg 6deg, transparent 6deg 20deg);
+  mask-image: radial-gradient(closest-side, #0008 12%, transparent 95%);
+  animation: fan 720ms var(--ease);
+}
 .relic-crest .stardust { --reach: 155px; --height: 84px; }
 .relic-crest svg {
   position: absolute; width: 82%; height: 68%; right: 84%; top: 23%;
@@ -212,23 +291,18 @@
   .chest-loot-grid { grid-area: 1 / 2 / 3 / 3; grid-template-columns: 1fr; }
 }
 
-/* Give the roster its own scroll area on short screens. The rewards and purchase stay put. */
-#dialog-body:has(.run-loot) > .evolvers { flex: 0 1 auto; min-height: 58px; overflow-y: auto; overscroll-behavior: contain; }
-@media (max-height: 680px), (max-width: 374px) {
-  .run-head { padding: 5px; gap: 8px; }
-  .vortex { width: 46px; height: 46px; }
-  .run-head strong { font-size: 17px; }
-  .run-prizes { gap: 7px; }
-  .run-prizes b { font-size: 21px; }
-  .run-prizes img, .run-glow img { width: 19px; height: 19px; }
-  .run-loot { font-size: 12px; }
-  .run-loot ~ .evolve-stage { --look: 66px; padding-block: 6px; }
-  .run-loot ~ .fine { display: none; }
+@media (max-height: 530px), (max-width: 390px) {
+  .rebirth-card { gap: 7px; padding: 8px 12px; }
+  .rebirth-emblem { width: 82px; height: 82px; }
+  .rebirth-emblem img { width: 74px; height: 74px; }
+  .rebirth-title { font-size: clamp(26px, 7.5vw, 34px); }
+  .run-prizes { gap: 12px; }
+  .run-prizes b { font-size: 26px; padding: 4px 10px; }
+  .run-prizes img { width: 24px; height: 24px; }
+  .run-glow { font-size: 13px; padding: 5px 10px; }
 }
-@media (orientation: landscape) and (max-height: 530px) {
-  #dialog-body:has(.run-loot) { grid-template-rows: auto 1fr auto; }
-  .run-loot { grid-area: 1 / 1; margin: 0; }
-  #dialog-body:has(.run-loot) > .evolvers { grid-area: 2 / 1 / 4 / 2; max-height: calc(88dvh - 209px); }
-  .run-loot ~ .evolve-stage { grid-area: 1 / 2 / 3 / 3; --look: clamp(52px,100dvh - 268px,92px); }
-  .run-loot ~ #evolve { grid-area: 3 / 2; }
+body.reduced .rebirth-stage, body.reduced .rebirth-stage *, body.reduced .rebirth-stage *::before, body.reduced .rebirth-stage *::after {
+  animation: none !important; transition: none !important;
 }
+body.reduced .rebirth-flash, body.reduced .rebirth-pillar, body.reduced .rebirth-ring, body.reduced .rebirth-sparks { display: none; }
+body.reduced .rebirth-rays { opacity: .35; }

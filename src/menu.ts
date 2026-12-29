@@ -1,9 +1,9 @@
 import {
   BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PAL_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
-  batchName, canBefriend, canEvolve, canHire, contractQuote, crossedMilestones, fmt,
-  isKnownUnit, magicStep, milestoneAt, nextHireable, nextMilestone, quote, rankProgress, rebirthBonus,
-  rebirthGems, rebirthStars, rebirthChests, relicFloor, relicStatText, shopOrder, spawnPeriod,
-  spellCost, spellFacts, unitName, unitPower,
+  batchName, canBefriend, canEvolve, contractQuote, crossedMilestones, fmt,
+  isKnownUnit, magicStep, milestoneAt, nextHireable, nextMilestone, quote, rankProgress,
+  rebirthGems, rebirthChests, relicFloor, relicStatText, shopOrder, spawnPeriod,
+  spellCost, spellFacts, startingGold, unitName, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -348,10 +348,6 @@ export class Menu {
     const { train, learn } = button.dataset
     const game = this.game(), s = game.s
     const i = Number(train ?? learn)
-    if (train !== undefined && !canHire(s, i)) {
-      if (!quiet) this.hooks.notify('転生を重ねると解放されます')
-      return false
-    }
     if (train !== undefined && !isKnownUnit(s, i)) return false
     const joining = train !== undefined && !s.levels[i]
     if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) {
@@ -396,12 +392,7 @@ export class Menu {
     const s = game.s
     if (d.inspect !== undefined) {
       const i = Number(d.inspect)
-      if (!isKnownUnit(s, i)) {
-        if (!canHire(s, i)) {
-          this.hooks.click()
-          this.hooks.notify('転生を重ねると解放されます')
-        }
-      } else {
+      if (isKnownUnit(s, i)) {
         this.hooks.click()
         this.hooks.inspect(i)
       }
@@ -461,7 +452,7 @@ export class Menu {
         : `<button id="next-ally" aria-label="次に雇える仲間へ" title="未雇用の仲間へ移動">仲間 <span><em></em>体</span>${svg('chevron')}</button>`
       this.tools.innerHTML = `${choice}<div class="batches" aria-label="まとめて強化">
         ${BATCHES.map((n, j) => `<button data-batch="${j}">${batchName(n)}</button>`).join('')}</div>`
-      this.rows.innerHTML = shopOrder(s).map(i => this.armyRow(s, i)).join('')
+      this.rows.innerHTML = shopOrder().map(i => this.armyRow(s, i)).join('')
       set(this.rows, 'aria-label', 'スライムと仲間の強化')
     }
     if (index === 1) {
@@ -504,9 +495,9 @@ export class Menu {
         <button id="companions" aria-label="相棒を選ぶ"><span id="travel-face"></span>相棒 <em id="pal-count"></em>${svg('chevron')}<i hidden></i></button>`
       this.rows.innerHTML = `<div class="rebirth">
         <div class="forecast">
-          <span class="gain" title="転生の星">★<b id="star-gain"></b></span>
+          <span>転生 <b id="rebirth-count"></b>回</span>
           <span class="gain" id="chest-gain-wrap" title="宝箱">${icon(2)}<b id="chest-gain"></b></span>
-          <span>攻撃力 <b id="bonus-gain"></b></span>
+          <span>開始 <b id="start-gold"></b>G</span>
         </div>
         <button class="raised wide" data-reset="1"></button>
         </div>
@@ -561,17 +552,15 @@ export class Menu {
   private armyRow(s: Progress, i: number) {
     const u = UNITS[i]
     const known = isKnownUnit(s, i)
-    const sealed = !canHire(s, i)
     const stage = s.evolved[i], name = unitName(s, i)
     const kind = i === 0 ? 'starter' : u.sprite === 0 ? 'lord' : ''
     if (!known) {
-      const aria = sealed ? '未解放の仲間' : '未発見の仲間'
-      return `<div data-unit-index="${i}" data-known="0" data-stage="0" class="row ${kind} unknown mystery${sealed ? ' sealed' : ''}">
+      return `<div data-unit-index="${i}" data-known="0" data-stage="0" class="row ${kind} unknown mystery">
         <button class="face" data-inspect="${i}" tabindex="-1" aria-label="正体不明の仲間">${portrait(u.sprite)}<span class="rank"><i></i></span></button>
-        <button class="detail" data-inspect="${i}" aria-label="${aria}">
+        <button class="detail" data-inspect="${i}" aria-label="未発見の仲間">
           <span class="title">？？？</span>
         </button>
-        <button class="buy" data-train="${i}" aria-disabled="true" aria-label="${aria}">${svg('lock')}</button>
+        <button class="buy" data-train="${i}" aria-disabled="true" aria-label="未発見の仲間">${svg('lock')}</button>
       </div>`
     }
     return `<div data-unit-index="${i}" data-known="1" data-stage="${stage}" class="row ${kind}">
@@ -780,14 +769,13 @@ export class Menu {
       hydrateImages(face, this.art)
     }
     const gems = rebirthGems(s)
-    const stars = rebirthStars(s, true)
     const chests = rebirthChests(s, true)
     setText(el('gem-count'), fmt(s.gems))
     setText(el('pal-count'), s.pals.filter(Boolean).length + '体')
-    setText(el('star-gain'), `${fmt(s.stars)} (+${fmt(stars)})`)
+    setText(el('rebirth-count'), fmt(s.rebirths))
     el('chest-gain-wrap').hidden = !chests
     setText(el('chest-gain'), '+' + chests)
-    setText(el('bonus-gain'), `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)
+    setText(el('start-gold'), fmt(startingGold(s.rebirths + 1)))
     const reset = this.rows.querySelector('[data-reset]')!
     set(reset, 'aria-disabled', !gems)
     const action = s.summit ? `第${s.tower + 1}塔へ` : '転生する'

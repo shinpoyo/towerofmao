@@ -1,7 +1,7 @@
 import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
-  BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, UNLOCKS, WORLD_NAMES, bossIndex,
+  BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, WORLD_NAMES, bossIndex,
   crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPercent, skyWait, spellDuration, spellFacts, spellRest, timeText,
   unitName, world,
 } from './rules.ts'
@@ -16,6 +16,8 @@ import type { Cover } from './scene.ts'
 import { hydrateImages, loadArt, icon, portrait } from './sprites.ts'
 import { Menu, el, setAmount, setText } from './menu.ts'
 import { Dialogs, lateText } from './dialog.ts'
+import { rebirthShow } from './rewards.ts'
+import type { Rebirth } from './rewards.ts'
 import { Hint } from './hint.ts'
 import { Quest } from './quest.ts'
 import { Embers } from './embers.ts'
@@ -45,6 +47,36 @@ async function boot() {
   let toastTimer = 0
   let denyTimer = 0
   let chestPopTimer = 0
+  let rebirthTimer = 0
+  let rebirthLeave = 0
+  const rebirthFx = el('rebirth-fx')
+  function dismissRebirth(immediate = false) {
+    clearTimeout(rebirthTimer)
+    clearTimeout(rebirthLeave)
+    rebirthTimer = rebirthLeave = 0
+    if (rebirthFx.hidden) return
+    if (immediate || !options.motion) {
+      rebirthFx.hidden = true
+      rebirthFx.classList.remove('leaving')
+      rebirthFx.innerHTML = ''
+      return
+    }
+    rebirthFx.classList.add('leaving')
+    rebirthLeave = window.setTimeout(() => {
+      rebirthLeave = 0
+      rebirthFx.hidden = true
+      rebirthFx.classList.remove('leaving')
+      rebirthFx.innerHTML = ''
+    }, 210)
+  }
+  function showRebirth(s: Progress, reward: Rebirth) {
+    dismissRebirth(true)
+    rebirthFx.innerHTML = rebirthShow(s, reward)
+    hydrateImages(rebirthFx, art)
+    rebirthFx.hidden = false
+    rebirthTimer = window.setTimeout(() => dismissRebirth(), options.motion ? 2400 : 1600)
+  }
+  rebirthFx.onclick = () => dismissRebirth()
   let now = performance.now()
   let held = false, repeatAt = 0
   let captured: number | null = null
@@ -243,6 +275,7 @@ async function boot() {
 
   function restore(data: Snapshot) {
     release()
+    dismissRebirth(true)
     if (sheet.sheet.open) sheet.sheet.close()
     game = new Game(data.s)
     game.emit = react
@@ -312,13 +345,9 @@ async function boot() {
       case 'rebirth': {
         lockedUntil = 0
         menu.restart()
-        const unlocked = UNLOCKS.filter(u => u.stars > s.stars - event.stars && u.stars <= s.stars)
         el('notice').hidden = true
-        const names = unlocked.slice(0, 2).map(u => u.name).join('・')
-        if (unlocked.length) menu.badge(3)
         save()
-        // Offer to spend the new gems on an evolution before the next climb begins.
-        sheet.evolve(undefined, event, names + (unlocked.length > 2 ? ` ほか${unlocked.length - 2}体` : ''))
+        showRebirth(s, event)
         break
       }
       case 'evolve': save(); break
@@ -606,6 +635,13 @@ async function boot() {
   document.addEventListener('keydown', e => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     sound.unlock()
+    if (!rebirthFx.hidden) {
+      if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault()
+        dismissRebirth(true)
+      }
+      return
+    }
     if (sheet.sheet.open) return
     if (e.code === 'Space') {
       // Keep the summon shortcut after a mouse purchase. Enter still activates the focused control.

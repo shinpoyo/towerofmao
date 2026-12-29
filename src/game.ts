@@ -1,9 +1,9 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
   GOLDEN_GOLD, LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  bossMagicMult, bounty, canBefriend, canEvolve, canHire, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
-  frontierLife, garrisonRate, goldMultiplier, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
-  pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, rebirthStars, relicFloor, relicPercent,
+  bossMagicMult, bounty, canBefriend, canEvolve, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
+  frontierLife, garrisonRate, goldMultiplier, guaranteedChest, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
+  pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, relicFloor, relicPercent,
   relicPower, repeatChestChance, skyTime, spawnPeriod, spellCost, spellDuration, spellRest, stamina, startingGold, swings,
   travelFactor, unitCost, unitPower, variantChance,
 } from './rules.ts'
@@ -47,7 +47,7 @@ export type GameEvent =
   | { type: 'raid', floor: number, won: boolean, gained: boolean }
   | { type: 'golden', x: number }
   | { type: 'record', floor: number }
-  | { type: 'rebirth', gems: number, stars: number, chests: number, climbed: boolean }
+  | { type: 'rebirth', gems: number, chests: number, climbed: boolean }
 
 export function enemyX(n: number, target: number) {
   return n === 1 ? 0.68 : n === 2 ? 0.585 + target * 0.215 : 0.506 + target * 0.166
@@ -266,7 +266,7 @@ export class Game {
   private reinforce() {
     const s = this.s
     let budget = s.gold * 0.5
-    const costs = s.levels.map((level, i) => level < LEVEL_CAP && canHire(s, i) ? unitCost(i, level, s) : Infinity)
+    const costs = s.levels.map((level, i) => level < LEVEL_CAP ? unitCost(i, level, s) : Infinity)
     // Manual buying remains useful: only half of the wallet is available to the quartermaster.
     for (;;) {
       let chosen = -1
@@ -396,12 +396,11 @@ export class Game {
     const old = this.s
     const gems = rebirthGems(old)
     if (!gems) return false
-    const stars = rebirthStars(old)
     const chests = rebirthChests(old)
     const tower = old.tower + Number(old.summit)
     this.s = {
       ...freshGame(old.seed), gems: old.gems + gems, rebirths: old.rebirths + 1, started: true,
-      autoTrain: old.autoTrain, stars: old.stars + stars, pals: old.pals.slice(), familiar: old.familiar,
+      autoTrain: old.autoTrain, pals: old.pals.slice(), familiar: old.familiar,
       tower, skyClaim: old.skyClaim,
       relics: old.relics.slice(), chests: old.chests + chests, blessings: old.blessings.slice(), best: old.best, earned: old.earned,
       seconds: old.seconds, summons: old.summons, kills: old.kills, raids: old.raids,
@@ -421,7 +420,7 @@ export class Game {
     this.autoCountdown = 10
     this.familiarWait = FAMILIAR_PERIOD / 2
     this.refresh()
-    this.emit({ type: 'rebirth', gems, stars, chests, climbed: old.summit })
+    this.emit({ type: 'rebirth', gems, chests, climbed: old.summit })
     return true
   }
 
@@ -536,10 +535,11 @@ export class Game {
 
     if (boss) s.morale = 0
     const firstClear = !clearedBefore(s, floor)
+    const sureChest = guaranteedChest(s, floor)
     s.best = Math.max(s.best, (s.tower - 1) * SUMMIT + floor)
     const gems = boss && firstClear ? (fast ? 2 : 1) : 0
     s.gems += gems
-    const chest = floor % CHEST_EVERY === 0 && (firstClear || this.random() * 100 < repeatChestChance(s))
+    const chest = sureChest || floor % CHEST_EVERY === 0 && this.random() * 100 < repeatChestChance(s)
     const double = chest && this.triggers(DEEP.key)
     if (chest) s.chests += double ? 2 : 1
     if (floor === SUMMIT) {

@@ -136,7 +136,6 @@ test('new hires compete with spending the same budget on breakthroughs and follo
   ]
   for (const [hire, veteran, level] of choices) {
     const s = freshGame(42)
-    s.stars = 3600
     s.gold = unitCost(hire, 0, s)
     s.levels[veteran] = level
     const { amount, price } = quote(s, veteran, Infinity)
@@ -157,12 +156,12 @@ test('only hired units and the single next hireable ally are revealed; others st
   assert.equal(isKnownUnit(g.s, 0), true)
   assert.equal(isKnownUnit(g.s, 1), true)
   assert.equal(isKnownUnit(g.s, 2), true)
+  assert.equal(isKnownUnit(g.s, 20), false)
   assert.equal(isKnownUnit(g.s, 16), false)
-  assert.equal(isKnownUnit(g.s, 3), false)
   assert.equal(g.train(2), true)
-  assert.equal(nextHireable(g.s), 16)
-  assert.equal(isKnownUnit(g.s, 16), true)
-  assert.equal(isKnownUnit(g.s, 3), false)
+  assert.equal(nextHireable(g.s), 20)
+  assert.equal(isKnownUnit(g.s, 20), true)
+  assert.equal(isKnownUnit(g.s, 16), false)
 })
 
 test('the march scales with diminishing steps and ten-level milestones add deployment speed', () => {
@@ -445,7 +444,6 @@ test('prestige is optional, gated by cleared floors, and preserves permanent upg
   assert.equal(g.s.floor, 1)
   assert.equal(g.s.gems, before.gems + 50)
   assert.equal(g.s.best, 100)
-  assert.equal(g.s.stars, 20)
   assert.equal(g.s.familiar, -1)
   assert.equal(g.s.gold, 180)
   assert.deepEqual(g.s.relics, before.relics)
@@ -457,7 +455,7 @@ test('prestige is optional, gated by cleared floors, and preserves permanent upg
   assert.equal(g.s.summons, before.summons)
   assert.equal(g.army.length, 0)
   assert.equal(g.s.autoTrain, false)
-  assert.ok(unitPower(g.s, 0) > unitPower(freshGame(), 0))
+  assert.ok(unitPower(g.s, 0, 20) > unitPower(freshGame(), 0, 20))
 })
 
 test('automatic training is opt-in, spends at most half, and never spends during offline time', () => {

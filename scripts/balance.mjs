@@ -1,7 +1,7 @@
 import { Game } from '../src/game.ts'
 import { tasks } from '../src/goals.ts'
 import {
-  LEVEL_CAP, MAGIC, MORALE_CAP, PAL_ORDER, RAID_LAPS, STAGES, UNITS, blessingCost, canHire, evolveCost, floorBelow, fmt,
+  LEVEL_CAP, MAGIC, MORALE_CAP, PAL_ORDER, RAID_LAPS, STAGES, UNITS, blessingCost, evolveCost, floorBelow, fmt,
   unitCost, unitPower, spawnPeriod, pace, swings, maxDemons, BATCHES, quote, spellCost,
 } from '../src/rules.ts'
 import { TROPHIES } from '../src/trophies.ts'
@@ -36,7 +36,7 @@ export function spend(game, mode) {
     let best = 0, unit = -1
     for (const i of byPrice) {
       const lvl = s.levels[i]
-      if ((!hold && i === 0) || !canHire(s, i) || lvl >= LEVEL_CAP) continue
+      if ((!hold && i === 0) || lvl >= LEVEL_CAP) continue
       const price = unitCost(i, lvl, s)
       if (price > s.gold) continue
       const score = (weight(s, i, lvl + 1, hold) - weight(s, i, lvl, hold)) / price

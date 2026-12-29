@@ -12,26 +12,38 @@ const stars = Array.from({ length: 14 }, (_, i) => {
 }).join('')
 const burst = `<span class="stardust" aria-hidden="true">${stars}</span>`
 
+// Full-screen pixel stardust radiates in three staggered rings with non-uniform timing.
+const grandSparks = Array.from({ length: 28 }, (_, i) => {
+  const angle = i * 2.39996 + 0.25
+  const ring = i % 3
+  const reach = [0.46, 0.76, 1.0][ring] + (i % 4) * 0.04
+  const x = (Math.cos(angle) * reach).toFixed(3), y = (Math.sin(angle) * reach).toFixed(3)
+  const lag = [0, 26, 62][ring] + (i % 4) * 14
+  return `<i class="spark-r${ring}" style="--x:${x};--y:${y};--lag:${lag}ms"></i>`
+}).join('')
+
 export type Rebirth = Extract<GameEvent, { type: 'rebirth' }>
 
-export function runLoot(s: Progress, reward: Rebirth, unlocked: string) {
-  const { stars, gems, chests, climbed } = reward
+export function rebirthShow(s: Progress, reward: Rebirth) {
+  const { gems, chests, climbed } = reward
   const glow = s.glow >= 0 ? RELICS[s.glow] : null
-  return `<div class="run-loot" role="status">
-    <div class="run-head">
-      <span class="vortex" aria-hidden="true">${burst}${icon(3)}</span>
-      <div>
-        <strong>${climbed ? '第' + s.tower + '塔へ！' : '転生成功！'}</strong>
-        <div class="run-prizes">
-          <b aria-label="転生の星 +${fmt(stars)}"><span>★</span>+${fmt(stars)}</b>
-          <b aria-label="魔晶石 +${fmt(gems)}">${icon(GEM)}+${fmt(gems)}</b>
-          ${chests ? `<b aria-label="宝箱 +${chests}">${icon(2)}+${chests}</b>` : ''}
-        </div>
+  return `<div class="rebirth-backdrop" aria-hidden="true"></div>
+    <div class="rebirth-rays" aria-hidden="true"></div>
+    <div class="rebirth-pillar" aria-hidden="true"></div>
+    <div class="rebirth-flash" aria-hidden="true"></div>
+    <div class="rebirth-ring" aria-hidden="true"></div>
+    <div class="rebirth-ring second" aria-hidden="true"></div>
+    <span class="rebirth-sparks" aria-hidden="true">${grandSparks}</span>
+    <div class="rebirth-card">
+      <span class="rebirth-emblem" aria-hidden="true">${icon(3)}</span>
+      <strong class="rebirth-title">${climbed ? '第' + s.tower + '塔へ！' : '転生成功！'}</strong>
+      <div class="run-prizes">
+        <b aria-label="魔晶石 +${fmt(gems)}">${icon(GEM)}+${fmt(gems)}</b>
+        ${chests ? `<b aria-label="宝箱 +${chests}">${icon(2)}+${chests}</b>` : ''}
       </div>
-    </div>
-    ${unlocked ? `<div class="run-unlock">${unlocked}を解放！</div>` : ''}
-    <div class="run-glow">${glow ? icon(glow.art) + glow.name + ' がこの周だけ2倍' : '最初に開けた秘宝の効果が2倍'}</div>
-  </div>`
+      <div class="run-glow">${glow ? icon(glow.art) + '<span>' + glow.name + ' がこの周だけ2倍</span>' : '<span>最初に開けた秘宝の効果が2倍</span>'}</div>
+      <span class="rebirth-hint">タップで閉じる</span>
+    </div>`
 }
 
 export function evolution(image: string, stage: number, quick: boolean) {

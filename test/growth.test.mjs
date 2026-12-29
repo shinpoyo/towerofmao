@@ -103,7 +103,7 @@ test('a rebirth pays one shared currency (gems); stages, gems and the memory of 
 })
 
 test('automatic hiring remembers an ally exactly like a hand-made purchase', () => {
-  const g = new Game(progress(120, { gold: 1e18, rebirths: 1, stars: 20, familiar: 0, autoTrain: true }))
+  const g = new Game(progress(120, { gold: 1e18, rebirths: 1, familiar: 0, autoTrain: true }))
   g.advance(11)
   g.s.levels.forEach((level, i) => assert.equal(g.s.met[i], Number(level > 0)))
 })
@@ -169,6 +169,7 @@ test('legacy saves with evolution stones or from before evolution convert into g
   assert.equal(first.gems, EVOLVE_COSTS[0])
   // One rebirth at 100, one at 150 and one at 210 floors.
   const veteran = older(progress(41, { rebirths: 3, stars: 20 + 30 + 42, familiar: 0, best: 210, earned: 3e12, gems: 12 }))
+  assert.equal('stars' in veteran, false)
   assert.equal(veteran.gems, 12 + (4 + 5 + 6) * STONE_TO_GEMS)
   assert.equal(veteran.met[10], 1)
   assert.equal(veteran.met[12], 0)

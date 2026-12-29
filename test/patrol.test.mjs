@@ -225,7 +225,7 @@ test('a save from the version that repeated floors goes on climbing, even from t
 })
 
 test('the best floor of earlier runs is marked until this run passes it, also after a reload', () => {
-  const s = { ...freshGame(4), started: true, rebirths: 1, stars: 20, floor: 99, reached: 99, best: 100, hp: 1 }
+  const s = { ...freshGame(4), started: true, rebirths: 1, floor: 99, reached: 99, best: 100, hp: 1 }
   s.levels = UNITS.map((_, i) => i < 2 ? 900 : 0)
   const g = new Game(s)
   assert.equal(g.record, 100)

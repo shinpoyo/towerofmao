@@ -4,17 +4,16 @@ import type { Art } from './sprites.ts'
 import { CHAPTERS, found, readable } from './book.ts'
 import type { Page } from './book.ts'
 import type { ChestReward, Game } from './game.ts'
-import { discovery, evolution, relicCrest, runLoot } from './rewards.ts'
-import type { Rebirth } from './rewards.ts'
+import { discovery, evolution, relicCrest } from './rewards.ts'
 import { DAILY } from './goals.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
-  REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, STAR_BONUS_PCT, offlinePercent, offlineReward, rebirthChests,
-  relicFloor, relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, REBIRTH_PCT, RELICS, SUMMIT, UNITS, WORLD_NAMES,
-  bondPower, canBefriend, canEvolve, canHire, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, maxDemons,
-  milestoneAt, movement, nextMilestone, pace, rebirthBonus, rebirthGems, rebirthStars, recordName,
+  CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, GUARANTEED_CHEST_EVERY, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
+  REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests,
+  relicFloor, relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, RELICS, SUMMIT, UNITS, WORLD_NAMES,
+  bondPower, canBefriend, canEvolve, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, maxDemons,
+  milestoneAt, movement, nextMilestone, pace, rebirthGems, recordName,
   relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, startingGold, swings, timeText, unitName,
   unitPower, unitCost, world,
 } from './rules.ts'
@@ -129,17 +128,16 @@ export class Dialogs {
       <p>召喚した1体ごとに${GIANT_CHANCE * 100}%で、王冠をかぶった大物スライムが出ます。攻撃力は通常の${SLIME_VARIANTS[GIANT].powerMult}倍。色違いとは別で、変異の影響は受けません。</p>
       <h3>宝箱と秘宝</h3>
       <p>羽のついた宝箱はプレイ中に${SKY_PERIOD / 60}分ごとに現れます。${SKY_WINDOW}秒以内に押すと、その階の基本報酬3回分のゴールドを獲得。見送っても次はまた飛んできます。</p>
-      <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%になります。深い階へ進むほど、新しい秘宝が宝箱に加わります。</p>
+      <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%になり、${GUARANTEED_CHEST_EVERY}階ごとでは確実に手に入ります。深い階へ進むほど、新しい秘宝が宝箱に加わります。</p>
       <h3>目標とデイリー</h3>
       <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。最初の目標を終えると、毎日${DAILY}つのデイリーが届きます。「記録」タブでは、デイリーのほかに実績と図鑑も見られます。</p>
       <h3>魔晶石の使い道</h3>
       <p>ボス・目標・実績・転生で手に入る「魔晶石」は、「転生」タブの進化・相棒・永久契約に使えます。どれも転生しても続きます。</p>
       <p>進化した仲間は、攻撃力が大きく上がります。相棒は、連れている1体だけが力を貸してくれます。</p>
       <h3>${PRESTIGE_FLOOR}階のボスを倒したら</h3>
-      <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると5階突破ごとに星を1個獲得。全員の攻撃力に転生1回につき${REBIRTH_PCT}%、星1個につき${STAR_BONUS_PCT}%が加算されます。</p>
-      <p>転生時に、この周で突破した200階ごとに宝箱を1個（最大5個）獲得。持っている秘宝のうち、レベル上限のない1つが光り、次の転生まで効果が2倍になります。</p>
-      <p>星を集めると新たな仲間を雇えるようになります。解放で星は減りません。</p>
-      <p>${fmt(SUMMIT)}階を突破して転生すると次の塔へ。第2塔は星が2倍、第3塔は3倍と、塔が上がるほど報酬が増え、上層の敵も強くなります。</p>
+      <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると、この周で突破した階に応じた魔晶石と、200階ごとに宝箱を1個（最大5個）獲得します。</p>
+      <p>持っている秘宝のうち、レベル上限のない1つが光り、次の転生まで効果が2倍になります。攻撃力は魔晶石の進化・相棒・永久契約や秘宝で強化できます。</p>
+      <p>${fmt(SUMMIT)}階を突破して転生すると次の塔へ。第2塔は転生時の魔晶石が2倍、第3塔は3倍と、塔が上がるほど報酬が増え、上層の敵も強くなります。</p>
       <p>初回の転生で「自動強化」が解放されます。オンにすると、戦闘中は10秒ごとに所持金の半分までを使って、未雇用の魔物と安い強化を優先します。</p>
       <h3>留守中のゴールド</h3><p>${absence(s)}</p>
       <p class="fine">キーボード　スペースで召喚、1・2で魔法、Escで閉じる</p>
@@ -154,9 +152,8 @@ export class Dialogs {
     const next = nextMilestone(level)
     const breakNext = level > 0 ? milestoneAt(level + 1) : null
     const attack = unitPower(s, index, level || 1)
-    const locked = !canHire(s, index)
     const stage = s.evolved[index]
-    this.show(`${portrait(u.sprite, stage)}<span>${stagedName(u.name, stage)}</span>　${level ? 'Lv.' + level : locked ? '未解放' : '未雇用'}`, `
+    this.show(`${portrait(u.sprite, stage)}<span>${stagedName(u.name, stage)}</span>　${level ? 'Lv.' + level : '未雇用'}`, `
       <p>${index === 0 ? 'タップで召喚。最前線へ駆け寄り、敵を攻撃します。上限に達すると枠が空くまでロックされます。' :
         '一度雇うと、転生するまで自動で何度でも現れます。'}</p>
       ${line(level ? '攻撃力' : '雇用時の攻撃力', fmt(attack))}
@@ -169,11 +166,11 @@ export class Dialogs {
       ${line('移動速度', (movement(index) / travelFactor(s) / movement(3)).toFixed(2) + '倍')}
       ${level && level < LEVEL_CAP ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
       ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
-      ${locked ? '' : level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
+      ${level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
       ${s.met[index] && (s.gems || s.rebirths || stage) ? `<button class="raised secondary wide" id="to-evolve">${icon(GEM)}進化　${fmt(s.gems)}個</button>` : ''}
       <p id="buy-help" class="fine"></p>`)
     document.getElementById('to-evolve')?.addEventListener('click', () => this.evolve(index))
-    if (!locked && level < LEVEL_CAP) {
+    if (level < LEVEL_CAP) {
       el('single-buy').onclick = () => {
         if (this.hooks.game().train(index)) this.inspect(index)
         else el('buy-help').textContent = 'ゴールドが足りません。'
@@ -188,7 +185,6 @@ export class Dialogs {
       line('雇った仲間', `${s.levels.filter(Boolean).length - 1}体`),
       line('出撃中の仲間', (this.hooks.game().army.length - this.hooks.game().demons) + '体'),
       line('相棒', FAMILIARS[s.familiar]?.name ?? 'なし'),
-      line('転生の星', '★ ' + fmt(s.stars)), line('転生による攻撃力', '+' + fmt(rebirthBonus(s)) + '%'),
       line('達成した目標', fmt(s.goal)),
       line('累計撃破数', fmt(s.kills) + '体'), line('倒した強敵', fmt(s.raids) + '体'), line('スライム召喚数', fmt(s.summons) + '体'),
       line('獲得ゴールド累計', fmt(s.earned) + ' G'), line('転生回数', s.rebirths + '回'),
@@ -323,14 +319,13 @@ export class Dialogs {
   }
 
   // Gems make a chosen unit stronger for good. The dialog stays open while the player decides how far to go.
-  evolve(index?: number, reward?: Rebirth, unlocked = '') {
+  evolve(index?: number) {
     const game = this.hooks.game(), s = game.s
-    const met = shopOrder(s).filter(i => s.met[i])
+    const met = shopOrder().filter(i => s.met[i])
     // The one that has come furthest is the player's favourite. Until there is one, the bat makes the case.
     const favorite = met.reduce((best, i) => s.evolved[i] > s.evolved[best] ? i : best, 1)
     let chosen = index ?? favorite
     this.show(`${icon(3)}進化${purse}`, `
-      ${reward ? runLoot(s, reward, unlocked) : ''}
       <div class="companions evolvers">
         ${met.map(i => `<button data-evolve="${i}" class="companion"></button>`).join('')}
       </div>
@@ -519,12 +514,10 @@ export class Dialogs {
     const action = s.summit ? `第${s.tower + 1}塔へ` : '転生する'
     this.show(`${icon(3)}魔王の転生`, `<h3 id="rebirth-preview">第${s.tower}塔　${fmt(cleared(s))}階突破</h3>
       ${s.summit ? `<p>次は第${s.tower + 1}塔へ進みます。</p>` : ''}
-      ${line('転生の星', `★ ${fmt(s.stars)} → ${fmt(s.stars + rebirthStars(s))}（+${fmt(rebirthStars(s))}）`)}
-      ${line('全員の攻撃力', `+${fmt(rebirthBonus(s))}% → +${fmt(rebirthBonus(s, true))}%`)}
       ${line('魔晶石', '+' + rebirthGems(s).toLocaleString('en-US') + ' 個')}
       ${chests ? line('宝箱', '+' + chests + ' 個') : ''}
       <p>1階から<em>${fmt(startingGold(s.rebirths + 1))} G</em>で再出発。仲間の雇用、軍のレベル、魔法はリセットされます。</p>
-      <p class="fine">星・相棒・進化・秘宝・宝箱・契約・魔晶石・戦績は残ります。</p>
+      <p class="fine">相棒・進化・秘宝・宝箱・契約・魔晶石・戦績は残ります。</p>
       ${confirmButtons(action)}`)
     el('cancel').onclick = () => this.sheet.close()
     el('accept').onclick = () => {
@@ -568,7 +561,6 @@ export class Dialogs {
       return
     }
     this.show('セーブデータを読み込む', `${line('到達階', `第${snap.s.tower}塔　${snap.s.floor}階`)}${line('所持ゴールド', fmt(snap.s.gold) + ' G')}
-      ${line('転生の星', '★ ' + fmt(snap.s.stars))}
       ${line('転生回数', snap.s.rebirths + '回')}<p>現在の進行と設定を、このデータで上書きします。</p>
       ${confirmButtons('読み込む')}`)
     el('cancel').onclick = () => this.settings()
