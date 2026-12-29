@@ -1195,7 +1195,7 @@ async function hints(browser,tag,touch) {
       for (const word of [MAGIC[i].name,'Lv.'+s.magic[i],...Object.values(facts[i])]) assert.ok(text.includes(word),`${word} is missing in: ${text}`)
       return text
     }
-    assert.deepEqual(facts.map(f => Object.values(f).join(' ')),['全員の攻撃力 ×2 14.9秒 39.1秒','獲得ゴールド ×1.8 22.3秒 47.3秒'])
+    assert.deepEqual(facts.map(f => Object.values(f).join(' ')),['全員の攻撃力 ×2 24.8秒 4分33秒','獲得ゴールド ×1.8 37.2秒 9分5秒'])
     await seed(page,s,30)
     assert.ok((await label('#toast')).includes('放置収入'))
     for (const i of [0,1]) {
@@ -1294,10 +1294,11 @@ async function hints(browser,tag,touch) {
     await insist()
     await card.waitFor()
     assert.ok(/発動中 あと\d+秒/.test(await tells(0)),'and how long it goes on')
-    await seed(page,{...s,cooldown:[25,0]})
+    await seed(page,{...s,cooldown:[275,0]})
+    assert.match(await label('#spell-0 .quick-time'),/^4:3[45]$/)
     await insist()
     await card.waitFor()
-    assert.ok(/再使用まで あと\d+秒/.test(await tells(0)),'or when it is ready')
+    assert.ok(/再使用まで あと4分3[45]秒/.test(await tells(0)),'or when it is ready')
     assert.equal((await active())[0],false)
     await seed(page,level(12,{goal:4}))
     await press('#quest')
@@ -1504,7 +1505,7 @@ async function celebrations(browser,tag,touch) {
     assert.equal((await stored(page)).s.chests,0)
 
     // At the summit no attacks can consume the roll for the second flag.
-    await seed(page,level(SUMMIT,{best:SUMMIT,hp:0,summit:true,seed:1150,chests:1,relics:RELICS.map(()=>1)}))
+    await seed(page,level(SUMMIT,{best:SUMMIT,hp:0,summit:true,seed:979,chests:1,relics:RELICS.map(()=>1)}))
     await press('#chest-fab')
     await press('#chest-open-btn')
     await page.waitForSelector('#chest-done')

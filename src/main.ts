@@ -2,7 +2,7 @@ import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, WORLD_NAMES, bossIndex,
-  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPercent, skyWait, spellDuration, spellFacts, spellRest, timeText,
+  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPercent, skyWait, spanText, spellDuration, spellFacts, spellRest, timeText,
   unitName, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -406,7 +406,14 @@ async function boot() {
   // Where a spell stands right now.
   function standing(i: number) {
     const { active, cooldown } = game.s
-    return active[i] > 0 ? `発動中　あと${Math.ceil(active[i])}秒` : cooldown[i] > 0 ? `再使用まで　あと${Math.ceil(cooldown[i])}秒` : ''
+    return active[i] > 0 ? `発動中　あと${spanText(Math.ceil(active[i]))}`
+      : cooldown[i] > 0 ? `再使用まで　あと${spanText(Math.ceil(cooldown[i]))}` : ''
+  }
+
+  function clockText(seconds: number) {
+    if (seconds <= 0) return ''
+    if (seconds < 60) return seconds + 's'
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
   }
 
   // The number on the summon button counts slimes only, although allies crowd the floor as well.
@@ -419,7 +426,7 @@ async function boot() {
 
   function spellCard(i: number) {
     const { effect, power, lasts, rests } = spellFacts(game.s, i), state = standing(i)
-    const time = (seconds: string) => `<b>${seconds.replace('秒', '<small>秒</small>')}</b>`
+    const time = (text: string) => `<b>${text.replace(/[分秒]/g, '<small>$&</small>')}</b>`
     return `<strong>${MAGIC[i].name} <i>Lv.${game.s.magic[i]}</i></strong><span>${effect} <b>${power}</b></span>
       <span>持続 ${time(lasts)} → 再使用待ち ${time(rests)}</span>${state && `<em>${state}</em>`}`
   }
@@ -503,7 +510,8 @@ async function boot() {
       b.classList.toggle('cooling', !active && cd)
       b.setAttribute('aria-disabled', String(cd || s.summit))
       const timer = Math.ceil(active ? s.active[i] : s.cooldown[i])
-      setText(b.querySelector('.quick-time')!, timer ? timer + 's' : '')
+      b.classList.toggle('long-timer', timer >= 60)
+      setText(b.querySelector('.quick-time')!, clockText(timer))
       // The shade drains with the magic itself first, then with the time it needs to recharge.
       const rest = active ? s.active[i] / spellDuration(s, i) : s.cooldown[i] / spellRest(s, i)
       b.querySelector<HTMLElement>('.quick-gauge')!.style.transform = `scaleY(${Math.min(1, rest).toFixed(3)})`

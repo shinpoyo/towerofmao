@@ -115,7 +115,7 @@ export function decode(raw: string | null): Snapshot | null {
     if (![s.gems, s.kills, s.summons, s.rebirths].every(v => valid(v, Number.MAX_SAFE_INTEGER))) return null
     s.autoTrain = s.autoTrain === true && s.rebirths > 0
     if (!valid(s.seed, 0xffffffff)) return null
-    if (!Array.isArray(s.relics) || ![8, 16, 23, RELICS.length].includes(s.relics.length)) return null
+    if (!Array.isArray(s.relics) || ![8, 16, 23, 24, RELICS.length].includes(s.relics.length)) return null
     if (s.relics.length < RELICS.length) s.relics = [...s.relics, ...Array(RELICS.length - s.relics.length).fill(0)]
     if (!vector(s.relics, Array(RELICS.length).fill(1e9))) return null
     if (s.glow === undefined) s.glow = -1
@@ -126,7 +126,7 @@ export function decode(raw: string | null): Snapshot | null {
     if (s.chests === undefined) s.chests = 0
     if (!valid(s.chests, 1e9)) return null
     if (!vector(s.blessings, Array(3).fill(CONTRACT_CAP))) return null
-    if (!vector(s.active, DURATION.map(d => d * 2), false) || !vector(s.cooldown, COOLDOWN.map(c => c * 2), false)) return null
+    if (!vector(s.active, DURATION.map(d => d * 4), false) || !vector(s.cooldown, COOLDOWN.map(c => c * 2), false)) return null
     const minimumStars = s.rebirths * (PRESTIGE_FLOOR / 5)
     let legacyStars = valid(s.stars, s.rebirths ? Number.MAX_SAFE_INTEGER : 0, true, minimumStars) ? s.stars : minimumStars
     if (s.version === 1) {

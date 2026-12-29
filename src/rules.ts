@@ -169,7 +169,9 @@ export function magicBossPct(level: number) { return tiered(level, 20, 2.5, 60, 
 export function magicDiscountPct(level: number) { return tiered(level, 20, 0.8, 50, 0.4, 0.2) }
 
 // Save indices never change. Deep relics have a larger first step, then a fixed increment.
-export const DEEP = { flag: 16, bank: 17, hammer: 18, twins: 19, bell: 20, coin: 21, key: 22, map: 23 } as const
+export const DEEP = {
+  flag: 16, bank: 17, hammer: 18, twins: 19, bell: 20, coin: 21, key: 22, map: 23, watch: 24, lantern: 25,
+} as const
 export const CHEST_EVERY = 10
 export const GUARANTEED_CHEST_EVERY = 100
 export const REPEAT_CHEST_PCT = 10
@@ -198,6 +200,8 @@ export const RELICS = [
   { name: '宝石の金貨',       art: 37, effect: '金色の敵のゴールド',   pct: 8, first: 28, cap: 10, sign: '+', floor: 600 },
   { name: '双葉の鍵',         art: 38, effect: '宝箱が2個になる確率',   pct: 2, first: 7,  cap: 10, sign: '+', floor: 900 },
   { name: '財宝の地図',       art: 39, effect: '突破済み宝箱の出現率', pct: 2, first: 4,  cap: 9,  sign: '+', floor: 100 },
+  { name: '時戻しの時計',     art: 40, effect: '魔法のクールタイム',   pct: 5, first: 15, cap: 10, sign: '-', floor: 250 },
+  { name: '永劫の灯火',       art: 41, effect: '魔法の持続時間',       pct: 8, first: 28, cap: 10, sign: '+', floor: 350 },
 ] as const
 
 export const SPEED_RELIC_CAP = RELICS[4].cap
@@ -293,8 +297,8 @@ export function skyTime(seconds: number) {
 }
 // How long until the next chest flies by, in seconds of play.
 export const skyWait = (seconds: number) => SKY_PERIOD - skyTime(seconds).elapsed
-export const COOLDOWN = [55, 70]
-export const DURATION = [12, 18]
+export const COOLDOWN = [320, 630]
+export const DURATION = [20, 30]
 export const BATCHES = [1, 10, 100, Infinity]
 export const batchName = (n: number) => n === Infinity ? 'MAX' : `×${n}`
 
@@ -527,12 +531,13 @@ export function spellPower(s: Progress, i: number) {
 }
 
 export function spellDuration(s: Progress, i: number) {
-  return DURATION[i] * Math.min(2, relicPower(s, 8))
+  return DURATION[i] * Math.min(2, relicPower(s, 8)) * relicPower(s, DEEP.lantern)
 }
 
 // How long a spell rests once it has worn off.
 export function spellRest(s: Progress, i: number) {
-  return (COOLDOWN[i] - DURATION[i]) / relicPower(s, 7)
+  const cut = 1 - relicPercent(DEEP.watch, s.relics[DEEP.watch]) / 100
+  return (COOLDOWN[i] - DURATION[i]) * cut / relicPower(s, 7)
 }
 
 export function variantChance(s: Progress) {
@@ -695,11 +700,19 @@ export function magicStep(s: Progress, i: number) {
   return { effect, now: strength(s), next: next ? strength(next) : '' }
 }
 
+// Spell durations and cooldowns: tenths of a second under a minute, minutes and whole seconds from a minute up.
+export function spanText(seconds: number) {
+  const tenths = Math.round(seconds * 10) / 10
+  if (tenths < 60) return tenths + '秒'
+  const whole = Math.round(seconds)
+  const mins = Math.floor(whole / 60), rem = whole % 60
+  return rem ? `${mins}分${rem}秒` : `${mins}分`
+}
+
 // What casting one of the two spells of the battle does, by the rules that the game itself goes by.
 export function spellFacts(s: Progress, i: number) {
-  const seconds = (n: number) => Math.round(n * 10) / 10 + '秒'
   const { effect, now } = magicStep(s, i)
-  return { effect, power: now, lasts: seconds(spellDuration(s, i)), rests: seconds(spellRest(s, i)) }
+  return { effect, power: now, lasts: spanText(spellDuration(s, i)), rests: spanText(spellRest(s, i)) }
 }
 
 export function blessingCost(s: Progress, i: number) {

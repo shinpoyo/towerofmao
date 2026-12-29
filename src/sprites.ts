@@ -14,7 +14,7 @@ export function surface(width: number, height: number) {
 export const RIM = 7
 // The gem icon on the atlas, shared by contracts and evolution, and the picture book after the last relic.
 export const GEM = 7
-export const BOOK = 40
+export const BOOK = 42
 const ATLAS_ICONS = 32
 
 export interface Art {

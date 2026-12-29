@@ -5,7 +5,7 @@ import {
   DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, GUARANTEED_CHEST_EVERY, OFFLINE_CAP, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT,
   bounty, enemyLife, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, guaranteedChest, maxDemons,
   offlineReward, opponentLife, rebirthChests, relicFloor, relicPercent, relicPower, relicStatText, repeatChestChance,
-  travelFactor, unitPower,
+  spellDuration, spellRest, travelFactor, unitPower,
 } from '../src/rules.ts'
 import { GUIDE } from '../src/goals.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
@@ -15,7 +15,7 @@ function at(floor, best = floor - 1) {
 }
 const restored = s => decode(encode(s,newOptions()))?.s
 
-test('old 16-relic and 23-relic saves load without losing levels, pending chests, the fight or permanent progress', () => {
+test('old 16-relic, 23-relic and 24-relic saves load without losing levels, pending chests, the fight or permanent progress', () => {
   const s = at(201).s
   s.relics = Array.from({length:16},(_,i)=>i+1)
   s.gems=378
@@ -26,9 +26,11 @@ test('old 16-relic and 23-relic saves load without losing levels, pending chests
   const migrated = restored(s)
   assert.deepEqual(migrated,{...s,relics:[...s.relics,...Array(RELICS.length - 16).fill(0)],glow:-1,skyClaim:0})
   assert.deepEqual(restored(migrated),migrated)
-  const v23 = {...migrated, relics: Array.from({length:23},(_,i)=>i+1)}
-  const migrated23 = restored(v23)
-  assert.deepEqual(migrated23.relics, [...v23.relics, 0])
+  for (const len of [23, 24]) {
+    const legacy = {...migrated, relics: Array.from({length: len},(_,i)=>i+1)}
+    const upgraded = restored(legacy)
+    assert.deepEqual(upgraded.relics, [...legacy.relics, ...Array(RELICS.length - len).fill(0)])
+  }
   for (const invalid of [{glow:0},{glow:-2},{skyClaim:1},{relics:Array(17).fill(1)}]) {
     assert.equal(restored({...migrated,...invalid}),undefined)
   }
@@ -77,7 +79,7 @@ test('rebirth adds 0–5 chests from this run and doubles one bonus without alte
   assert.equal(relicPower(g.s,0),1.3)
   assert.equal(relicStatText(0,3,g.s.glow),'全員の攻撃力 +30%')
   assert.deepEqual(restored(g.s),g.s)
-  for (const glow of [4,6,DEEP.bank,DEEP.map,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
+  for (const glow of [4,6,DEEP.bank,DEEP.map,DEEP.watch,DEEP.lantern,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
   Object.assign(g.s,{floor:101,reached:101,hp:enemyLife(101)})
   g.s.relics[1]=1
   assert.ok(g.rebirth())
@@ -228,6 +230,26 @@ test('repeated multiples of 100 always drop a chest without boss gems, and can s
     assert.equal(g.s.chests, expectedChests, `floor ${floor} keyLv ${keyLv}`)
     assert.equal(g.s.gems, 0, 'repeated 100th boss never pays first-clear gems')
   }
+})
+
+test('deep spell relics shorten cooldowns and extend durations on top of the base relics and survive saving', () => {
+  const g = at(360)
+  assert.deepEqual([spellDuration(g.s, 0), spellRest(g.s, 0)], [20, 300])
+  assert.deepEqual([spellDuration(g.s, 1), spellRest(g.s, 1)], [30, 600])
+  g.s.relics[DEEP.watch] = 1
+  g.s.relics[DEEP.lantern] = 1
+  assert.ok(Math.abs(spellRest(g.s, 0) - 255) < 1e-9)
+  assert.ok(Math.abs(spellRest(g.s, 1) - 510) < 1e-9)
+  assert.ok(Math.abs(spellDuration(g.s, 0) - 25.6) < 1e-9)
+  assert.ok(Math.abs(spellDuration(g.s, 1) - 38.4) < 1e-9)
+  g.s.relics[7] = 20
+  g.s.relics[8] = 25
+  g.s.relics[DEEP.watch] = 10
+  g.s.relics[DEEP.lantern] = 10
+  assert.deepEqual([spellDuration(g.s, 0), spellRest(g.s, 0)], [80, 60])
+  assert.deepEqual([spellDuration(g.s, 1), spellRest(g.s, 1)], [120, 120])
+  assert.ok(g.cast(0) && g.cast(1))
+  assert.deepEqual(restored(g.s), g.s)
 })
 
 test('a sky chest expires, cannot pay twice across reloads or rebirths, and ignores time away', () => {

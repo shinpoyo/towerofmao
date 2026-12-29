@@ -159,6 +159,59 @@ export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
     glint(23, 10, 2.4)
   }
 
+  function watch() {
+    // Ornate golden pocket watch with a midnight-blue face and glowing cyan rewind arc.
+    paint(gold, 'M12 5 A4 4 0 1 1 20 5 L18 5 A2 2 0 1 0 14 5Z', ink, 1.3)
+    paint(bronze, 'M13.5 5.5 H18.5 V9.5 H13.5 Z', ink, 1.2)
+    paint(gold, 'M14.5 6 H17.5 V9 H14.5 Z')
+    paint(gold, 'M22.5 8 L25.5 6.5 L27 9 L24 10.5 Z', ink, 1.1)
+    oval(16, 19.5, 11.5, 11.5, bronze, ink)
+    oval(16, 18.5, 11.5, 11.5, gold, ink)
+    oval(16, 18.5, 10, 10, lemon)
+    oval(16, 18.5, 8.6, 8.6, '#1f2358', bronze)
+    paint(blue, 'M8 18.5 A8 8 0 0 1 23 14.5 Q16 14 10 22Z')
+    // Cardinal hour marks
+    paint(lemon, 'M15.3 11 H16.7 V13 H15.3 Z M15.3 24 H16.7 V26 H15.3 Z M8.5 17.8 H10.5 V19.2 H8.5 Z M21.5 17.8 H23.5 V19.2 H21.5 Z')
+    // Counter-clockwise rewind arc in mint/sky
+    paint(mint, 'M10.8 14.2 A6.8 6.8 0 0 1 21.8 15.2 L20.4 16.2 A5.2 5.2 0 0 0 12.1 15.4 Z')
+    paint(mint, 'M9.5 12.4 L10.2 16.5 L13.8 15.2 Z')
+    // Hands & center pin
+    paint(light, 'M15.4 13.5 H16.6 V19 H15.4 Z M16 17.8 L20.8 20.6 L20 21.8 L15.4 19 Z')
+    oval(16, 18.5, 1.7, 1.7, gold, ink)
+    glint(9.5, 11, 2.8)
+    glint(25, 25, 2.5)
+  }
+
+  function lantern() {
+    // Stepped golden magic lantern holding a glowing violet-to-white eternal flame.
+    paint(gold, 'M13 4 A3 3 0 1 1 19 4 L17.6 4 A1.6 1.6 0 1 0 14.4 4Z', ink, 1.2)
+    paint(bronze, 'M9 9 Q16 4.5 23 9 V11 H9 Z', ink, 1.5)
+    paint(gold, 'M10 9 Q16 5.5 22 9 V10.5 H10 Z')
+    paint(lemon, 'M11.5 8.5 Q16 6 20 8.2 L18 9.2 H12 Z')
+    paint(bronze, 'M7 10 H25 V12.5 H7 Z', ink, 1.4)
+    paint(lemon, 'M8 10.6 H24 V11.7 H8 Z')
+    // Glass chamber & violet glow
+    paint('#221343', 'M8.5 12.5 H23.5 V24.5 H8.5 Z', ink, 1.5)
+    paint('#4b2078', 'M10 13.5 H22 V23.5 H10 Z')
+    paint(sky, 'M10.5 14 H12 V22.5 H10.5 Z')
+    // Eternal flame layers
+    paint('#b83cf0', 'M16 13.5 Q21.5 17 20.5 21.5 Q18.8 23.8 16 23.8 Q13.2 23.8 11.5 21.5 Q10.5 17 16 13.5 Z')
+    paint(rose, 'M16 15 Q19.6 17.8 19 21.2 Q17.8 23 16 23 Q14.2 23 13 21.2 Q12.4 17.8 16 15 Z')
+    paint(lemon, 'M16 16.5 Q18.2 18.6 17.8 21.2 Q17 22.4 16 22.4 Q15 22.4 14.2 21.2 Q13.8 18.6 16 16.5 Z')
+    paint(light, 'M16 18.2 Q17.2 19.6 16.8 21.4 Q16 22 15.2 21.4 Q14.8 19.6 16 18.2 Z')
+    // Vertical lantern bars
+    paint(gold, 'M8 12.5 H10 V24.5 H8 Z M22 12.5 H24 V24.5 H22 Z', ink, 1.1)
+    // Stepped base
+    paint(bronze, 'M7 24.5 H25 V27.5 H7 Z', ink, 1.4)
+    paint(gold, 'M8 25 H24 V27 H8 Z')
+    paint(lemon, 'M8.5 25 H18 V26 H8.5 Z')
+    paint(bronze, 'M9 27.5 H23 V30 H9 Z', ink, 1.4)
+    paint(gold, 'M10 28 H22 V29.3 H10 Z')
+    glint(16, 18.2, 2.2)
+    glint(6, 13, 2.6)
+    glint(26.5, 20, 2.4)
+  }
+
   function book() {
     // An open picture book: a slime on the left page, the words about it on the right one.
     paint(wine, 'M1 8 L15 10 H17 L31 8 V27 L18 29 H14 L1 27Z', ink, 1.6)
@@ -172,7 +225,7 @@ export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
     paint(ruby, 'M22 4.6 H26 V9 L24 7.4 22 9Z', ink, 0.9)
   }
 
-  return [flag, moon, hammer, twins, bell, coin, key, map, book].map(draw => {
+  return [flag, moon, hammer, twins, bell, coin, key, map, watch, lantern, book].map(draw => {
     c.clearRect(0, 0, 32, 32)
     c.save()
     c.translate(0.5, 0.5)

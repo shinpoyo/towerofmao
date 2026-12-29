@@ -53,7 +53,7 @@ export const QUESTS: { text: string, deed: Deed, place: Place, prize: Prize, nee
   { text: '下の階で強敵を倒す', deed: 'raid',   place: 'below',  prize: 'chest', needs: [1, 2, 3, 5] },
   { text: '金色の敵を倒す',     deed: 'golden', place: 'summon', prize: 'chest', needs: [1, 1, 2, 3], seen: s => s.gilded > 0 },
 
-  { text: '魔法を使う',         deed: 'cast',   place: 'spells', prize: 'gem',   needs: [3, 5, 8, 10] },
+  { text: '魔法を使う',         deed: 'cast',   place: 'spells', prize: 'gem',   needs: [2, 3, 4, 6] },
   { text: '魔法を強化',         deed: 'learn',  place: 'magic',  prize: 'gem',   needs: [2, 5, 10, 15] },
   { text: '空の宝箱を取る',     deed: 'sky',    place: 'sky',    prize: 'gem',   needs: [1, 1, 2, 3], seen: s => s.skies + s.skyClaim > 0 },
 ]

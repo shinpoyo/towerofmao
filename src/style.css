@@ -149,8 +149,9 @@ h1 small { font-size: .72em; vertical-align: 6%; margin: 0 1px; }
 .quick.casting .quick-gauge { background: linear-gradient(#ffca5cb0, #e2782f70 6px); }
 .quick-time {
   position: absolute; inset: 0; padding-bottom: 14px; display: none; align-items: center; justify-content: center;
-  font: 31px var(--num); text-shadow: 1px 2px #140e20,-1px -1px #140e20;
+  font: 31px var(--num); white-space: nowrap; text-shadow: 1px 2px #140e20,-1px -1px #140e20;
 }
+.quick.long-timer .quick-time { font-size: 23px; letter-spacing: -.02em; }
 .quick img { transition: opacity 160ms ease; }
 .quick.cooling img, .quick.casting img { opacity: .39; }
 .quick.cooling .quick-time, .quick.casting .quick-time { display: flex; }
@@ -575,6 +576,7 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .quick { gap: 1px; font-size: 12px; border-width: 2px; border-radius: 6px; }
   .quick img { width: 58%; height: auto; max-height: calc(var(--action) * .58); }
   .quick-time { font-size: 25px; }
+  .quick.long-timer .quick-time { font-size: 19px; }
   .summon { gap: 6px; padding: 4px 6px 6px; border-width: 2px; }
   .summon:before, .summon:after { width: 4px; height: 4px; }
   .command { gap: 2px; }
@@ -701,6 +703,7 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .topwrap { padding-right: 6px; }
   .field { bottom: 0; }
   .actions { left: var(--west); bottom: max(7px,var(--south)); width: min(100% - 14px - var(--west),440px); }
+  .quick.long-timer .quick-time { font-size: 17px; }
   .command strong { font-size: 16px; }
   .menu {
     inset: 0 0 0 auto; width: calc(var(--side) + var(--east)); padding-right: var(--east);

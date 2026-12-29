@@ -230,16 +230,29 @@ test('temporary magic boosts power and coins only during the buff and respects r
 
 test('what a spell says about itself is what happens when it is cast', () => {
   const grown = { magic: [8, 6, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : 0) }
+  const deep = { magic: [8, 6, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : i === 24 || i === 25 ? 1 : 0) }
   const capped = { magic: MAGIC.map(spell => spell.cap), relics: RELICS.map(() => 40), familiar: 6 }
   assert.deepEqual([0, 1].map(i => spellFacts(freshGame(1), i)), [
-    { effect: '全員の攻撃力', power: '×1.6', lasts: '12秒', rests: '43秒' },
-    { effect: '獲得ゴールド', power: '×1.5', lasts: '18秒', rests: '52秒' },
+    { effect: '全員の攻撃力', power: '×1.6', lasts: '20秒', rests: '5分' },
+    { effect: '獲得ゴールド', power: '×1.5', lasts: '30秒', rests: '10分' },
   ])
   assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...grown }, i)), [
-    { effect: '全員の攻撃力', power: '×2', lasts: '14.9秒', rests: '39.1秒' },
-    { effect: '獲得ゴールド', power: '×1.8', lasts: '22.3秒', rests: '47.3秒' },
+    { effect: '全員の攻撃力', power: '×2', lasts: '24.8秒', rests: '4分33秒' },
+    { effect: '獲得ゴールド', power: '×1.8', lasts: '37.2秒', rests: '9分5秒' },
   ])
-  for (const more of [{}, grown, capped]) {
+  assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...deep }, i)), [
+    { effect: '全員の攻撃力', power: '×2', lasts: '31.7秒', rests: '3分52秒' },
+    { effect: '獲得ゴールド', power: '×1.8', lasts: '47.6秒', rests: '7分44秒' },
+  ])
+  assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...capped }, i)), [
+    { effect: '全員の攻撃力', power: '×7', lasts: '1分20秒', rests: '40秒' },
+    { effect: '獲得ゴールド', power: '×6.88', lasts: '2分', rests: '1分20秒' },
+  ])
+  const parseSpan = told => {
+    const mins = told.match(/(\d+)分/), secs = told.match(/([\d.]+)秒/)
+    return (mins ? Number(mins[1]) * 60 : 0) + (secs ? Number(secs[1]) : 0)
+  }
+  for (const more of [{}, grown, deep, capped]) {
     for (const i of [0, 1]) {
       const game = at(300, { ...more, levels: UNITS.map(() => 60) }), strength = () => i ? goldMultiplier(game.s) : unitPower(game.s, 2)
       const wait = over => {
@@ -251,7 +264,10 @@ test('what a spell says about itself is what happens when it is cast', () => {
         return steps * TICK
       }
       const { power, lasts, rests } = spellFacts(game.s, i), before = strength()
-      const near = (seconds, told) => assert.ok(Math.abs(seconds - parseFloat(told)) < 0.05 + 2 * TICK, `${seconds} seconds, not ${told}`)
+      const near = (seconds, told) => {
+        const tol = told.includes('分') ? 0.5 + 2 * TICK : 0.05 + 2 * TICK
+        assert.ok(Math.abs(seconds - parseSpan(told)) < tol, `${seconds} seconds, not ${told}`)
+      }
       assert.equal(game.cast(i), true)
       assert.equal('×' + Math.round(strength() / before * 100) / 100, power)
       near(wait(() => strength() === before), lasts)
@@ -346,7 +362,7 @@ test('variant slimes spawn from 1% base up to 42% with magic and apply distinct 
 test('new spells and relics expand build options cleanly with caps and discounts', () => {
   const s = freshGame(5)
   assert.equal(MAGIC.length, 10)
-  assert.equal(RELICS.length, 24)
+  assert.equal(RELICS.length, 26)
   s.relics[8] = 25
   assert.equal(spellDuration(s, 0), DURATION[0] * 2)
   assert.equal(spellDuration(s, 1), DURATION[1] * 2)
