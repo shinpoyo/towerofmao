@@ -1,8 +1,10 @@
+import { Absence } from './away.ts'
+import type { Report } from './away.ts'
 import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, WORLD_NAMES, bossIndex,
-  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicPercent, skyWait, spanText, spellDuration, spellFacts, spellRest, timeText,
+  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicAmount, skyWait, spanText, spellDuration, spellFacts, spellRest, timeText,
   unitName, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -26,6 +28,12 @@ import { updateSkyChest } from './sky.ts'
 // After this many slimes everybody knows how to call them. The button then tells them apart from the allies instead.
 const SCHOOLING = 50
 
+// Whoever was away for ten minutes gets a full report. Anything shorter is told in passing.
+const LONG_ABSENCE = 600
+const SHORT_ABSENCE = 10
+// No slow device explains so many seconds between two pictures: the page was held back, or the device was asleep.
+const LAPSE = 2
+
 // Quests change at midnight, by the clock of the device.
 function localDay() {
   const now = new Date()
@@ -39,9 +47,16 @@ async function boot() {
   favicon.href = art.items[8].toDataURL()
 
   let storageReady = true
+  let savedAt = 0
+  // How far the game had come at the last save of this window.
   let lastSaved = 0
   let uiClock = 0
-  let hiddenSince = document.hidden ? Date.now() : 0
+  // The player looks on, is gone, or is back while the army still catches up on the time in between.
+  let presence: 'here' | 'gone' | 'back' = 'here'
+  let background = 0
+  const absence = new Absence()
+  let news!: Report & { late: string }
+  let greeted = false
   let noticeTimer = 0
   let toastTimer = 0
   let denyTimer = 0
@@ -230,7 +245,7 @@ async function boot() {
   }
 
   function save() {
-    const stamp = Date.now()
+    const stamp = absence.moment
     try {
       writeSave(localStorage, encode(game.s, options, stamp))
       storageReady = true
@@ -238,6 +253,7 @@ async function boot() {
       if (storageReady) toast('自動保存できません。設定からデータを書き出せます')
       storageReady = false
     }
+    savedAt = Date.now()
     lastSaved = stamp
   }
 
@@ -248,11 +264,34 @@ async function boot() {
     return late
   }
 
-  function returnFromAbsence(seconds: number) {
-    const earned = game.offline(seconds), late = newDay()
-    if (seconds >= 60 && earned > 0 && !sheet.sheet.open) sheet.offline(seconds, earned, late)
-    else if (late) toast('前回のデイリー　' + late)
-    else if (seconds >= 10 && earned > 0) toast(`放置収入 +${fmt(earned)} G`)
+  // The player returns, or the page wakes up. From the next picture on the army catches up.
+  function comeBack() {
+    absence.elapse()
+    presence = 'back'
+    news = { ...absence.report(game), late: '' }
+    scene.clear()
+    if (news.seconds < LONG_ABSENCE || !game.s.started || game.s.summit || sheet.sheet.open) return
+    greeted = true
+    sheet.welcome(() => news)
+  }
+
+  function catchUp() {
+    absence.elapse()
+    const done = absence.catchUp(game, sheet.sheet.open ? 45 : 24)
+    news = { ...absence.report(game), late: done ? newDay() : '' }
+    sheet.update()
+    if (!done) return
+    presence = 'here'
+    const { seconds, from, to, gold, chests, late } = news
+    if (to > PRESTIGE_FLOOR && from <= PRESTIGE_FLOOR) menu.badge(3)
+    if (!greeted) {
+      if (late) toast('前回のデイリー　' + late)
+      else if (seconds >= SHORT_ABSENCE && gold > 0) toast(`留守中　${to > from ? `+${to - from}階　` : ''}+${fmt(gold)} G`)
+    }
+    greeted = false
+    save()
+    renderHud()
+    if (chests > 0) popChest()
   }
 
   function restore(data: Snapshot) {
@@ -267,7 +306,8 @@ async function boot() {
     lockedUntil = 0
     el('notice').hidden = true
     menu.restart()
-    returnFromAbsence((Date.now() - data.saved) / 1000)
+    absence.begin(game, data.saved)
+    comeBack()
     syncOptions()
     now = performance.now()
     renderHud()
@@ -326,6 +366,8 @@ async function boot() {
         break
       case 'rebirth': {
         lockedUntil = 0
+        // Whatever the army still had to catch up on ends with its old life.
+        absence.begin(game)
         menu.restart()
         el('notice').hidden = true
         save()
@@ -400,7 +442,7 @@ async function boot() {
 
   // The number on the summon button counts slimes only, although allies crowd the floor as well.
   function slimeCard() {
-    const chance = relicPercent(DEEP.twins, game.s.relics[DEEP.twins])
+    const chance = relicAmount(DEEP.twins, game.s.relics[DEEP.twins])
     return `<strong>スライム <i>${game.demons}/${maxDemons(game.s)}体</i></strong>
       <span>戦っている数と、召喚できる上限</span><span>仲間は別枠で、自動で出撃します</span>
       ${chance ? `<span>空きが2枠以上なら${chance}%で2体召喚</span>` : ''}`
@@ -495,7 +537,8 @@ async function boot() {
       b.setAttribute('aria-label', `${MAGIC[i].name}　${effect} ${power}　持続 ${lasts}　再使用待ち ${rests}　${standing(i)}`)
     }
     hint.update()
-    const late = newDay()
+    sheet.update()
+    const late = presence === 'here' && newDay()
     if (late) toast('前回のデイリー　' + late)
     quest.update()
     if (hung === quest.chip.hidden) {
@@ -639,22 +682,35 @@ async function boot() {
   document.addEventListener('keyup', e => { if (e.code === 'Space' && captured === null) release() })
   window.addEventListener('blur', release)
   new ResizeObserver(fit).observe(tower.parentElement!)
+  // The progress of another window that has played on since this one last saved.
+  function rival() {
+    const other = read()
+    return other && other.saved > lastSaved ? other : null
+  }
+  // In the background there are no pictures, but as long as the browser lets a clock tick the battle goes on.
+  function tick() {
+    if (rival()) return
+    absence.elapse()
+    absence.catchUp(game, 250)
+    save()
+  }
   function hide() {
     release()
-    if (!hiddenSince) {
-      hiddenSince = Date.now()
+    if (presence !== 'gone') {
+      if (presence === 'here') absence.begin(game)
+      presence = 'gone'
       save()
+      background = window.setInterval(tick, 60000)
     }
     sound.sync()
   }
   function resume() {
-    if (!hiddenSince) return
-    const other = read()
-    if (other && other.saved > lastSaved) restore(other)
-    else returnFromAbsence((Date.now() - hiddenSince) / 1000)
-    hiddenSince = 0
+    if (presence !== 'gone' || document.hidden) return
+    clearInterval(background)
+    const other = rival()
+    if (other) restore(other)
+    else comeBack()
     now = performance.now()
-    save()
     sound.sync()
     renderHud()
   }
@@ -680,11 +736,17 @@ async function boot() {
       return
     }
     const dt = Math.max(0, (stamp - now) / 1000)
-    if (!hiddenSince) {
+    if (presence !== 'gone') {
       now = stamp
-      if (dt > 5) returnFromAbsence(dt)
-      // Lock the quoted floor and rewards while the player decides whether to reset.
-      else if (!sheet.confirmingRebirth) game.advance(dt)
+      if (presence === 'here' && absence.gap > LAPSE) {
+        absence.begin(game)
+        comeBack()
+      }
+      if (presence === 'back') catchUp()
+      else {
+        game.advance(dt)
+        absence.keepUp()
+      }
       if (held && stamp >= repeatAt && game.canSummon) {
         game.summon()
         // Four times a second, whatever the pace of the pictures.
@@ -698,14 +760,16 @@ async function boot() {
         if (menu.layout === 'wide' && options.motion) embers.draw(world(game.s.floor, game.s.tower))
         uiClock = 0
       }
-      if (Date.now() - lastSaved > 4500 && game.s.started) save()
+      if (Date.now() - savedAt > 4500 && game.s.started) save()
     }
     next()
   }
 
-  if (snap) returnFromAbsence((Date.now() - snap.saved) / 1000)
+  if (snap) absence.begin(game, snap.saved)
   applyOptions()
   save()
+  if (document.hidden) hide()
+  else if (snap) comeBack()
   renderHud()
   fit()
   scene.draw(0)

@@ -1,20 +1,21 @@
-import { el, setAmount, stagedName, svg } from './menu.ts'
+import { amountTag, el, setAmount, setText, stagedName, svg } from './menu.ts'
 import { BOOK, GEM, hydrateImages, icon, portrait, tinted } from './sprites.ts'
 import type { Art } from './sprites.ts'
 import { CHAPTERS, found, readable } from './book.ts'
 import type { Page } from './book.ts'
+import type { Report } from './away.ts'
 import type { ChestReward, Game } from './game.ts'
 import { discovery, evolution, relicCrest } from './rewards.ts'
 import { DAILY } from './goals.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, GUARANTEED_CHEST_EVERY, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
-  REPEAT_CHEST_FLOOR_PCT, REPEAT_CHEST_FLOOR_STEP, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests,
-  relicFloor, relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, RELICS, SUMMIT, UNITS, WORLD_NAMES,
+  AWAY_BATTLE, CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, GUARANTEED_CHEST_EVERY, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
+  REBIRTH_CHEST_CAP, REBIRTH_CHEST_FLOORS, REPEAT_CHEST_FLOOR_PCT, REPEAT_CHEST_FLOOR_STEP, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests,
+  relicAmount, relicBonus, relicFloor, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, RELICS, SUMMIT, UNITS, WORLD_NAMES,
   bondPower, canBefriend, canEvolve, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, maxDemons,
-  milestoneAt, movement, nextMilestone, pace, rebirthGems, recordName,
-  relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, startingGold, swings, timeText, unitName,
+  milestoneAt, movement, newLife, nextMilestone, pace, rebirthGems, recordName,
+  relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, swings, timeText, unitName,
   unitPower, unitCost, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -22,8 +23,7 @@ import type { Progress } from './rules.ts'
 const line = (label: string, detail: string | number) =>
   `<div class="data"><span>${label}</span><b>${detail}</b></div>`
 const wide = (id: string, name: string) => `<button class="raised wide" id="${id}">${name}</button>`
-const awayHours = OFFLINE_CAP / 3600
-const absence = (s: Progress) => `閉じている間は通常の放置収入の${Math.round(offlinePercent(s) * 10) / 10}%が最大${awayHours}時間まで貯まります。戦闘と自動強化は止まり、魔法の効果は含みません。`
+const absence = (s: Progress) => `閉じても${AWAY_BATTLE / 3600}時間は戦い続けます。その後は通常の放置収入の${Math.round(offlinePercent(s) * 10) / 10}%が貯まります（合わせて${OFFLINE_CAP / 3600}時間まで）。`
 // What a finished day still had to pay, in a few words.
 export const lateText = ({ gems, chests }: { gems: number, chests: number }) =>
   [gems ? `魔晶石 +${fmt(gems)}` : '', chests ? `宝箱 +${chests}` : ''].filter(Boolean).join('　')
@@ -60,7 +60,7 @@ const sparksMarkup = Array.from({ length: 16 }, (_, i) => {
 const celebrate = (image: string) => `<span class="chest-flash" aria-hidden="true"></span>
   <span class="chest-sparks" aria-hidden="true">${sparksMarkup}</span><span class="relic-drop">${image}</span>`
 // A price in gems. A button shows it with or without enough of them, only grey.
-const gemPrice = (gems: number) => `<span class="price">${icon(GEM)}<b>${fmt(gems).replace(/\p{Script=Han}$/u, '<small class="magnitude">$&</small>')}</b></span>`
+const gemPrice = (gems: number) => `<span class="price">${icon(GEM)}<b>${amountTag(fmt(gems))}</b></span>`
 const purse = `<span class="purse">${icon(GEM)}<b id="purse"></b></span>`
 
 export class Dialogs {
@@ -70,6 +70,8 @@ export class Dialogs {
   private hooks: Hooks
   private revealTimer = 0
   private pending: (() => void) | null = null
+  // Keeps the numbers of an open dialog in step with the battle behind it.
+  private live: (() => void) | null = null
 
   constructor(options: Options, art: Art, hooks: Hooks) {
     this.options = options
@@ -91,7 +93,11 @@ export class Dialogs {
   private clearReveal() {
     clearTimeout(this.revealTimer)
     this.revealTimer = 0
-    this.pending = null
+    this.pending = this.live = null
+  }
+
+  update() {
+    this.live?.()
   }
 
   private show(title: string, body: string) {
@@ -135,11 +141,11 @@ export class Dialogs {
       <p>ボス・目標・実績・転生で手に入る「魔晶石」は、「転生」タブの進化・相棒・永久契約に使えます。どれも転生しても続きます。</p>
       <p>進化した仲間は、攻撃力が大きく上がります。相棒は、連れている1体だけが力を貸してくれます。</p>
       <h3>${PRESTIGE_FLOOR}階のボスを倒したら</h3>
-      <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると、この周で突破した階に応じた魔晶石と、200階ごとに宝箱を1個（最大5個）獲得します。</p>
+      <p>そのまま上を目指すか、転生して1階から再出発するか選べます。転生すると、この周で突破した階に応じた魔晶石と、${REBIRTH_CHEST_FLOORS}階ごとに宝箱を1個（最大${REBIRTH_CHEST_CAP}個）獲得します。</p>
       <p>持っている秘宝のうち、レベル上限のない1つが光り、次の転生まで効果が2倍になります。攻撃力は魔晶石の進化・相棒・永久契約や秘宝で強化できます。</p>
       <p>${fmt(SUMMIT)}階を突破して転生すると次の塔へ。第2塔は転生時の魔晶石が2倍、第3塔は3倍と、塔が上がるほど報酬が増え、上層の敵も強くなります。</p>
       <p>初回の転生で「自動強化」が解放されます。オンにすると、戦闘中は10秒ごとに所持金の半分までを使って、未雇用の魔物と安い強化を優先します。</p>
-      <h3>留守中のゴールド</h3><p>${absence(s)}</p>
+      <h3>留守の間</h3><p>${absence(s)}</p>
       <p class="fine">キーボード　スペースで召喚、1・2で魔法、Escで閉じる</p>
       ${back ? wide('back', '設定に戻る') : wide('ok', '塔へ戻る')}`)
     if (back) el('back').onclick = () => this.settings()
@@ -154,15 +160,13 @@ export class Dialogs {
     const attack = unitPower(s, index, level || 1)
     const stage = s.evolved[index]
     this.show(`${portrait(u.sprite, stage)}<span>${stagedName(u.name, stage)}</span>　${level ? 'Lv.' + level : '未雇用'}`, `
-      <p>${index === 0 ? 'タップで召喚。最前線へ駆け寄り、敵を攻撃します。上限に達すると枠が空くまでロックされます。' :
-        '一度雇うと、転生するまで自動で何度でも現れます。'}</p>
       ${line(level ? '攻撃力' : '雇用時の攻撃力', fmt(attack))}
       ${line('攻撃間隔', pace(s, index).toFixed(2) + '秒')}
       ${line('体力（退場までの攻撃回数）', Math.round(swings(s, index) * 10) / 10 + '回')}
       ${index === 0 ? line('スライムの上限', maxDemons(s) + '体（仲間は別枠）') + (s.magic[5] ? line('群れの絆の加算分', '+' + fmt(bondPower(s))) : '') :
         line('出現間隔', spawnPeriod(s, index).toFixed(2) + '秒') +
         line('出現速度ボーナス', '+' + deploymentBonus(s, index) + '%')}
-      ${index === 0 && s.relics[DEEP.twins] ? line('2体召喚（空き2枠以上）', relicPercent(DEEP.twins, s.relics[DEEP.twins]) + '%') : ''}
+      ${index === 0 && s.relics[DEEP.twins] ? line('2体召喚（空き2枠以上）', relicAmount(DEEP.twins, s.relics[DEEP.twins]) + '%') : ''}
       ${line('移動速度', (movement(index) / travelFactor(s) / movement(3)).toFixed(2) + '倍')}
       ${level && level < LEVEL_CAP ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
       ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
@@ -197,8 +201,7 @@ export class Dialogs {
     this.show(`${icon(6)}ゴールドと戦績`, `
       ${line('所持ゴールド', fmt(s.gold) + ' G')}
       ${line('通常の放置収入', fmt(garrisonRate(s) * 60) + ' G / 分')}
-      ${line('留守中の収入（1時間）', fmt(offlineReward(s, 3600)) + ' G')}
-      ${line(`留守中の上限（${awayHours}時間）`, fmt(offlineReward(s, OFFLINE_CAP)) + ' G')}
+      ${line('留守中の収入', fmt(offlineReward(s, 3600)) + ' G / 時間')}
       <p class="fine">${absence(s)}</p>
       <h3>戦績</h3>${this.statBlock()}`)
   }
@@ -367,10 +370,6 @@ export class Dialogs {
     buttons.find(b => Number(b.dataset.evolve) === chosen)?.scrollIntoView({ block: 'nearest' })
   }
 
-  get confirmingRebirth() {
-    return this.sheet.open && !!this.sheet.querySelector('#rebirth-preview')
-  }
-
   chest() {
     const game = this.hooks.game()
     const count = game.s.chests
@@ -428,8 +427,7 @@ export class Dialogs {
   private showChestReward(reward: ChestReward) {
     const game = this.hooks.game()
     const relic = RELICS[reward.relic]
-    const beforePct = relicPercent(reward.relic, reward.level - 1, game.s.glow)
-    const afterPct = relicPercent(reward.relic, reward.level, game.s.glow)
+    const bonus = (level: number) => amountTag(relicBonus(reward.relic, level, game.s.glow))
     const left = game.s.chests
     const rare = discovery(reward)
     this.hooks.chestFanfare(reward.first, rare)
@@ -440,7 +438,7 @@ export class Dialogs {
           ${rare ? relicCrest(reward.relic) : `<span class="chest-rays bright" aria-hidden="true"></span>${celebrate(icon(relic.art, 'relic-img'))}`}
           <span class="chest-tag${reward.first ? ' new' : ''}">${relicFloor(reward.relic) ? '<small>深層秘宝</small>' : ''}${badge}</span>
           <strong class="chest-name">${relic.name}${game.s.glow === reward.relic ? '　×2' : ''}</strong>
-          <span class="chest-effect">${relic.effect} <b>${reward.first ? '' : relic.sign + beforePct + '% → '}${relic.sign}${afterPct}%</b></span>
+          <span class="chest-effect">${relic.effect} <b>${reward.first ? '' : bonus(reward.level - 1) + ' → '}${bonus(reward.level)}</b></span>
         </div>
         ${left > 0
           ? `<button id="chest-next" class="raised gold wide">次の宝箱を開ける（残り ${fmt(left)}個）</button>
@@ -508,17 +506,33 @@ export class Dialogs {
     el('chest-done').onclick = () => this.sheet.close()
   }
 
+  // Fills a part of the dialog that follows the game, now and with every update from here on.
+  private follow(id: string, facts: () => string) {
+    const node = el(id)
+    let shown = ''
+    this.live = () => {
+      const now = facts()
+      if (now !== shown) node.innerHTML = shown = now
+    }
+    this.live()
+  }
+
+  // The battle goes on behind the question, and what a rebirth brings grows with it.
   confirmRebirth() {
-    const s = this.hooks.game().s
-    const chests = rebirthChests(s)
-    const action = s.summit ? `第${s.tower + 1}塔へ` : '転生する'
-    this.show(`${icon(3)}魔王の転生`, `<h3 id="rebirth-preview">第${s.tower}塔　${fmt(cleared(s))}階突破</h3>
-      ${s.summit ? `<p>次は第${s.tower + 1}塔へ進みます。</p>` : ''}
-      ${line('魔晶石', '+' + rebirthGems(s).toLocaleString('en-US') + ' 個')}
-      ${chests ? line('宝箱', '+' + chests + ' 個') : ''}
-      <p>1階から<em>${fmt(startingGold(s.rebirths + 1))} G</em>で再出発。仲間の雇用、軍のレベル、魔法はリセットされます。</p>
+    const { gold, slime, allies } = newLife(this.hooks.game().s)
+    const start = [fmt(gold) + ' G', allies.length ? `仲間+${allies.length}体` : '', slime > 1 ? 'スライムLv.' + slime : '']
+    this.show(`${icon(3)}魔王の転生`, `<div id="rebirth-preview"></div>
+      <p>1階から${start.filter(Boolean).map(text => `<em>${text}</em>`).join('、')}で再出発。仲間の雇用、軍のレベル、魔法はリセットされます。</p>
       <p class="fine">相棒・進化・秘宝・宝箱・契約・魔晶石・戦績は残ります。</p>
-      ${confirmButtons(action)}`)
+      ${confirmButtons('転生する')}`)
+    this.follow('rebirth-preview', () => {
+      const s = this.hooks.game().s, chests = rebirthChests(s)
+      setText(el('accept'), s.summit ? `第${s.tower + 1}塔へ` : '転生する')
+      return `<h3>第${s.tower}塔　${fmt(cleared(s))}階突破</h3>
+        ${s.summit ? `<p>次は第${s.tower + 1}塔へ進みます。</p>` : ''}
+        ${line('魔晶石', '+' + rebirthGems(s).toLocaleString('en-US') + ' 個')}
+        ${chests ? line('宝箱', '+' + chests + ' 個') : ''}`
+    })
     el('cancel').onclick = () => this.sheet.close()
     el('accept').onclick = () => {
       this.sheet.close()
@@ -526,14 +540,20 @@ export class Dialogs {
     }
   }
 
-  offline(seconds: number, amount: number, late: string) {
+  // The numbers run up while the army still catches up on the time that went by.
+  welcome(report: () => Report & { late: string }) {
     this.show(`${icon(5)}おかえりなさい`, `
-      <p>留守の間、魔物たちがゴールドを集めてくれました。</p>
-      ${line('放置時間', timeText(Math.min(OFFLINE_CAP, seconds)) + (seconds > OFFLINE_CAP ? '（上限）' : ''))}
-      ${line('ゴールド獲得', '＋' + fmt(amount) + ' G')}
-      ${late ? line('前回のデイリー', late) : ''}
-      <p class="fine">${absence(this.hooks.game().s)}</p>
+      <p>留守の間も、魔物たちは戦っていました。</p>
+      <div id="away-report"></div>
       ${wide('continue', '塔へ戻る')}`)
+    this.follow('away-report', () => {
+      const { seconds, full, from, to, gold, chests, late } = report()
+      return line('放置時間', timeText(seconds) + (full ? '（上限）' : ''))
+        + line('到達した階', to > from ? `${from}階 → ${to}階` : `${to}階`)
+        + line('ゴールド獲得', '＋' + fmt(gold) + ' G')
+        + (chests > 0 ? line('宝箱', `+${chests} 個`) : '')
+        + (late ? line('前回のデイリー', late) : '')
+    })
     el('continue').onclick = () => this.sheet.close()
   }
 

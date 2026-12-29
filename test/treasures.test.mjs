@@ -4,8 +4,8 @@ import { Game } from '../src/game.ts'
 import {
   DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, GUARANTEED_CHEST_EVERY, OFFLINE_CAP, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT,
   bounty, enemyLife, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, guaranteedChest, maxDemons,
-  offlineReward, opponentLife, rebirthChests, relicFloor, relicPercent, relicPower, relicStatText, repeatChestChance,
-  spellDuration, spellRest, travelFactor, unitPower,
+  offlineReward, opponentLife, rebirthChests, relicAmount, relicBonus, relicFloor, relicPower, relicStatText, repeatChestChance,
+  shopOrder, spellDuration, spellRest, startingGold, travelFactor, unitPower,
 } from '../src/rules.ts'
 import { GUIDE } from '../src/goals.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
@@ -15,7 +15,7 @@ function at(floor, best = floor - 1) {
 }
 const restored = s => decode(encode(s,newOptions()))?.s
 
-test('old 16-relic, 23-relic and 24-relic saves load without losing levels, pending chests, the fight or permanent progress', () => {
+test('saves with 16, 23, 24 or 26 relics load without losing levels, pending chests, the fight or permanent progress', () => {
   const s = at(201).s
   s.relics = Array.from({length:16},(_,i)=>i+1)
   s.gems=378
@@ -26,7 +26,7 @@ test('old 16-relic, 23-relic and 24-relic saves load without losing levels, pend
   const migrated = restored(s)
   assert.deepEqual(migrated,{...s,relics:[...s.relics,...Array(RELICS.length - 16).fill(0)],glow:-1,skyClaim:0})
   assert.deepEqual(restored(migrated),migrated)
-  for (const len of [23, 24]) {
+  for (const len of [23, 24, 26]) {
     const legacy = {...migrated, relics: Array.from({length: len},(_,i)=>i+1)}
     const upgraded = restored(legacy)
     assert.deepEqual(upgraded.relics, [...legacy.relics, ...Array(RELICS.length - len).fill(0)])
@@ -49,8 +49,10 @@ test('deep discoveries require a clear, survive rebirth and do not take over the
     const got = g.openAllChests().map(r=>r.relic)
     assert.deepEqual(got, tier)
     for (const i of tier) {
-      assert.match(relicStatText(i,1),new RegExp(relicPercent(i,1)+'%'))
-      assert.equal(relicPercent(i,999),relicPercent(i,RELICS[i].cap))
+      const { sign, effect, unit, steps, cap } = RELICS[i]
+      assert.equal(relicStatText(i,1),effect+' '+(unit === undefined ? sign+relicAmount(i,1)+'%' : relicBonus(i,1)))
+      assert.equal(relicAmount(i,999),relicAmount(i,cap))
+      assert.ok(!steps || steps.length===cap)
     }
   }
   const g = at(101)
@@ -66,7 +68,7 @@ test('deep discoveries require a clear, survive rebirth and do not take over the
 })
 
 test('rebirth adds 0–5 chests from this run and doubles one bonus without altering levels or stacking', () => {
-  for (const [floor,count] of [[100,0],[101,0],[200,0],[201,1],[401,2],[1001,5],[1800,5]]) {
+  for (const [floor,count] of [[100,0],[101,0],[150,0],[151,1],[301,2],[751,5],[1800,5]]) {
     assert.equal(rebirthChests(at(floor,1900).s),count)
   }
   const g = at(301)
@@ -74,12 +76,12 @@ test('rebirth adds 0–5 chests from this run and doubles one bonus without alte
   g.s.relics[4]=10
   g.s.chests=2
   assert.ok(g.rebirth())
-  assert.equal(g.s.chests,3)
+  assert.equal(g.s.chests,4)
   assert.equal(g.s.glow,0)
   assert.equal(relicPower(g.s,0),1.3)
   assert.equal(relicStatText(0,3,g.s.glow),'全員の攻撃力 +30%')
   assert.deepEqual(restored(g.s),g.s)
-  for (const glow of [4,6,DEEP.bank,DEEP.map,DEEP.watch,DEEP.lantern,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
+  for (const glow of [4,6,DEEP.bank,DEEP.map,DEEP.watch,DEEP.lantern,DEEP.purse,DEEP.diary,DEEP.letter,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
   Object.assign(g.s,{floor:101,reached:101,hp:enemyLife(101)})
   g.s.relics[1]=1
   assert.ok(g.rebirth())
@@ -90,6 +92,39 @@ test('rebirth adds 0–5 chests from this run and doubles one bonus without alte
   first.rebirth()
   first.openChest()
   assert.equal(first.s.glow,0)
+})
+
+test('three relics prepare the next life: gold, a trained slime and the cheapest allies, and nothing without them', () => {
+  const born = (purse, diary, letter) => {
+    const g = at(101)
+    Object.assign(g.s.relics,{[DEEP.purse]:purse,[DEEP.diary]:diary,[DEEP.letter]:letter})
+    assert.ok(g.rebirth())
+    assert.deepEqual(restored(g.s),g.s)
+    return g
+  }
+  const hired = g => shopOrder().filter(i=>g.s.levels[i]).slice(2)
+  const plain = born(0,0,0)
+  assert.deepEqual([plain.s.gold,plain.s.levels[0],hired(plain)],[startingGold(1),1,[]])
+  assert.deepEqual([DEEP.purse,DEEP.diary,DEEP.letter].map(i=>relicStatText(i,1)),['転生時のゴールド +1万 G','転生時のスライム Lv.20','転生時の仲間 +5体'])
+  for (const [level,gold,slime,allies] of [[1,1e4,20,5],[3,1e8,60,13],[5,1e12,100,21]]) {
+    const g = born(level,level,level)
+    assert.equal(g.s.gold,startingGold(1)+gold)
+    assert.equal(g.s.levels[0],slime)
+    assert.equal(g.s.levels[1],1)
+    const crew = hired(g)
+    assert.deepEqual(crew,shopOrder().slice(2,2+allies),'the cheapest ones come')
+    assert.ok(crew.every(i=>g.s.levels[i]===1 && g.s.met[i] && g.s.news.includes('ally'+i)))
+    g.freeze = 0
+    g.s.hp = 1e300
+    g.advance(allies*.14+.3)
+    assert.ok(crew.every(i=>g.s.sent[i]>0),'and march in at once')
+  }
+  // They are there again after every rebirth, and nobody is announced twice.
+  const again = born(1,1,1)
+  again.s.news=[]
+  Object.assign(again.s,{floor:101,reached:101,hp:enemyLife(101)})
+  assert.ok(again.rebirth())
+  assert.deepEqual([again.s.gold,again.s.levels[0],hired(again).length,again.s.news],[startingGold(2)+1e4,20,5,[]])
 })
 
 test('replay speed affects regroup and walking only on previously beaten floors of this tower', () => {

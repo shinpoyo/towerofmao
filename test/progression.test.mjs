@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Game } from '../src/game.ts'
 import {
-  BOSS_NAMES, CONTRACT_CAP, FAMILIARS, MAGIC, OFFLINE_CAP, PAL_ORDER, RELICS, SUMMIT, TICK, UNITS, bondPower,
+  BOSS_NAMES, CONTRACT_CAP, FAMILIARS, MAGIC, OFFLINE_CAP, PAL_ORDER, RELICS, SUMMIT, TICK, UNITS, blessingAmount, bondPower,
   bossIndex, bounty, cleared, contractQuote, enemyLife, formation, freshGame,
-  garrisonRate, offlineReward, quote, rebirthGems, recordName, shopOrder,
+  RAID_LAPS, garrisonRate, goldMultiplier, offlineReward, quote, rebirthGems, recordName, shopOrder,
   spellPower, unitPower,
 } from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
@@ -204,6 +204,38 @@ test('contract bulk quotes match individual purchases, cap at MAX and never over
   assert.equal(cap.s.blessings[0],CONTRACT_CAP)
   assert.equal(cap.bless(0),false)
   assert.equal(cap.bless(-1),false)
+})
+
+test('the contracts strengthen everybody, the gold income, and blows against bosses and strong enemies', () => {
+  const blow = (floor, blessings, more) => {
+    const g = new Game(progress(floor, { hp: 1e300, blessings, ...more }))
+    const hits = []
+    g.random = () => .99
+    g.emit = e => { if (e.type === 'hit') hits.push(e.value) }
+    g.summon()
+    g.advance(2)
+    return hits[0]
+  }
+  const raid = { reached: 27, best: 26, laps: RAID_LAPS }
+  for (const [floor, more] of [[20], [22, raid]]) {
+    assert.equal(blow(floor, [0,0,5], more), blow(floor, [0,0,0], more) * 2, 'five levels double the damage to a boss')
+  }
+  assert.equal(blow(19, [0,0,5]), blow(19, [0,0,0]))
+  const plain = progress(50), levels = plain.levels.map(() => 30)
+  const power = (blessings, i) => unitPower({ ...plain, levels, blessings }, i)
+  for (const i of [0, 1, 9]) {
+    assert.ok(Math.abs(power([10,0,0], i) - power([0,0,0], i) * 2.6) <= 2)
+    assert.equal(power([0,20,20], i), power([0,0,0], i))
+  }
+  assert.equal(goldMultiplier({ ...plain, blessings: [9,25,9] }), 2)
+  // After every ten levels each further one of the first contract adds four more percent. The others stay as they are.
+  let sum = 0
+  for (let level = 0; level < 250; level++) {
+    assert.equal(blessingAmount(0, level), sum)
+    sum += 16 + 4 * Math.floor(level / 10)
+    assert.equal(blessingAmount(1, level), 4 * level)
+    assert.equal(blessingAmount(2, level), 20 * level)
+  }
 })
 
 test('companions join for gems, in any order and for good; the first one comes along at once', () => {

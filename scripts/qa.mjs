@@ -6,9 +6,10 @@ import { pathToFileURL } from 'node:url'
 import {
   DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, PAL_ORDER, RAID_LAPS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
   enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, spellFacts,
-  startingGold, unitPower,
+  spellQuote, startingGold, timeAway, unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
+import { Game } from '../src/game.ts'
 import { GUIDE, QUESTS, questGems, questsOf } from '../src/goals.ts'
 import { CHAPTERS, found, readable } from '../src/book.ts'
 import { TROPHIES, standing } from '../src/trophies.ts'
@@ -153,7 +154,8 @@ async function ready(page) {
   })
 }
 
-async function seed(page,s,age=0,options = {...newOptions(),sound:false}) {
+// The game goes on from the moment of its save. Without an age, not even the time that the page needs to load counts.
+async function seed(page,s,age=-5,options = {...newOptions(),sound:false}) {
   // Apply the fixture once, after the outgoing document saves its own state.
   await page.evaluate(raw => sessionStorage.setItem('qa-next', raw), encode(s, options, Date.now()-age*1000))
   await page.addInitScript(key => {
@@ -165,6 +167,21 @@ async function seed(page,s,age=0,options = {...newOptions(),sound:false}) {
   await ready(page)
 }
 const stored = page => page.evaluate(id=>JSON.parse(localStorage.getItem(id)),SAVE_ID)
+// While the army catches up on time away, its saves belong to an earlier moment.
+const caughtUp = page => page.waitForFunction(id=>Date.now()-JSON.parse(localStorage.getItem(id)).saved < 3000,SAVE_ID)
+// The floors in the report of an absence, next to those of the same army in the bare simulation. The page plays on while
+// it catches up, which may be enough for one more floor.
+async function climbed(page,s,seconds) {
+  await caughtUp(page)
+  const same = new Game(structuredClone(s)), {battle,rest} = timeAway(seconds)
+  same.advance(battle)
+  same.offline(rest)
+  const report = await page.innerText('#away-report'), now = (await stored(page)).s
+  const last = Number(report.match(/(\d+)階\n/)[1])
+  assert.ok(last >= same.s.reached && last <= same.s.reached+1,`${report} instead of ${same.s.reached}`)
+  assert.ok(Math.abs((now.earned-s.earned)/(same.s.earned-s.earned)-1) < .05,'the gold is what the battle and the rest bring')
+  return report
+}
 
 // All companions up to the one that is along have joined, unless the changes say otherwise.
 function level(n, changes={}) {
@@ -433,6 +450,24 @@ async function holds(browser,tag) {
     assert.equal(await level(2),1,'a hold stops once an ally has joined')
     await page.tap('[data-train="2"]')
     assert.equal(await level(2),2,'the next tap counts again')
+    // Spells come in batches as well. The army and the spells each remember their own size.
+    await seed(page,{...freshGame(5),started:true,gold:1e12})
+    await page.tap('#tab-1')
+    assert.deepEqual(await page.locator('#tools [data-batch]').allTextContents(),['×1','×10','MAX'])
+    await page.tap('#tools [data-batch="1"]')
+    assert.ok((await page.textContent('[data-learn="0"] .verb')).includes('+10'))
+    await page.tap('[data-learn="0"]')
+    assert.equal((await stored(page)).s.magic[0],10)
+    await page.tap('#tools [data-batch="3"]')
+    const most = spellQuote((await stored(page)).s,1,Infinity).amount
+    assert.ok(most > 10)
+    await page.tap('[data-learn="1"]')
+    assert.equal((await stored(page)).s.magic[1],most)
+    await capture(page,tag+'spell-batches')
+    await page.tap('#tab-0')
+    assert.equal(await page.getAttribute('#tools [data-batch="0"]','aria-pressed'),'true')
+    await page.tap('#tab-1')
+    assert.equal(await page.getAttribute('#tools [data-batch="3"]','aria-pressed'),'true')
     await seed(page,{...freshGame(5),started:true,gold:10,levels:UNITS.map((_,i)=>i===0?9:i===1?1:0)})
     assert.ok((await page.textContent('[data-train="0"] .verb')).includes('突破'),'shows breakthrough button before round milestone')
     await capture(page,tag+'breakthrough')
@@ -535,8 +570,7 @@ async function progression(browser,tag) {
     assert.equal((await stored(page)).s.rebirths,1)
     const away = level(12)
     await seed(page,away,OFFLINE_CAP+120)
-    assert.ok(await page.isVisible('#continue'))
-    assert.equal((await stored(page)).s.gold,away.gold + offlineReward(away,OFFLINE_CAP))
+    assert.match(await climbed(page,away,OFFLINE_CAP+120),/放置時間\s+8時間0分（上限）/)
     await capture(page,tag+'offline')
     await page.tap('#continue')
     await page.reload()
@@ -993,12 +1027,18 @@ async function records(browser,tag,touch) {
     assert.deepEqual(next.daily.map(q => q.id),questsOf(busy,today+1).map(q => q.id))
     assert.ok(next.daily.every(q => !busy.daily.some(old => old.id === q.id)),'none of them is the same as before')
     assert.deepEqual(await page.locator('.row .title').allTextContents(),next.daily.map(q => QUESTS[q.id].text))
-    // After a longer absence the dialog says the same.
-    await seed(page,{...busy,day:today-2},7200)
-    assert.ok((await label('#dialog-body')).includes('前回のデイリー魔晶石 +'+gems))
+    // After a longer absence the dialog says the same. Battles from before midnight still count for the day that ended.
+    const slept = {...busy,day:today-2}, same = new Game(structuredClone(slept))
+    same.advance(3600)
+    same.offline(3600)
+    const late = same.today(today).gems
+    assert.ok(late >= gems)
+    await seed(page,slept,7200)
+    await caughtUp(page)
+    assert.ok((await label('#dialog-body')).includes('前回のデイリー魔晶石 +'+late))
     await capture(page,name+'late')
     next = await save()
-    assert.deepEqual([next.day,next.gems],[today,gems])
+    assert.deepEqual([next.day,next.gems],[today,same.s.gems])
     console.log('✓',name,'quests of the day, achievements, book, midnight')
   } catch (error) {
     await page.screenshot({path:resolve(destination,name+'records-error.png')})
@@ -1194,7 +1234,7 @@ async function hints(browser,tag,touch) {
     }
     assert.deepEqual(facts.map(f => Object.values(f).join(' ')),['全員の攻撃力 ×2 24.8秒 4分33秒','獲得ゴールド ×1.8 37.2秒 9分5秒'])
     await seed(page,s,30)
-    assert.ok((await label('#toast')).includes('放置収入'))
+    await page.waitForFunction(()=>document.querySelector('#toast').textContent.startsWith('留守中'))
     for (const i of [0,1]) {
       const spell = '#spell-'+i
       await ask(spell)
@@ -1431,10 +1471,10 @@ async function treasures(browser,tag,touch) {
     await capture(page,name+'relics')
     const updated = (await stored(page)).s
     await press('#gold-info')
-    assert.ok((await page.innerText('#dialog-body')).includes(fmt(offlineReward(updated,OFFLINE_CAP))+' G'))
+    assert.ok((await page.innerText('#dialog-body')).includes(fmt(offlineReward(updated,3600))+' G / 時間'))
     await capture(page,name+'income')
-    await seed(page,updated,OFFLINE_CAP+60)
-    assert.ok((await page.innerText('#dialog-body')).includes(fmt(offlineReward(updated,OFFLINE_CAP))+' G'))
+    await seed(page,updated,OFFLINE_CAP-60)
+    assert.match(await climbed(page,updated,OFFLINE_CAP-60),/放置時間\s+7時間59分\s/)
     await capture(page,name+'away')
     await press('#continue')
     await seed(page,level(50,{seed:1967,summons:55}))
@@ -1497,12 +1537,12 @@ async function celebrations(browser,tag,touch) {
     await press('#chest-open-all')
     await capture(page,name+'discoveries')
     assert.equal(await page.locator('.relic-crest').count(),1,'one celebration for all discoveries')
-    assert.equal(await page.locator('.discovered').count(),3)
+    assert.equal(await page.locator('.discovered').count(),4)
     assert.equal(await page.textContent('.chest-loot-item:first-child b'),RELICS[DEEP.hammer].name)
     assert.equal((await stored(page)).s.chests,0)
 
     // At the summit no attacks can consume the roll for the second flag.
-    await seed(page,level(SUMMIT,{best:SUMMIT,hp:0,summit:true,seed:979,chests:1,relics:RELICS.map(()=>1)}))
+    await seed(page,level(SUMMIT,{best:SUMMIT,hp:0,summit:true,seed:817,chests:1,relics:RELICS.map(()=>1)}))
     await press('#chest-fab')
     await press('#chest-open-btn')
     await page.waitForSelector('#chest-done')
@@ -1510,7 +1550,21 @@ async function celebrations(browser,tag,touch) {
     assert.match(await page.textContent('.chest-tag'),/Lv.1 → Lv.2/)
     assert.equal(await page.locator('.discovery').count(),0)
 
-    await seed(page,fixture,0,{...newOptions(),motion:false,sound:false})
+    // Each relic for the next life says once more what it brought.
+    const gifted = level(201,{gems:100,relics:RELICS.map((_,i)=>Number(i<DEEP.flag)+3*Number(i>=DEEP.purse))})
+    await seed(page,gifted)
+    await press('#tab-3')
+    await press('[data-reset]')
+    assert.match(await page.innerText('#dialog-body'),/1階から1億 G、仲間\+13体、スライムLv\.60で再出発/)
+    await capture(page,name+'gifts-ahead')
+    await press('#accept')
+    assert.deepEqual(await page.locator('.run-gifts b').allTextContents(),['+1億 G','+13体','Lv.60'])
+    await capture(page,name+'gifts')
+    const born = (await stored(page)).s
+    assert.deepEqual([born.levels[0],born.levels.filter(Boolean).length],[60,15])
+    assert.ok(born.gold >= 1e8)
+
+    await seed(page,fixture,-5,{...newOptions(),motion:false,sound:false})
     await rebirth()
     const stillFx = await page.locator('#rebirth-fx').evaluate(d => d.getAnimations({subtree:true}).length === 0)
     assert.ok(stillFx,'motion off keeps the full-screen banner still')
@@ -1525,9 +1579,97 @@ async function celebrations(browser,tag,touch) {
     await press('#chest-fab')
     await press('#chest-open-all')
     assert.equal(await page.locator('.discovery').count(),1,'results are immediate even with motion off')
-    assert.equal(await page.locator('.discovered').count(),4)
+    assert.equal(await page.locator('.discovered').count(),5)
     assert.ok(await still())
     console.log('✓',name,'rebirth, quick evolution, discovery, skip, repeats, bulk and motion off')
+  } finally { await page.close() }
+}
+
+// The game never stops: not behind a question, not in the background, not while the device sleeps.
+async function absences(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const played = async () => (await stored(page)).s.seconds
+  try {
+    // The clock, the visibility of the page and its slow ticks in the background, all in the hands of the test.
+    await page.addInitScript(() => {
+      const clock = Date.now.bind(Date), every = window.setInterval.bind(window)
+      Object.assign(window,{skipped:0,hiding:false})
+      Date.now = () => clock() + window.skipped*1000
+      Object.defineProperty(document,'hidden',{get:() => window.hiding})
+      window.setInterval = (f,ms) => {
+        if (ms !== 60000) return every(f,ms)
+        window.minute = f
+        return every(() => {},ms)
+      }
+      window.hide = hiding => {
+        window.hiding = hiding
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })
+    const crew = UNITS.map((_,i)=>i<8 ? 30 : 0)
+    const s = level(40,{rebirths:1,autoTrain:true,gold:5e4,levels:crew,met:crew.map(n=>Number(n>0))})
+    await seed(page,s)
+    await sleep(300)
+    await page.evaluate(() => hide(true))
+    const gone = await stored(page)
+    await sleep(300)
+    assert.equal(await played(),gone.s.seconds,'without a tick the page rests')
+    await page.evaluate(() => { skipped += 60; minute() })
+    const ticked = await stored(page)
+    assert.ok(Math.abs(ticked.s.seconds-gone.s.seconds-60) < 2,'in the background a minute is played at once')
+    assert.ok(Math.abs(ticked.saved-gone.saved-60e3) < 2e3)
+    await page.evaluate(() => { skipped += 300; hide(false) })
+    await page.waitForFunction(() => /^留守中　\+\d+階　\+\S+ G$/.test(document.querySelector('#toast').textContent))
+    assert.equal(await page.isVisible('#continue'),false,'a few minutes are told in passing')
+    const back = await stored(page)
+    assert.ok(Math.abs(back.s.seconds-gone.s.seconds-360) < 4)
+    assert.ok(back.s.reached > gone.s.reached)
+    await capture(page,name+'back')
+
+    // Another window has played on in the meantime. This one must not overwrite it, and goes on from there.
+    await page.evaluate(() => hide(true))
+    const mine = await stored(page)
+    const theirs = {...mine,s:{...mine.s,gems:777},saved:mine.saved+70e3}
+    await page.evaluate(([key,raw]) => localStorage.setItem(key,raw),[SAVE_ID,JSON.stringify(theirs)])
+    await page.evaluate(() => { skipped += 60; minute() })
+    assert.deepEqual(await stored(page),theirs,'the progress of another window is safe')
+    await page.evaluate(() => { skipped += 60; hide(false) })
+    await caughtUp(page)
+    assert.equal(await page.textContent('#gems'),'777')
+    assert.ok(Math.abs(await played()-theirs.s.seconds-50) < 4,'and the time since then is played')
+
+    // The device sleeps for half an hour with the page in sight.
+    const before = await stored(page)
+    await page.evaluate(() => { skipped += 1800 })
+    await page.locator('#away-report').waitFor()
+    await caughtUp(page)
+    assert.match(await page.innerText('#away-report'),/放置時間\s+30分\d+秒\s+到達した階\s+\d+階 → \d+階\s+ゴールド獲得\s+＋\S+ G/)
+    assert.ok(Math.abs(await played()-before.s.seconds-1800) < 8)
+    await capture(page,name+'asleep')
+    const report = await page.innerText('#away-report'), seconds = await played()
+    await sleep(5000)
+    assert.ok(await played() > seconds+3,'the battle goes on behind the report')
+    assert.equal(await page.innerText('#away-report'),report,'which stays as it is')
+    await press('#continue')
+
+    // Before a rebirth the battle goes on as well, and the question keeps up with it.
+    const strong = UNITS.map(u=>u.hire < 1e12 ? 260 : 0)
+    await seed(page,level(118,{levels:strong,met:strong.map(n=>Number(n>0)),gems:5}))
+    await press('#tab-3')
+    await press('[data-reset]')
+    const heading = () => page.innerText('#rebirth-preview h3')
+    const first = await heading()
+    await page.waitForFunction(text => {
+      const floors = text => Number(text.match(/(\d+)階/)[1])
+      return floors(document.querySelector('#rebirth-preview h3').textContent) > floors(text)+3
+    },first,{timeout:20000})
+    await capture(page,name+'question')
+    await press('#accept')
+    const reborn = (await stored(page)).s
+    assert.equal(reborn.gems,5+rebirthGems({...reborn,floor:reborn.best+1,reached:reborn.best+1})+Math.floor((reborn.best-110)/10)*2,'the reward is that of the last floor')
+    console.log('✓',name,'background, another window, a sleeping device and a rebirth: the battle goes on')
   } finally { await page.close() }
 }
 
@@ -1537,7 +1679,7 @@ async function skyRoute(browser,tag) {
     const s=level(1753,{reached:1990,best:1989,chests:8,seconds:SKY_PERIOD+4})
     for (const [width,height] of [[320,568],[568,320],[375,667],[390,844],[844,390],[821,700],[1440,900]]) {
       await page.setViewportSize({width,height})
-      await seed(page,s,0,{...newOptions(),sound:false,motion:false})
+      await seed(page,s,-5,{...newOptions(),sound:false,motion:false})
       const label=tag+'route-'+width
       await capture(page,label)
       const obstruction = await page.evaluate(() => {
@@ -1614,7 +1756,7 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,celebrations,calm].filter(wanted)) {
+    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,celebrations,absences,calm].filter(wanted)) {
       await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
     if (engine===chromium) await Promise.all([holds,progression,sizes,library,skyRoute].filter(wanted).map(flow => flow(browser,label)))

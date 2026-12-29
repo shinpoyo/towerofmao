@@ -1,6 +1,7 @@
 import type { ChestReward, GameEvent } from './game.ts'
-import { RELICS, STAGES, STAGE_COLORS, fmt, relicFloor } from './rules.ts'
+import { DEEP, RELICS, STAGES, STAGE_COLORS, fmt, relicBonus, relicFloor } from './rules.ts'
 import type { Progress } from './rules.ts'
+import { amountTag } from './menu.ts'
 import { GEM, icon } from './sprites.ts'
 
 // Decorative pixels belong to the picture. Replacing it cancels the entire burst, even on rapid taps.
@@ -27,6 +28,11 @@ export type Rebirth = Extract<GameEvent, { type: 'rebirth' }>
 export function rebirthShow(s: Progress, reward: Rebirth) {
   const { gems, chests, climbed } = reward
   const glow = s.glow >= 0 ? RELICS[s.glow] : null
+  // What the relics had ready for the new life.
+  const gifts = [DEEP.purse, DEEP.letter, DEEP.diary].filter(i => s.relics[i]).map(i => {
+    const bonus = relicBonus(i, s.relics[i])
+    return `<b aria-label="${RELICS[i].effect} ${bonus}">${icon(RELICS[i].art)}<span>${amountTag(bonus)}</span></b>`
+  })
   return `<div class="rebirth-backdrop" aria-hidden="true"></div>
     <div class="rebirth-rays" aria-hidden="true"></div>
     <div class="rebirth-pillar" aria-hidden="true"></div>
@@ -41,6 +47,7 @@ export function rebirthShow(s: Progress, reward: Rebirth) {
         <b aria-label="魔晶石 +${fmt(gems)}">${icon(GEM)}+${fmt(gems)}</b>
         ${chests ? `<b aria-label="宝箱 +${chests}">${icon(2)}+${chests}</b>` : ''}
       </div>
+      ${gifts.length ? `<div class="run-gifts">${gifts.join('')}</div>` : ''}
       <div class="run-glow">${glow ? icon(glow.art) + '<span>' + glow.name + ' がこの周だけ2倍</span>' : '<span>最初に開けた秘宝の効果が2倍</span>'}</div>
       <span class="rebirth-hint">タップで閉じる</span>
     </div>`

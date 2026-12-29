@@ -5,7 +5,7 @@ import {
   BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS,
   SLIME_VARIANTS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty, cleared, costDiscount, critChance, enemyLife, fmt,
   formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, magicStep, maxDemons, nextHireable, nextRank,
-  pace, quote, rankProgress, rebirthGems, relicStatText, spawnPeriod, spellDuration, spellFacts, spellPower, swings,
+  pace, quote, rankProgress, rebirthGems, relicStatText, spawnPeriod, spellCost, spellDuration, spellFacts, spellPower, spellQuote, swings,
   unitCost, unitPower, variantChance,
 } from '../src/rules.ts'
 import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
@@ -397,7 +397,7 @@ test('variant slimes spawn from 1% base up to 42% with magic and apply distinct 
 test('new spells and relics expand build options cleanly with caps and discounts', () => {
   const s = freshGame(5)
   assert.equal(MAGIC.length, 10)
-  assert.equal(RELICS.length, 26)
+  assert.equal(RELICS.length, 29)
   s.relics[8] = 25
   assert.equal(spellDuration(s, 0), DURATION[0] * 2)
   assert.equal(spellDuration(s, 1), DURATION[1] * 2)
@@ -413,6 +413,36 @@ test('new spells and relics expand build options cleanly with caps and discounts
   assert.ok(Math.abs(unitCost(0, 9, s) - fullCost * 0.75 * 0.62) <= 1)
   s.floor = 101; s.reached = 101; s.relics[15] = 5
   assert.equal(rebirthGems(s), 63)
+})
+
+test('spells rise one by one, in tens or as far as the gold lasts, always at the same price', () => {
+  for (const batch of [1, 10, Infinity]) for (const i of [0, 2, 7]) {
+    const bulk = at(30, { gold: 1e12 }), single = at(30, { gold: 1e12 })
+    const { amount, price } = spellQuote(bulk.s, i, batch)
+    assert.ok(batch === Infinity ? amount > 1 : amount === batch)
+    const affordable = price <= bulk.s.gold
+    const promised = magicStep(bulk.s, i, amount).next
+    assert.equal(bulk.learn(i, batch), affordable)
+    if (!affordable) {
+      assert.deepEqual(bulk.s, single.s, 'a batch that is too expensive buys nothing')
+      continue
+    }
+    for (let n = 0; n < amount; n++) assert.ok(single.learn(i))
+    assert.deepEqual(bulk.s, single.s)
+    assert.equal(magicStep(bulk.s, i).now, promised)
+    if (batch === Infinity) assert.ok(spellCost(bulk.s, i) > bulk.s.gold)
+  }
+  const g = at(30, { gold: 1e250 })
+  g.s.magic[2] = MAGIC[2].cap - 3
+  assert.equal(spellQuote(g.s, 2, 10).amount, 3)
+  assert.ok(g.learn(2, 10))
+  assert.equal(g.s.magic[2], MAGIC[2].cap)
+  for (const batch of [1, 10, Infinity]) assert.equal(g.learn(2, batch), false)
+  for (const odd of [0, -1, 2.5, NaN]) assert.equal(g.learn(0, odd), false)
+  // Without the gold for a single one, MAX still quotes the next price.
+  g.s.gold = 0
+  assert.deepEqual(spellQuote(g.s, 0, Infinity), { amount: 1, price: spellCost(g.s, 0) })
+  assert.equal(g.learn(0, Infinity), false)
 })
 
 test('the silver shield lets allies, not slimes, land exactly a tenth more strikes per level', () => {
@@ -498,7 +528,7 @@ test('prestige is optional, gated by cleared floors, and preserves permanent upg
   assert.equal(g.s.familiar, -1)
   assert.equal(g.s.gold, 180)
   assert.deepEqual(g.s.relics, before.relics)
-  assert.equal(g.s.chests, before.chests, 'unopened chests survive rebirth; bonus chests start at 200F')
+  assert.equal(g.s.chests, before.chests, 'unopened chests survive rebirth; bonus chests start at 150F')
   assert.deepEqual(g.s.blessings, before.blessings)
   assert.deepEqual(g.s.levels, freshGame().levels)
   assert.deepEqual(g.s.magic, MAGIC.map(()=>0))

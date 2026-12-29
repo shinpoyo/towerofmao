@@ -115,7 +115,7 @@ export function decode(raw: string | null): Snapshot | null {
     if (![s.gems, s.kills, s.summons, s.rebirths].every(v => valid(v, Number.MAX_SAFE_INTEGER))) return null
     s.autoTrain = s.autoTrain === true && s.rebirths > 0
     if (!valid(s.seed, 0xffffffff)) return null
-    if (!Array.isArray(s.relics) || ![8, 16, 23, 24, RELICS.length].includes(s.relics.length)) return null
+    if (!Array.isArray(s.relics) || ![8, 16, 23, 24, 26, RELICS.length].includes(s.relics.length)) return null
     if (s.relics.length < RELICS.length) s.relics = [...s.relics, ...Array(RELICS.length - s.relics.length).fill(0)]
     if (!vector(s.relics, Array(RELICS.length).fill(1e9))) return null
     if (s.glow === undefined) s.glow = -1

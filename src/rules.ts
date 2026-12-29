@@ -56,16 +56,17 @@ export function isKnownUnit(s: Progress, i: number) {
 }
 
 // Evolution lasts through every rebirth and shares gems with permanent contracts. Each of the first five stages
-// multiplies one chosen unit's attack by 1.6× at 10× rising gem prices; the slime, at the player's side from the
-// first second on, costs twice as much. Past the fifth stage the gain is small while the gem price keeps climbing
+// multiplies one chosen unit's attack by 1.6×. Its gem price rises tenfold up to the third stage and about threefold
+// from there, so that the last ones take a dozen rebirths rather than hundreds; the slime, at the player's side from
+// the first second on, costs twice as much. Past the fifth stage the gain is small while the gem price keeps climbing
 // quadratically, so contracts stay central and a strong new ally remains worth hiring next to an evolved old one.
 export const STAGES = 5
 export const STAGE_MULT = 1.6
 export const LATE_STAGE_PCT = 10
 export const STAGE_CAP = 1e5
 export const STAGE_COLORS = ['', '#7dff9b', '#62d4ff', '#cf92ff', '#ff9a5c', '#ffe066'] as const
-export const EVOLVE_COSTS = [10, 100, 1000, 10000, 100000] as const
-export const LATE_EVOLVE_STEP = 100000
+export const EVOLVE_COSTS = [10, 100, 1000, 3000, 10000] as const
+export const LATE_EVOLVE_STEP = 10000
 // Conversion rate when migrating legacy saves that still hold evolution stones.
 export const STONE_TO_GEMS = 25
 
@@ -171,9 +172,12 @@ export function magicCritPct(level: number) { return tiered(level, 20, 0.6, 50, 
 export function magicBossPct(level: number) { return tiered(level, 20, 2.5, 60, 1.5, 1) }
 export function magicDiscountPct(level: number) { return tiered(level, 20, 0.8, 50, 0.4, 0.2) }
 
-// Save indices never change. Deep relics have a larger first step, then a fixed increment.
+// Save indices never change. Deep relics have a larger first step, then a fixed increment. The last three prepare the next
+// life: their steps are gold, a slime level and a number of allies instead of a percentage. They have few levels, because
+// every one of them takes the place of a relic that makes the army stronger for the whole run.
 export const DEEP = {
   flag: 16, bank: 17, hammer: 18, twins: 19, bell: 20, coin: 21, key: 22, map: 23, watch: 24, lantern: 25,
+  purse: 26, diary: 27, letter: 28,
 } as const
 export const CHEST_EVERY = 10
 export const GUARANTEED_CHEST_EVERY = 100
@@ -207,6 +211,9 @@ export const RELICS = [
   { name: '財宝の地図',       art: 39, effect: '突破済み宝箱の出現率', pct: 2, first: 4,  cap: 9,  sign: '+', floor: 100 },
   { name: '時戻しの時計',     art: 40, effect: '魔法のクールタイム',   pct: 5, first: 15, cap: 10, sign: '-', floor: 250 },
   { name: '永劫の灯火',       art: 41, effect: '魔法の持続時間',       pct: 8, first: 28, cap: 10, sign: '+', floor: 350 },
+  { name: '旅立ちの財布',     art: 43, effect: '転生時のゴールド',     steps: [1e4, 1e6, 1e8, 1e10, 1e12], cap: 5, sign: '+', unit: ' G', floor: 120 },
+  { name: '前世の日記',       art: 44, effect: '転生時のスライム',     steps: [20, 40, 60, 80, 100], cap: 5, sign: 'Lv.', unit: '', floor: 170 },
+  { name: '約束の手紙',       art: 45, effect: '転生時の仲間',         steps: [5, 9, 13, 17, 21], cap: 5, sign: '+', unit: '体', floor: 220 },
 ] as const
 
 export const SPEED_RELIC_CAP = RELICS[4].cap
@@ -217,17 +224,24 @@ export function relicFloor(i: number) {
   return 'floor' in r ? r.floor : 0
 }
 
-export function relicPercent(i: number, level: number, glow = -1) {
+// The bonus of a relic at a level, in percent or in its own unit.
+export function relicAmount(i: number, level: number, glow = -1) {
   const r = RELICS[i]
   if (!level) return 0
+  if ('steps' in r) return r.steps[Math.min(level, r.cap) - 1]
   if ('first' in r) return r.first + r.pct * (Math.min(level, r.cap) - 1)
   return r.pct * (r.cap ? Math.min(r.cap, level) : level) * (i === glow ? 2 : 1)
 }
 
+// The same as the game writes it: +20%, -5%, +1万 G, Lv.30 or +7体.
+export function relicBonus(i: number, level: number, glow = -1) {
+  const r = RELICS[i], amount = relicAmount(i, level, glow)
+  return r.sign + ('unit' in r ? fmt(amount) + r.unit : amount + '%')
+}
+
 export function relicStatText(i: number, level: number, glow = -1) {
   const r = RELICS[i]
-  const amount = relicPercent(i, level, glow)
-  return `${r.effect} ${r.sign}${amount}%${r.cap && level >= r.cap ? '（最大）' : ''}`
+  return `${r.effect} ${relicBonus(i, level, glow)}${r.cap && level >= r.cap ? '（最大）' : ''}`
 }
 
 export function guaranteedChest(s: Progress, floor = s.floor) {
@@ -236,17 +250,19 @@ export function guaranteedChest(s: Progress, floor = s.floor) {
 
 export function repeatChestChance(s: Progress, floor = s.floor) {
   const depthBonus = Math.floor(Math.max(0, floor) / REPEAT_CHEST_FLOOR_STEP) * REPEAT_CHEST_FLOOR_PCT
-  return Math.min(100, REPEAT_CHEST_PCT + depthBonus + relicPercent(DEEP.map, s.relics[DEEP.map]))
+  return Math.min(100, REPEAT_CHEST_PCT + depthBonus + relicAmount(DEEP.map, s.relics[DEEP.map]))
 }
 
 export function nextChestFloor(s: Progress) {
   return Math.min(SUMMIT, Math.ceil(s.reached / CHEST_EVERY) * CHEST_EVERY)
 }
 
+// What each level of a contract adds, in percent, and how much larger that step gets after every ten levels. The attack of
+// the whole army rests on the first contract, so it has to keep up with the upper floors.
 export const BLESSINGS = [
-  { name: '闇の契約',   art: 8,  effect: '全員の攻撃力', pct: 5 },
-  { name: '欲望の契約', art: 6,  effect: '獲得ゴールド', pct: 4 },
-  { name: '眷属の契約', art: 13, effect: '魔物の攻撃力', pct: 7 },
+  { name: '闇の契約',   art: 8,  effect: '全員の攻撃力',     pct: 16, more: 4 },
+  { name: '欲望の契約', art: 6,  effect: '獲得ゴールド',     pct: 4,  more: 0 },
+  { name: '征服の契約', art: 13, effect: 'ボスへのダメージ', pct: 20, more: 0 },
 ] as const
 
 // Round-number breakthrough levels cost more gold at once and reward a large power jump.
@@ -293,6 +309,8 @@ export const LEVEL_SPEED_CAP = 60
 export const VARIANT_BASE_PCT = 1
 export const OFFLINE_CAP = 8 * 3600
 export const OFFLINE_PCT = 12.5
+// With nobody looking, the army fights on for an hour. Then it rests, and only the floors that it holds still pay.
+export const AWAY_BATTLE = 3600
 export const SKY_PERIOD = 180
 export const SKY_WINDOW = 18
 export const TICK = 1 / 30
@@ -487,12 +505,12 @@ export function clearedBefore(s: Progress, floor = s.floor) {
 }
 
 export function travelFactor(s: Progress) {
-  return clearedBefore(s) ? 1 - relicPercent(DEEP.flag, s.relics[DEEP.flag]) / 100 : 1
+  return clearedBefore(s) ? 1 - relicAmount(DEEP.flag, s.relics[DEEP.flag]) / 100 : 1
 }
 
 export function reducedLife(s: Progress, hp: number, floor: number) {
   if (!clearedBefore(s, floor)) return hp
-  return Math.ceil(hp * (1 - relicPercent(DEEP.hammer, s.relics[DEEP.hammer]) / 100))
+  return Math.ceil(hp * (1 - relicAmount(DEEP.hammer, s.relics[DEEP.hammer]) / 100))
 }
 
 export function frontierLife(s: Progress) {
@@ -524,11 +542,17 @@ export function freshGame(seed = Math.floor(Math.random() * 0x7ffffffe) + 1): Pr
 }
 
 export function relicPower(s: Progress, i: number) {
-  return 1 + relicPercent(i, s.relics[i], s.glow) / 100
+  return 1 + relicAmount(i, s.relics[i], s.glow) / 100
+}
+
+// The bonus of a contract at a level, in percent.
+export function blessingAmount(i: number, level: number) {
+  const { pct, more } = BLESSINGS[i], tens = Math.floor(level / 10)
+  return pct * level + more * (tens * (level % 10) + 5 * tens * (tens - 1))
 }
 
 export function blessingPower(s: Progress, i: number) {
-  return 1 + s.blessings[i] * BLESSINGS[i].pct / 100
+  return 1 + blessingAmount(i, s.blessings[i]) / 100
 }
 
 export function spellPower(s: Progress, i: number) {
@@ -542,7 +566,7 @@ export function spellDuration(s: Progress, i: number) {
 
 // How long a spell rests once it has worn off.
 export function spellRest(s: Progress, i: number) {
-  const cut = 1 - relicPercent(DEEP.watch, s.relics[DEEP.watch]) / 100
+  const cut = 1 - relicAmount(DEEP.watch, s.relics[DEEP.watch]) / 100
   return (COOLDOWN[i] - DURATION[i]) * cut / relicPower(s, 7)
 }
 
@@ -650,7 +674,7 @@ export function unitPower(s: Progress, i: number, level = s.levels[i], boosted =
     : powerEnvelope(invested(i, level)) * (1.036 ** (ALLY_TIER.get(i) ?? 0)) * ((unit.baseCost / 12) ** 0.024) * wave / (unit.swings / unit.cycle)
   const familiar = s.familiar === 7 ? 1.2 : (i === 0 && s.familiar === 0) ? 1.5 : (i > 0 && s.familiar === 5) ? 1.25 : 1
   const multiplier = relicPower(s, 0) * blessingPower(s, 0) * familiar
-    * (i === 0 ? relicPower(s, 1) : relicPower(s, 3) * blessingPower(s, 2)) * stagePower(s.evolved[i])
+    * relicPower(s, i ? 3 : 1) * stagePower(s.evolved[i])
     * (1 + magicEmblemPct(s.magic[4] ?? 0) / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
   // One contribution per hired species, independent of how many copies happen to be on screen.
   const bond = i === 0 ? bondPower(s, boosted) : 0
@@ -685,29 +709,36 @@ export function unitCost(i: number, level: number, s?: Progress) {
   return Math.max(1, Math.ceil(UNITS[i].baseCost * CYCLE_COST ** (level - 1) * factor * discount))
 }
 
-export function quote(s: Progress, i: number, batch: number) {
-  const level = s.levels[i]
-  if (level >= LEVEL_CAP) return { amount: 0, price: 0 }
-  // Recruiting and upgrading are distinct. MAX always shows at least the next price.
-  const limit = level ? Math.min(batch, LEVEL_CAP - level) : 1
-  let amount = 1
-  let price = unitCost(i, level, s)
-  while (amount < limit) {
-    const next = unitCost(i, level + amount, s)
-    if (batch === Infinity && price + next > s.gold) break
+// Adds up the next prices of a batch. MAX goes as far as the gold lasts, but always shows at least the next price.
+function bulk(s: Progress, batch: number, limit: number, cost: (step: number) => number) {
+  let amount = 0, price = 0
+  while (amount < Math.min(batch, limit)) {
+    const next = cost(amount)
+    if (batch === Infinity && amount && price + next > s.gold) break
     price += next
     amount++
   }
   return { amount, price }
 }
 
-export function spellCost(s: Progress, i: number) {
-  const m = MAGIC[i], level = s.magic[i]
+export function quote(s: Progress, i: number, batch: number) {
+  const level = s.levels[i]
+  // Recruiting and upgrading are distinct.
+  return bulk(s, batch, level ? LEVEL_CAP - level : 1, step => unitCost(i, level + step, s))
+}
+
+export function spellCost(s: Progress, i: number, level = s.magic[i]) {
+  const m = MAGIC[i]
   return Math.ceil(m.cost * m.scale ** level * m.ramp ** (level * (level - 1) / 2))
 }
 
-// What the shop says about a spell: the effect, its strength now, and its strength one level later.
-export function magicStep(s: Progress, i: number) {
+export function spellQuote(s: Progress, i: number, batch: number) {
+  const level = s.magic[i]
+  return bulk(s, batch, MAGIC[i].cap - level, step => spellCost(s, i, level + step))
+}
+
+// What the shop says about a spell: the effect, its strength now, and its strength after the next purchase.
+export function magicStep(s: Progress, i: number, amount = 1) {
   const effect = [
     '全員の攻撃力', '獲得ゴールド', 'スライムの上限', '仲間の出現速度',
     '全員の攻撃力', '仲間からスライムへ', '色違い出現率', '会心率', 'ボスへのダメージ', '強化コスト軽減',
@@ -724,8 +755,9 @@ export function magicStep(s: Progress, i: number) {
     if (i === 8) return `+${magicBossPct(lv)}%`
     return `-${magicDiscountPct(lv)}%`
   }
-  const next = s.magic[i] < MAGIC[i].cap ? { ...s, magic: s.magic.map((level, j) => i === j ? level + 1 : level) } : null
-  return { effect, now: strength(s), next: next ? strength(next) : '' }
+  const goal = Math.min(MAGIC[i].cap, s.magic[i] + amount)
+  const next = goal > s.magic[i] ? strength({ ...s, magic: s.magic.map((level, j) => i === j ? goal : level) }) : ''
+  return { effect, now: strength(s), next }
 }
 
 // Spell durations and cooldowns: tenths of a second under a minute, minutes and whole seconds from a minute up.
@@ -768,13 +800,27 @@ export function rebirthGems(s: Progress) {
   return cleared(s) >= PRESTIGE_FLOOR ? Math.round(n * n * 0.5 * s.tower * relicPower(s, 15)) : 0
 }
 
+export const REBIRTH_CHEST_FLOORS = 150
+export const REBIRTH_CHEST_CAP = 5
+
 export function rebirthChests(s: Progress, preview = false) {
   const floors = preview ? Math.max(cleared(s), PRESTIGE_FLOOR) : cleared(s)
-  return Math.min(5, Math.floor(floors / 200))
+  return Math.min(REBIRTH_CHEST_CAP, Math.floor(floors / REBIRTH_CHEST_FLOORS))
 }
 
 export function startingGold(rebirths: number) {
   return 80 + 100 * rebirths
+}
+
+// What the next life starts with. The slime and the bat are always there. The relics add gold, levels of the slime and
+// the cheapest of the other allies, already hired.
+export function newLife(s: Progress) {
+  const gift = (i: number) => relicAmount(i, s.relics[i])
+  return {
+    gold: startingGold(s.rebirths + 1) + gift(DEEP.purse),
+    slime: Math.max(1, gift(DEEP.diary)),
+    allies: ALLY_ORDER.slice(1, 1 + gift(DEEP.letter)),
+  }
 }
 
 export function recordName(best: number) {
@@ -803,6 +849,13 @@ export function offlinePercent(s: Progress) {
 export function offlineReward(s: Progress, seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0 || !s.started || s.summit) return 0
   return Math.floor(garrisonRate(s) * (Math.min(OFFLINE_CAP, seconds) * offlinePercent(s) / 100))
+}
+
+// How an absence is spent, in seconds, and whether it was longer than what counts.
+export function timeAway(seconds: number) {
+  const time = Number.isFinite(seconds) ? Math.max(0, Math.min(OFFLINE_CAP, seconds)) : 0
+  const battle = Math.min(AWAY_BATTLE, time)
+  return { battle, rest: time - battle, full: seconds > OFFLINE_CAP }
 }
 
 const suffix = ['', '万', '億', '兆', '京', '垓', '秭', '穣', '溝', '澗', '正', '載', '極']

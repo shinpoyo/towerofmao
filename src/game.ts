@@ -1,10 +1,10 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
   GOLDEN_GOLD, LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  bossMagicMult, bounty, canBefriend, canEvolve, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
-  frontierLife, garrisonRate, goldMultiplier, guaranteedChest, isRanged, maxDemons, movement, offlineReward, opponentLife, opponents, pace,
-  pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, relicFloor, relicPercent,
-  relicPower, repeatChestChance, skyTime, spawnPeriod, spellCost, spellDuration, spellRest, stamina, startingGold, swings,
+  blessingPower, bossMagicMult, bounty, canBefriend, canEvolve, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
+  frontierLife, garrisonRate, goldMultiplier, guaranteedChest, isRanged, maxDemons, movement, newLife, offlineReward, opponentLife, opponents, pace,
+  pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, relicAmount, relicFloor,
+  relicPower, repeatChestChance, skyTime, spawnPeriod, spellDuration, spellQuote, spellRest, stamina, swings,
   travelFactor, unitCost, unitPower, variantChance,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -210,7 +210,7 @@ export class Game {
   }
 
   private triggers(i: number) {
-    const chance = relicPercent(i, this.s.relics[i])
+    const chance = relicAmount(i, this.s.relics[i])
     return chance > 0 && this.random() * 100 < chance
   }
 
@@ -290,16 +290,17 @@ export class Game {
     this.refresh()
   }
 
-  learn(index: number) {
-    if (!MAGIC[index] || this.s.magic[index] >= MAGIC[index].cap) return false
-    const cost = spellCost(this.s, index)
-    if (this.s.gold < cost) return false
+  learn(index: number, batch = 1) {
+    if (!MAGIC[index] || !BATCHES.includes(batch)) return false
+    const s = this.s
+    const { price, amount } = spellQuote(s, index, batch)
+    if (amount === 0 || s.gold < price) return false
     this.start()
-    this.s.gold -= cost
-    this.s.magic[index]++
-    this.did('learn')
+    s.gold -= price
+    s.magic[index] += amount
+    this.did('learn', amount)
     this.refresh()
-    this.emit({ type: 'upgrade', index: index + UNITS.length, from: this.s.magic[index] - 1 })
+    this.emit({ type: 'upgrade', index: index + UNITS.length, from: s.magic[index] - amount })
     return true
   }
 
@@ -398,6 +399,7 @@ export class Game {
     if (!gems) return false
     const chests = rebirthChests(old)
     const tower = old.tower + Number(old.summit)
+    const { gold, slime, allies } = newLife(old)
     this.s = {
       ...freshGame(old.seed), gems: old.gems + gems, rebirths: old.rebirths + 1, started: true,
       autoTrain: old.autoTrain, pals: old.pals.slice(), familiar: old.familiar,
@@ -407,7 +409,7 @@ export class Game {
       evolved: old.evolved.slice(), met: old.met.slice(), goal: old.goal, tally: old.tally,
       slain: old.slain.slice(), called: old.called.slice(), sent: old.sent.slice(), news: old.news.slice(),
       gilded: old.gilded, skies: old.skies, day: old.day, daily: old.daily.map(q => ({ ...q })), trophies: { ...old.trophies },
-      gold: startingGold(old.rebirths + 1),
+      gold,
     }
     const owned = RELICS.map((_, i) => i).filter(i => !RELICS[i].cap && old.relics[i])
     const candidates = owned.length > 1 ? owned.filter(i => i !== old.glow) : owned
@@ -416,6 +418,13 @@ export class Game {
     this.markRecord()
     this.army = []
     this.arrival.fill(0)
+    this.s.levels[0] = slime
+    // Whoever kept their promise marches in one after the other, behind the bat.
+    allies.forEach((ally, place) => {
+      this.s.levels[ally] = 1
+      this.join(ally)
+      this.arrival[ally] = (place + 1) * 0.14
+    })
     this.freeze = this.incomeCounter = this.remainder = 0
     this.autoCountdown = 10
     this.familiarWait = FAMILIAR_PERIOD / 2
@@ -431,7 +440,7 @@ export class Game {
     s.target = 0
     s.bossSeconds = 0
     const n = opponents(s).length
-    const chance = GOLDEN_CHANCE + relicPercent(DEEP.bell, s.relics[DEEP.bell]) / 100
+    const chance = GOLDEN_CHANCE + relicAmount(DEEP.bell, s.relics[DEEP.bell]) / 100
     s.golden = lucky && n > 1 && this.random() < chance ? Math.floor(this.random() * n) : -1
     s.hp = opponentLife(s)
     // The boss at the frontier still has the wounds from before the army went down.
@@ -483,7 +492,8 @@ export class Game {
     const variantMult = v && variant > 0 ? v.powerMult * (variant === GIANT ? 1 : relicPower(s, 10)) : 1
     const power = basePower * variantMult
     const matchup = boss
-      ? (s.familiar === 2 ? 1.35 : 1) * relicPower(s, 5) * bossMagicMult(s) * (floor === s.reached ? 1 + s.morale * MORALE_PCT / 100 : 1)
+      ? (s.familiar === 2 ? 1.35 : 1) * relicPower(s, 5) * blessingPower(s, 2) * bossMagicMult(s)
+        * (floor === s.reached ? 1 + s.morale * MORALE_PCT / 100 : 1)
       : s.familiar === 3 ? 1.25 : 1
     const value = Math.round(power * (critical ? 1 + relicPower(s, 6) : 1) * matchup)
     s.hp = Math.max(0, s.hp - value)
@@ -642,7 +652,7 @@ export class Game {
     }
   }
 
-  // Closed/hidden sessions collect income only. Short-lived buffs cannot be multiplied by a long absence.
+  // The part of a long absence in which the army rests. Short-lived buffs cannot be multiplied by it.
   offline(seconds: number) {
     if (!this.s.started || this.s.summit || seconds <= 0 || !Number.isFinite(seconds)) return 0
     this.timers(seconds)

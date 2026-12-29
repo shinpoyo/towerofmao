@@ -1,5 +1,5 @@
 // Draw the deep-floor relics and the picture book once on a fine grid, then snap their contours to 48 pixels.
-// Each drawing uses a 32-unit square. The order follows the 32 icons of the atlas.
+// Each drawing uses a 32-unit square. The order follows the 32 icons of the atlas. New ones go to the end.
 export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
   const ink = '#160d2b', bronze = '#9e471a', gold = '#ffb329', lemon = '#ffe668', light = '#fffbd7'
   const blue = '#494790', sky = '#a3dcff', teal = '#079776', mint = '#8bffd1'
@@ -225,7 +225,66 @@ export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
     paint(ruby, 'M22 4.6 H26 V9 L24 7.4 22 9Z', ink, 0.9)
   }
 
-  return [flag, moon, hammer, twins, bell, coin, key, map, watch, lantern, book].map(draw => {
+  function purse() {
+    // A clasp purse for the road, full enough for a coin to look out.
+    oval(20, 9.5, 5.6, 5.6, bronze, ink)
+    oval(20, 9, 5.2, 5.2, gold)
+    oval(20, 9, 3.4, 3.4, lemon, bronze)
+    paint(wine, 'M7 14 Q1 20 3 26 Q5 31 16 31 Q27 31 29 26 Q31 20 25 14Z', ink, 1.6)
+    paint(ruby, 'M8 15 Q3 20 4.6 25 Q6 29 16 29 Q21 29 24 27.6 Q12 27 11 15Z')
+    paint(rose, 'M8 17 Q5 20 5.6 24 Q7 25 7.6 23 Q7 20 10 16.6Z')
+    paint(bronze, 'M5 12 H27 V16.4 H5Z', ink, 1.5)
+    paint(gold, 'M6 12.6 H26 V15.8 H6Z')
+    paint(lemon, 'M6 12.6 H26 V13.9 H6Z')
+    oval(13.4, 10.6, 2.7, 2.7, gold, ink)
+    oval(18.6, 10.6, 2.7, 2.7, gold, ink)
+    oval(12.9, 10, 1.1, 1.1, light)
+    oval(18.1, 10, 1.1, 1.1, light)
+    paint(gold, 'M16 18.4 L17.6 21.6 21 22 18.6 24.4 19.2 27.8 16 26.2 12.8 27.8 13.4 24.4 11 22 14.4 21.6Z', ink, 1)
+    paint(lemon, 'M16 19.6 L16.8 22.2 16 25 13.6 26.4 14.2 24 12.4 22.6 15 22.2Z')
+    glint(25, 8, 2.8)
+    glint(6, 28.4, 2.2)
+  }
+
+  function diary() {
+    // A closed diary with a slime on the cover, held shut by a strap.
+    paint(ink, 'M6 3 H26 Q28 3 28 5 V29 H6 Q4 29 4 27 V5 Q4 3 6 3Z', ink, 2)
+    paint('#f2d79a', 'M7 24 H27 V28 H7Z')
+    paint('#fff2cc', 'M7 24.4 H27 V25.6 H7Z M7 26.6 H27 V27.4 H7Z')
+    paint(teal, 'M6 3 H26 Q28 3 28 5 V24 H8 Q6 24 5 26 V5 Q5 3 6 3Z')
+    paint('#0ac29a', 'M9 4 H26 Q27 4 27 5 V22.6 H9Z')
+    paint(mint, 'M9 4 H26 V5.2 H10.2 V20 H9Z')
+    paint('#056352', 'M5 5 Q5 3.4 6.4 3.4 H8 V24 Q6 24 5 25.6Z')
+    paint(gold, 'M22.6 4 H27 V8.4Z M22.6 22.6 H27 V18.2Z', ink, 0.9)
+    paint('#fff2cc', 'M11 7 H23 V19 H11Z', bronze)
+    c.drawImage(slimes[0], 11.6, 7.2, 10.8, 10.6)
+    paint(wine, 'M13.4 22 H17.4 V31 L15.4 29 13.4 31Z', ink, 1)
+    paint(ruby, 'M14 22 H16 V29 L15.4 28.4 14 29.6Z')
+    glint(26, 11.6, 2.2)
+    glint(6.4, 7, 2.2)
+  }
+
+  function letter() {
+    // A letter that has been kept for a long time, still sealed.
+    c.translate(16, 17)
+    c.rotate(-0.12)
+    c.translate(-16, -17)
+    paint('#d4aa6a', 'M2 8 H30 V28 H2Z', ink, 1.7)
+    paint('#fff2cc', 'M3 9 H29 V27 H3Z')
+    paint('#f2d79a', 'M3 27 L13 17 H19 L29 27Z')
+    paint('#e2bd80', 'M3 27 L13 17 14 18 5 27Z M29 27 L19 17 18 18 27 27Z')
+    paint(light, 'M2.6 8.6 H29.4 L16 20Z', ink, 1.3)
+    paint('#fff2cc', 'M6 9.4 H26 L16 18Z')
+    paint(gold, 'M3 9 H4.4 V27 H3Z M27.6 9 H29 V27 H27.6Z')
+    oval(16, 18.4, 5.4, 5.4, wine, ink)
+    oval(16, 18, 4.6, 4.6, ruby)
+    paint(rose, 'M12.4 17 Q13.6 14 17 14 Q14.4 15.2 13.6 18Z')
+    paint(lemon, 'M16 14.8 L17 17 19.2 17.2 17.6 18.8 18 21.2 16 20 14 21.2 14.4 18.8 12.8 17.2 15 17Z', wine, 0.7)
+    glint(27, 7, 3.2)
+    glint(5, 26, 2.4)
+  }
+
+  return [flag, moon, hammer, twins, bell, coin, key, map, watch, lantern, book, purse, diary, letter].map(draw => {
     c.clearRect(0, 0, 32, 32)
     c.save()
     c.translate(0.5, 0.5)

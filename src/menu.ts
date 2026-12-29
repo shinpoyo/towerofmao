@@ -1,9 +1,9 @@
 import {
   BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PAL_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
-  batchName, canBefriend, canEvolve, contractQuote, crossedMilestones, fmt,
-  isKnownUnit, magicStep, milestoneAt, nextHireable, nextMilestone, quote, rankProgress,
+  batchName, blessingAmount, canBefriend, canEvolve, contractQuote, crossedMilestones, fmt,
+  isKnownUnit, magicStep, milestoneAt, newLife, nextHireable, nextMilestone, quote, rankProgress,
   rebirthGems, rebirthChests, relicFloor, relicStatText, shopOrder, spawnPeriod,
-  spellCost, spellFacts, startingGold, unitName, unitPower,
+  spellCost, spellFacts, spellQuote, unitName, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -28,6 +28,8 @@ export function setAmount(node: Element, formatted: string) {
     node.replaceChildren(formatted.slice(0, -1), label)
   } else node.textContent = formatted
 }
+// The same as markup, wherever the unit stands.
+export const amountTag = (formatted: string) => formatted.replace(/\p{Script=Han}+/gu, '<small class="magnitude">$&</small>')
 function set(node: Element, name: string, value: string | number | boolean) {
   if (node.getAttribute(name) !== String(value)) node.setAttribute(name, String(value))
 }
@@ -48,6 +50,14 @@ function buy(action: string, i: number, gem = false) {
 export function stagedName(name: string, stage: number) {
   return name + (stage ? `<em class="stage" style="color:${STAGE_COLORS[Math.min(STAGES, stage)]}">+${stage}</em>` : '')
 }
+// Buttons that choose how much one press buys. They refer to a size by its place in BATCHES.
+function batchButtons(kind: 'batch' | 'contract', label: string, sizes: readonly number[] = BATCHES) {
+  return `<div class="batches" aria-label="${label}">${sizes.map(n =>
+    `<button data-${kind}="${BATCHES.indexOf(n)}">${batchName(n)}</button>`).join('')}</div>`
+}
+// Spells grow too dear for a hundred levels at once.
+const SPELL_BATCHES = BATCHES.filter(n => n !== 100)
+
 function title(name: string) {
   return `<span class="title">${name}<span class="level">Lv.<b></b></span></span>`
 }
@@ -115,7 +125,8 @@ const RECORDS = 4
 
 export class Menu {
   tab = 0
-  batch = 1
+  // How much one press buys: in the army, among the spells and among the contracts.
+  private batch = [1, 1]
   private contractBatch = 1
   layout: Layout = 'wide'
   folded: boolean
@@ -191,7 +202,7 @@ export class Menu {
       }
       const target = (e.target as Element).closest<HTMLButtonElement>('[data-batch]')
       if (!target) return
-      this.batch = BATCHES[Number(target.dataset.batch)]
+      this.batch[this.tab] = BATCHES[Number(target.dataset.batch)]
       this.hooks.click()
       this.update()
     })
@@ -343,18 +354,18 @@ export class Menu {
       { duration: 180, easing: 'cubic-bezier(.23,1,.32,1)' })
   }
 
-  // Buys a level of a unit or a spell. Returns whether holding the button should go on to the next one.
+  // Buys levels of a unit or a spell. Returns whether holding the button should go on to the next ones.
   private order(button: HTMLElement, quiet = false) {
     const { train, learn } = button.dataset
     const game = this.game(), s = game.s
     const i = Number(train ?? learn)
     if (train !== undefined && !isKnownUnit(s, i)) return false
     const joining = train !== undefined && !s.levels[i]
-    if (train !== undefined ? game.train(i, this.batch) : game.learn(i)) {
+    if (train !== undefined ? game.train(i, this.batch[0]) : game.learn(i, this.batch[1])) {
       if (!quiet) this.markLevel(button)
       return !joining
     }
-    const price = train !== undefined ? quote(s, i, this.batch).price : s.magic[i] < MAGIC[i].cap ? spellCost(s, i) : 0
+    const { price } = train !== undefined ? quote(s, i, this.batch[0]) : spellQuote(s, i, this.batch[1])
     if (!quiet) this.hooks.notify(price ? 'ゴールドが足りません' : '最高レベルです')
     return price > 0
   }
@@ -429,7 +440,8 @@ export class Menu {
   // A new adventure starts every list from the top again.
   restart() {
     this.seen.clear()
-    this.batch = this.contractBatch = 1
+    this.batch = [1, 1]
+    this.contractBatch = 1
     this.open(0)
     this.offsets.fill(0)
     this.rows.scrollTop = 0
@@ -450,13 +462,12 @@ export class Menu {
       const s = this.game().s
       const choice = s.rebirths ? '<button id="auto-train" aria-label="自動強化" title="10秒ごとに所持金の半分まで自動で強化">自動強化 <b></b></button>'
         : `<button id="next-ally" aria-label="次に雇える仲間へ" title="未雇用の仲間へ移動">仲間 <span><em></em>体</span>${svg('chevron')}</button>`
-      this.tools.innerHTML = `${choice}<div class="batches" aria-label="まとめて強化">
-        ${BATCHES.map((n, j) => `<button data-batch="${j}">${batchName(n)}</button>`).join('')}</div>`
+      this.tools.innerHTML = choice + batchButtons('batch', 'まとめて強化')
       this.rows.innerHTML = shopOrder().map(i => this.armyRow(s, i)).join('')
       set(this.rows, 'aria-label', 'スライムと仲間の強化')
     }
     if (index === 1) {
-      this.tools.innerHTML = '<span>魔法の強化</span><em>今回の冒険で有効</em>'
+      this.tools.innerHTML = '<span>魔法の強化</span>' + batchButtons('batch', 'まとめて強化', SPELL_BATCHES)
       this.rows.innerHTML = MAGIC_ORDER.map(i => {
         const m = MAGIC[i]
         return `<div class="row talent" data-magic-index="${i}">
@@ -501,8 +512,7 @@ export class Menu {
         </div>
         <button class="raised wide" data-reset="1"></button>
         </div>
-        <div class="contracts"><span>永久契約</span><div class="batches" aria-label="まとめて契約">
-        ${BATCHES.map((n, i) => `<button data-contract="${i}">${batchName(n)}</button>`).join('')}</div></div>`
+        <div class="contracts"><span>永久契約</span>${batchButtons('contract', 'まとめて契約')}</div>`
         + BLESSINGS.map((b, i) => `<div class="row talent">
           <figure class="face">${icon(b.art)}</figure>
           <div class="detail">${title(b.name)}<span class="summary">${step}</span></div>
@@ -604,15 +614,19 @@ export class Menu {
     if (this.tab === 3) el('companions').querySelector('i')!.hidden = pals.every(i => this.seen.has('pal' + i))
   }
 
+  private markBatch(list: HTMLElement, kind: 'batch' | 'contract', size: number) {
+    for (const node of list.querySelectorAll<HTMLElement>(`[data-${kind}]`)) {
+      set(node, 'aria-pressed', BATCHES[Number(node.dataset[kind])] === size)
+    }
+  }
+
   private updateArmy(s: Progress) {
     const auto = this.tools.querySelector('#auto-train')
     if (auto) {
       set(auto, 'aria-pressed', s.autoTrain)
       setText(auto.querySelector('b')!, s.autoTrain ? 'ON' : 'OFF')
     } else setText(el('next-ally').querySelector('em')!, s.levels.filter(Boolean).length - 1)
-    for (const node of this.tools.querySelectorAll<HTMLButtonElement>('[data-batch]')) {
-      set(node, 'aria-pressed', this.batch === BATCHES[Number(node.dataset.batch)])
-    }
+    this.markBatch(this.tools, 'batch', this.batch[0])
     let mysteryShown = false
     this.roster.forEach((row, idx) => {
       const i = Number(row.dataset.unitIndex)
@@ -634,7 +648,7 @@ export class Menu {
       }
       row.hidden = false
       const current = s.levels[i]
-      const { price, amount } = quote(s, i, this.batch)
+      const { price, amount } = quote(s, i, this.batch[0])
       const power = unitPower(s, i, current || 1)
       const desc = row.querySelector('.summary')!
       const hire = !current
@@ -707,10 +721,12 @@ export class Menu {
     switch (this.tab) {
       case 0: this.updateArmy(s); break
       case 1:
+        this.markBatch(this.tools, 'batch', this.batch[1])
         this.roster.forEach(row => {
           const i = Number(row.dataset.magicIndex)
+          const { price, amount } = spellQuote(s, i, this.batch[1])
           setText(row.querySelector('.level b')!, s.magic[i])
-          const { effect, now, next } = magicStep(s, i)
+          const { effect, now, next } = magicStep(s, i, amount)
           showStep(row, effect, now, next)
           if (i < 2) {
             const { lasts, rests } = spellFacts(s, i)
@@ -721,7 +737,7 @@ export class Menu {
               timing.innerHTML = `<span>持続 ${lasts}</span><span>再使用待ち ${rests}</span>`
             }
           }
-          cost(row.querySelector('.buy')!, next ? '強化' : 'MAX', next ? spellCost(s, i) : 0, s.gold, MAGIC[i].name)
+          cost(row.querySelector('.buy')!, amount > 1 ? `強化 +${amount}` : amount ? '強化' : 'MAX', price, s.gold, MAGIC[i].name)
         })
         break
       case 2: {
@@ -745,14 +761,13 @@ export class Menu {
       }
       case 3: {
         this.updateRebirth(s)
-        for (const node of this.rows.querySelectorAll<HTMLButtonElement>('[data-contract]')) {
-          set(node, 'aria-pressed', this.contractBatch === BATCHES[Number(node.dataset.contract)])
-        }
+        this.markBatch(this.rows, 'contract', this.contractBatch)
         this.roster.forEach((row, i) => {
-          const m = BLESSINGS[i]
+          const m = BLESSINGS[i], level = s.blessings[i]
           const { amount, price } = contractQuote(s, i, this.contractBatch)
-          setText(row.querySelector('.level b')!, s.blessings[i])
-          showStep(row, m.effect, `+${fmt(m.pct * s.blessings[i])}%`, amount ? `+${fmt(m.pct * (s.blessings[i] + amount))}%` : '')
+          const bonus = (at: number) => `+${fmt(blessingAmount(i, at))}%`
+          setText(row.querySelector('.level b')!, level)
+          showStep(row, m.effect, bonus(level), amount ? bonus(level + amount) : '')
           cost(row.querySelector('.buy')!, amount > 1 ? `契約 +${amount}` : amount ? '契約' : 'MAX', price, s.gems, m.name, true)
         })
         break
@@ -775,7 +790,7 @@ export class Menu {
     setText(el('rebirth-count'), fmt(s.rebirths))
     el('chest-gain-wrap').hidden = !chests
     setText(el('chest-gain'), '+' + chests)
-    setText(el('start-gold'), fmt(startingGold(s.rebirths + 1)))
+    setAmount(el('start-gold'), fmt(newLife(s).gold))
     const reset = this.rows.querySelector('[data-reset]')!
     set(reset, 'aria-disabled', !gems)
     const action = s.summit ? `第${s.tower + 1}塔へ` : '転生する'

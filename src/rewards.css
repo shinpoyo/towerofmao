@@ -111,6 +111,13 @@
   animation-delay: 295ms;
 }
 .run-prizes img { width: 30px; height: 30px; image-rendering: pixelated; }
+.run-gifts {
+  display: flex; align-items: center; justify-content: center; gap: 6px 18px; flex-wrap: wrap;
+  font: 23px/1 var(--num); color: #a9ffd0;
+  animation: chest-fade 260ms var(--ease) 300ms both;
+}
+.run-gifts b { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.run-gifts img { width: 26px; height: 26px; flex: none; image-rendering: pixelated; }
 .run-glow {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; max-width: 100%;
   padding: 7px 14px; border-radius: 6px; background: #140e2ae6; border: 1.5px solid #ffd47a99;
