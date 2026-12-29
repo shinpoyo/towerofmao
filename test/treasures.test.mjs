@@ -186,16 +186,28 @@ test('golden chance, reward and extra floor chests apply only to their respectiv
   assert.equal(goldFloor.s.chests,0)
 })
 
-test('repeated 10th floors roll 10% base chest chance boosted up to 30% by the treasure map, with no repeat boss gems', () => {
+test('repeated 10th floors scale chest chance gently by height (+1% per 100 floors) plus treasure map, with no repeat boss gems', () => {
   const base=at(10,100)
   assert.equal(repeatChestChance(base.s),REPEAT_CHEST_PCT)
+  assert.equal(repeatChestChance(base.s, 90), 10)
+  assert.equal(repeatChestChance(base.s, 110), 11)
+  assert.equal(repeatChestChance(base.s, 510), 15)
+  assert.equal(repeatChestChance(base.s, 1010), 20)
+  assert.equal(repeatChestChance(base.s, 1990), 29)
   base.s.relics[DEEP.map]=1
   assert.equal(repeatChestChance(base.s),14)
+  assert.equal(repeatChestChance(base.s, 510), 19)
   base.s.relics[DEEP.map]=9
   assert.equal(repeatChestChance(base.s),30)
+  assert.equal(repeatChestChance(base.s, 1990), 49)
   // Miss when roll >= chance, hit when roll < chance; never pays boss gems on a cleared floor.
-  for (const [mapLv, roll, expectedChests] of [[0, 0.09, 1], [0, 0.10, 0], [9, 0.29, 1], [9, 0.30, 0]]) {
-    const g=at(10,100)
+  for (const [floor, mapLv, roll, expectedChests] of [
+    [10, 0, 0.09, 1], [10, 0, 0.10, 0],
+    [10, 9, 0.29, 1], [10, 9, 0.30, 0],
+    [510, 0, 0.14, 1], [510, 0, 0.15, 0],
+    [1990, 9, 0.48, 1], [1990, 9, 0.49, 0],
+  ]) {
+    const g=at(floor,SUMMIT)
     g.s.relics[DEEP.map]=mapLv
     g.s.hp=1
     g.summon()
@@ -203,8 +215,8 @@ test('repeated 10th floors roll 10% base chest chance boosted up to 30% by the t
     const rolls=[0.9, roll, 0.9, 0.9]
     g.random=()=>rolls.shift() ?? 0.9
     g.advance(1)
-    assert.equal(g.s.floor, 11)
-    assert.equal(g.s.chests, expectedChests)
+    assert.equal(g.s.floor, floor + 1)
+    assert.equal(g.s.chests, expectedChests, `floor ${floor} mapLv ${mapLv} roll ${roll}`)
     assert.equal(g.s.gems, 0, 'repeated boss never pays first-clear gems')
   }
 })

@@ -178,6 +178,8 @@ export const DEEP = {
 export const CHEST_EVERY = 10
 export const GUARANTEED_CHEST_EVERY = 100
 export const REPEAT_CHEST_PCT = 10
+export const REPEAT_CHEST_FLOOR_STEP = 100
+export const REPEAT_CHEST_FLOOR_PCT = 1
 export const RELICS = [
   { name: '覇王の冠',         art: 8,  effect: '全員の攻撃力',         pct: 5,   cap: 0,  sign: '+' },
   { name: '紅蓮の短剣',       art: 9,  effect: 'スライムの攻撃力',     pct: 10,  cap: 0,  sign: '+' },
@@ -232,8 +234,9 @@ export function guaranteedChest(s: Progress, floor = s.floor) {
   return floor % CHEST_EVERY === 0 && (!clearedBefore(s, floor) || floor % GUARANTEED_CHEST_EVERY === 0)
 }
 
-export function repeatChestChance(s: Progress) {
-  return REPEAT_CHEST_PCT + relicPercent(DEEP.map, s.relics[DEEP.map])
+export function repeatChestChance(s: Progress, floor = s.floor) {
+  const depthBonus = Math.floor(Math.max(0, floor) / REPEAT_CHEST_FLOOR_STEP) * REPEAT_CHEST_FLOOR_PCT
+  return Math.min(100, REPEAT_CHEST_PCT + depthBonus + relicPercent(DEEP.map, s.relics[DEEP.map]))
 }
 
 export function nextChestFloor(s: Progress) {

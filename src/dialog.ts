@@ -10,7 +10,7 @@ import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
   CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, GUARANTEED_CHEST_EVERY, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
-  REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests,
+  REPEAT_CHEST_FLOOR_PCT, REPEAT_CHEST_FLOOR_STEP, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests,
   relicFloor, relicPercent, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, RELICS, SUMMIT, UNITS, WORLD_NAMES,
   bondPower, canBefriend, canEvolve, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, maxDemons,
   milestoneAt, movement, nextMilestone, pace, rebirthGems, recordName,
@@ -128,7 +128,7 @@ export class Dialogs {
       <p>召喚した1体ごとに${GIANT_CHANCE * 100}%で、王冠をかぶった大物スライムが出ます。攻撃力は通常の${SLIME_VARIANTS[GIANT].powerMult}倍。色違いとは別で、変異の影響は受けません。</p>
       <h3>宝箱と秘宝</h3>
       <p>羽のついた宝箱はプレイ中に${SKY_PERIOD / 60}分ごとに現れます。${SKY_WINDOW}秒以内に押すと、その階の基本報酬3回分のゴールドを獲得。見送っても次はまた飛んできます。</p>
-      <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%になり、${GUARANTEED_CHEST_EVERY}階ごとでは確実に手に入ります。深い階へ進むほど、新しい秘宝が宝箱に加わります。</p>
+      <p>突破済みの${CHEST_EVERY}階ごとでは宝箱の出現率が基本${REPEAT_CHEST_PCT}%（${REPEAT_CHEST_FLOOR_STEP}階ごとに+${REPEAT_CHEST_FLOOR_PCT}%）になり、${GUARANTEED_CHEST_EVERY}階ごとでは確実に手に入ります。深い階へ進むほど、新しい秘宝が宝箱に加わります。</p>
       <h3>目標とデイリー</h3>
       <p>召喚ボタンの上にある目標を達成したら、押してほうびを受け取りましょう。最初の目標を終えると、毎日${DAILY}つのデイリーが届きます。「記録」タブでは、デイリーのほかに実績と図鑑も見られます。</p>
       <h3>魔晶石の使い道</h3>

@@ -29,7 +29,7 @@ for (const [run,target] of goals.entries()) {
     if (e.type === 'spawn' && e.kind > 0) deployed.add(e.kind)
     if (e.type === 'befriend') traveled.add(e.index)
   }
-  for (let tick = 0; tick < 4 * 18000 && !game.s.summit && game.s.reached <= target; tick++) {
+  for (let tick = 0; tick < 4 * 24000 && !game.s.summit && game.s.reached <= target; tick++) {
     if (tick % 4 === 0) game.summon()
     if (tick % 8 === 0) tend(game)
     if (tick % 40 === 0) {

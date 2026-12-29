@@ -539,7 +539,7 @@ export class Game {
     s.best = Math.max(s.best, (s.tower - 1) * SUMMIT + floor)
     const gems = boss && firstClear ? (fast ? 2 : 1) : 0
     s.gems += gems
-    const chest = sureChest || floor % CHEST_EVERY === 0 && this.random() * 100 < repeatChestChance(s)
+    const chest = sureChest || floor % CHEST_EVERY === 0 && this.random() * 100 < repeatChestChance(s, floor)
     const double = chest && this.triggers(DEEP.key)
     if (chest) s.chests += double ? 2 : 1
     if (floor === SUMMIT) {
