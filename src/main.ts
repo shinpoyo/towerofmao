@@ -4,7 +4,7 @@ import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, bossIndex,
-  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicAmount, relicBonus, skyWait, spanText, spellDuration, spellFacts, spellRest, timeText,
+  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicAmount, relicBonus, skyWait, spanText, spellDuration, spellEncore, spellFacts, spellRest, timeText,
   unitName, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -404,8 +404,8 @@ async function boot() {
         save()
         break
       case 'spell': {
-        const { effect, power } = spellFacts(s, event.index)
-        notice(MAGIC[event.index].art, `${MAGIC[event.index].name}！　${effect} ${power}`, 1600)
+        const { effect, power } = spellFacts(s, event.index), { art, name } = MAGIC[event.index]
+        notice(art, event.again ? `${name}　もう一度！` : `${name}！　${effect} ${power}`, 1600)
         save()
         break
       }
@@ -457,10 +457,10 @@ async function boot() {
   }
 
   function spellCard(i: number) {
-    const { effect, power, lasts, rests } = spellFacts(game.s, i), state = standing(i)
+    const { effect, power, lasts, rests } = spellFacts(game.s, i), state = standing(i), again = spellEncore(game.s)
     const time = (text: string) => `<b>${text.replace(/[分秒]/g, '<small>$&</small>')}</b>`
     return `<strong>${MAGIC[i].name} <i>Lv.${game.s.magic[i]}</i></strong><span>${effect} <b>${power}</b></span>
-      <span>持続 ${time(lasts)} → 再使用待ち ${time(rests)}</span>${state && `<em>${state}</em>`}`
+      <span>持続 ${time(lasts)} → 再使用待ち ${time(rests)}</span>${again ? `<span>切れたとき <b>${again}%</b> でもう一度発動</span>` : ''}${state && `<em>${state}</em>`}`
   }
 
   function renderHud() {
@@ -541,8 +541,8 @@ async function boot() {
       // The shade drains with the magic itself first, then with the time it needs to recharge.
       const rest = active ? s.active[i] / spellDuration(s, i) : s.cooldown[i] / spellRest(s, i)
       b.querySelector<HTMLElement>('.quick-gauge')!.style.transform = `scaleY(${Math.min(1, rest).toFixed(3)})`
-      const { effect, power, lasts, rests } = spellFacts(s, i)
-      b.setAttribute('aria-label', `${MAGIC[i].name}　${effect} ${power}　持続 ${lasts}　再使用待ち ${rests}　${standing(i)}`)
+      const { effect, power, lasts, rests } = spellFacts(s, i), again = spellEncore(s)
+      b.setAttribute('aria-label', `${MAGIC[i].name}　${effect} ${power}　持続 ${lasts}　再使用待ち ${rests}　${again ? `切れたとき${again}%でもう一度発動　` : ''}${standing(i)}`)
     }
     hint.update()
     sheet.update()

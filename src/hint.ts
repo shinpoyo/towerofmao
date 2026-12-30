@@ -112,6 +112,8 @@ export class Hint {
     const row = card.offsetParent!.getBoundingClientRect(), box = node.getBoundingClientRect()
     const middle = box.left + box.width / 2 - row.left
     const left = Math.max(0, Math.min(row.width - card.offsetWidth, middle - card.offsetWidth / 2))
+    // Messages keep clear of the card, however tall it is.
+    document.body.style.setProperty('--card', card.offsetHeight + 'px')
     card.style.left = left + 'px'
     card.style.setProperty('--tip', middle - left + 'px')
   }

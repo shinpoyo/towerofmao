@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS,
+  BOSS_BONUS_TIME, COOLDOWN, DEEP, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS,
   SLIME_VARIANTS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty, cleared, costDiscount, critChance, enemyLife, fmt,
   formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, levelCap, magicStep, maxDemons, nextHireable, nextRank,
   pace, quote, rankProgress, rebirthGems, relicStatText, shopOrder, spawnPeriod, spellCost, spellDuration, spellFacts, spellPower, spellQuote, swings,
@@ -314,8 +314,9 @@ test('temporary magic boosts power and coins only during the buff and respects r
 
 test('what a spell says about itself is what happens when it is cast', () => {
   const grown = { magic: [8, 6, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : 0) }
-  const deep = { magic: [8, 6, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : i === 24 || i === 25 ? 1 : 0) }
-  const capped = { magic: MAGIC.map(spell => spell.cap), relics: RELICS.map(() => 40), familiar: 6 }
+  const deep = { magic: [8, 6, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : i === DEEP.lantern ? 1 : 0) }
+  // The clock may bring a spell back, which has a test of its own.
+  const capped = { magic: MAGIC.map(spell => spell.cap), relics: RELICS.map((_, i) => i === DEEP.watch ? 0 : 40), familiar: 6 }
   assert.deepEqual([0, 1].map(i => spellFacts(freshGame(1), i)), [
     { effect: '全員の攻撃力', power: '×1.6', lasts: '20秒', rests: '5分' },
     { effect: '獲得ゴールド', power: '×1.5', lasts: '30秒', rests: '10分' },
@@ -325,12 +326,12 @@ test('what a spell says about itself is what happens when it is cast', () => {
     { effect: '獲得ゴールド', power: '×1.8', lasts: '37.2秒', rests: '9分5秒' },
   ])
   assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...deep }, i)), [
-    { effect: '全員の攻撃力', power: '×2', lasts: '26秒', rests: '4分16秒' },
-    { effect: '獲得ゴールド', power: '×1.8', lasts: '39.1秒', rests: '8分33秒' },
+    { effect: '全員の攻撃力', power: '×2.08', lasts: '24.8秒', rests: '4分33秒' },
+    { effect: '獲得ゴールド', power: '×1.87', lasts: '37.2秒', rests: '9分5秒' },
   ])
   assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...capped }, i)), [
-    { effect: '全員の攻撃力', power: '×7', lasts: '1分20秒', rests: '40秒' },
-    { effect: '獲得ゴールド', power: '×6.88', lasts: '2分', rests: '1分20秒' },
+    { effect: '全員の攻撃力', power: '×12.6', lasts: '40秒', rests: '1分40秒' },
+    { effect: '獲得ゴールド', power: '×12.38', lasts: '1分', rests: '3分20秒' },
   ])
   const parseSpan = told => {
     const mins = told.match(/(\d+)分/), secs = told.match(/([\d.]+)秒/)

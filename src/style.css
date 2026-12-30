@@ -646,7 +646,7 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
   .notice img { width: 24px; height: 24px; }
   #toast { top: auto; bottom: calc(var(--tabs) + var(--south) + var(--lift) + var(--action) + 58px); }
   /* A message that comes along while a card is open passes above it. */
-  body:has(.hint:not([hidden])) #toast { translate: 0 -92px; }
+  body:has(.hint:not([hidden])) #toast { margin-bottom: calc(var(--card) - 31px); }
 }
 @media (max-width: 820px) and (orientation: portrait), (max-width: 820px) and (min-height: 531px) {
   .folded #pane {

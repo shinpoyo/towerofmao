@@ -325,7 +325,11 @@ export class Sound {
         if (e.chest) this.chestGet()
         break
       case 'rebirth': this.rebirth(); break
-      case 'spell': this.effect(98, 1150, 0.65, 0.07, 'triangle'); break
+      case 'spell':
+        // When the clock brings a spell back, time winds back first.
+        if (e.again) this.effect(1150, 190, 0.17, 0.045, 'triangle')
+        this.effect(98, 1150, 0.65, 0.07, 'triangle', e.again ? 0.15 : 0)
+        break
     }
   }
 }

@@ -1351,6 +1351,11 @@ async function hints(browser,tag,touch) {
     await card.waitFor()
     assert.ok(/再使用まで あと4分3[45]秒/.test(await tells(0)),'or when it is ready')
     assert.equal((await active())[0],false)
+    await seed(page,{...s,relics:s.relics.map((level,i)=>i === DEEP.watch ? 10 : level)})
+    await ask('#spell-0')
+    await card.waitFor()
+    assert.ok((await tells(0)).includes('切れたとき 60% でもう一度発動'),'and that it may start again on its own')
+    assert.ok((await page.getAttribute('#spell-0','aria-label')).includes('切れたとき60%でもう一度発動'))
     await seed(page,level(12,{goal:4}))
     await press('#quest')
     await card.waitFor()
@@ -1425,20 +1430,24 @@ async function calm(browser,tag,touch) {
   } finally { await page.close() }
 }
 
-// The card of a spell with its longest text: on the screen, pointing at its button, and clear of wallet and menu.
+// The card of a spell with its longest text: on the screen, pointing at its button, and clear of wallet, menu and messages.
 async function spellCard(page,i,label) {
   await page.hover('#spell-'+i)
   await page.locator('#hint').waitFor()
   const found = await page.evaluate(async i=>{
-    const node = document.querySelector('#hint'), box = selector => document.querySelector(selector).getBoundingClientRect()
-    await Promise.all(node.getAnimations().map(a => a.finished))
+    const node = document.querySelector('#hint'), toast = document.querySelector('#toast'), box = selector => document.querySelector(selector).getBoundingClientRect()
+    toast.textContent = 'ゴールドが足りません'
+    toast.hidden = false
+    await Promise.all([node,toast].flatMap(n => n.getAnimations()).map(a => a.finished))
     const card = box('#hint'), button = box('#spell-'+i), found = []
     const tip = card.left + node.clientLeft + parseFloat(node.style.getPropertyValue('--tip'))
     const meets = b => Math.min(card.right,b.right) > Math.max(card.left,b.left)+1 && Math.min(card.bottom,b.bottom) > Math.max(card.top,b.top)+1
     if (card.left < 0 || card.right > innerWidth || card.top < 0 || card.bottom > button.top) found.push('the card is out of place')
     if (Math.abs(tip - button.left - button.width/2) > 4) found.push('the card points past its button')
     if (node.scrollWidth > node.clientWidth || [...node.children].some(line => line.getBoundingClientRect().height > 40)) found.push('the card is too narrow')
-    for (const other of ['.wallet','.utilities','.menu .tabs']) if (meets(box(other))) found.push('the card covers '+other)
+    for (const other of ['.wallet','.utilities','.menu .tabs','#toast']) if (meets(box(other))) found.push('the card meets '+other)
+    if (node.children.length !== 5) found.push('the card is not at its tallest')
+    toast.hidden = true
     return found
   },i)
   const {width,height} = page.viewportSize()
@@ -1504,6 +1513,25 @@ async function treasures(browser,tag,touch) {
     await press('.starter .face')
     assert.match(await page.innerText('#dialog-body'),/自動召喚\s+1秒に1体/)
     await press('#close')
+    // With this luck the clock starts the rage all over the moment it wears off, two seconds from now.
+    const raging = seed => level(351,{seed,rebirths:2,magic:[8,6,0,0,0,0,0,0,0,0],active:[2,0],cooldown:[250,0],
+      relics:RELICS.map((_,i)=>i === DEEP.watch ? 10 : i === DEEP.lantern ? 20 : 0)})
+    const returns = seed => {
+      const game = new Game(raging(seed))
+      let again = false
+      game.emit = event => { if (event.type === 'spell') again = event.again }
+      game.advance(2.2)
+      return again
+    }
+    let luck = 1
+    while (!returns(luck)) luck++
+    await seed(page,raging(luck))
+    await press('#tab-2')
+    assert.match(await page.innerText(`[data-relic="${DEEP.watch}"]`),/魔法が再び発動する確率 \+60%/)
+    assert.match(await page.innerText(`[data-relic="${DEEP.lantern}"]`),/魔法の効果 \+80%/)
+    await page.waitForFunction(() => document.querySelector('#notice').textContent === '魔王の怒り　もう一度！')
+    await capture(page,name+'again')
+    assert.ok((await stored(page)).s.active[0] > 15,'for its whole time')
     const updated = {...caught,relics:caught.relics.map((n,i)=>i === DEEP.bank ? 1 : n)}
     await seed(page,updated)
     await press('#gold-info')
@@ -1523,7 +1551,7 @@ async function treasures(browser,tag,touch) {
     assert.match(told,/大物スライム/)
     await page.waitForTimeout(420)
     await capture(page,name+'giant')
-    console.log('✓',name,'flying chest, glow, ranks, the spring, offline projection and giant')
+    console.log('✓',name,'flying chest, glow, ranks, the spring, the clock, offline projection and giant')
   } finally { await page.close() }
 }
 
@@ -1898,8 +1926,8 @@ async function skyRoute(browser,tag) {
 
 const SCREENS = [[1920,1080],[1536,864],[1440,900],[1366,768],[1280,720],[1200,800],[1080,720],[1024,768],[821,700],
   [915,412],[844,390],[820,1180],[768,1024],[667,375],[568,320],[430,932],[390,844],[375,667],[360,740],[320,568]]
-// A late save with long numbers everywhere. None of its quests is met while the sizes are checked.
-const high = level(1459,{pals:[1,1,0,1,1,0,1,1], hp:enemyLife(1459)/3, summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:RELICS.map(r=>r.cap ? Math.min(r.cap,18) : 18),autoTrain:false,
+// A late save with long numbers everywhere. None of its quests is met while the sizes are checked, and both spells rest.
+const high = level(1459,{pals:[1,1,0,1,1,0,1,1], hp:enemyLife(1459)/3, summons:9e5, magic:MAGIC.map(m=>m.cap), reached:1999, best:1998, gold:2.18e122, gems:14896, rebirths:14, familiar:7, chests:3, levels:UNITS.map(()=>1450),relics:RELICS.map(r=>r.cap ? Math.min(r.cap,18) : 18),autoTrain:false, cooldown:[599,1199],
   ...daily([1,200,145],[4,5,0],[8,3,1]), evolved:UNITS.map(u=>u.name.length > 5 ? 1280 : 128), met:UNITS.map(()=>1),
   kills:87654, raids:1999, gilded:1999, skies:999, earned:9.87e229, called:[0,9999,9999,9999,9999,9999], slain:Array(24).fill(123456),
   sent:UNITS.map(()=>123456), news:['ally2','foe7','relic3']})

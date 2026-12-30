@@ -237,8 +237,8 @@ export const RELICS = [
   { name: '宝石の金貨',       art: 37, effect: '金色の敵のゴールド',   pct: 10,  cap: 10, sign: '+', floor: 600, rank: 2 },
   { name: '双葉の鍵',         art: 38, effect: '宝箱が2個になる確率',   pct: 2.5, cap: 10, sign: '+', floor: 900, rank: 3 },
   { name: '財宝の地図',       art: 39, effect: '突破済み宝箱の出現率', pct: 2,   cap: 10, sign: '+', floor: 100, rank: 2 },
-  { name: '時戻しの時計',     art: 40, effect: '魔法のクールタイム',   pct: 6,   cap: 10, sign: '-', floor: 250, rank: 3 },
-  { name: '永劫の灯火',       art: 41, effect: '魔法の持続時間',       pct: 5,   cap: 20, sign: '+', floor: 350, rank: 2 },
+  { name: '時戻しの時計',     art: 40, effect: '魔法が再び発動する確率', pct: 6, cap: 10, sign: '+', floor: 250, rank: 3 },
+  { name: '永劫の灯火',       art: 41, effect: '魔法の効果',           pct: 4,   cap: 20, sign: '+', floor: 350, rank: 2 },
   { name: '旅立ちの財布',     art: 43, effect: '転生時のゴールド',     steps: [1e4, 1e6, 1e8, 1e10, 1e12], cap: 5, sign: '+', unit: ' G', floor: 120, rank: 1 },
   { name: '前世の日記',       art: 44, effect: '転生時のスライム',     steps: [20, 40, 60, 80, 100], cap: 5, sign: 'Lv.', unit: '', floor: 170, rank: 1 },
   { name: '約束の手紙',       art: 45, effect: '転生時の仲間',         steps: [1, 2, 3, 4, 5], cap: 5, sign: '+', unit: '体', floor: 220, rank: 1 },
@@ -590,17 +590,21 @@ export function blessingPower(s: Progress, i: number) {
 
 export function spellPower(s: Progress, i: number) {
   const base = (i === 0 ? 1.6 : 1.5) + tiered(s.magic[i] ?? 0, 20, 0.05, 60, 0.03, 0.02)
-  return Math.round(base * (s.familiar === 6 ? 125 : 100)) / 100
+  return Math.round(base * (s.familiar === 6 ? 125 : 100) * relicPower(s, DEEP.lantern)) / 100
 }
 
 export function spellDuration(s: Progress, i: number) {
-  return DURATION[i] * Math.min(2, relicPower(s, 8)) * relicPower(s, DEEP.lantern)
+  return DURATION[i] * Math.min(2, relicPower(s, 8))
 }
 
 // How long a spell rests once it has worn off.
 export function spellRest(s: Progress, i: number) {
-  const cut = 1 - relicAmount(DEEP.watch, s.relics[DEEP.watch]) / 100
-  return (COOLDOWN[i] - DURATION[i]) * cut / relicPower(s, 7)
+  return (COOLDOWN[i] - DURATION[i]) / relicPower(s, 7)
+}
+
+// How likely it is, in percent, that a spell starts all over when it wears off, without any rest.
+export function spellEncore(s: Progress) {
+  return relicAmount(DEEP.watch, s.relics[DEEP.watch])
 }
 
 export function variantChance(s: Progress) {

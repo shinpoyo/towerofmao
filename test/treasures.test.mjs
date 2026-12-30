@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, GUARANTEED_CHEST_EVERY, OFFLINE_CAP, RANKS, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT,
+  DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, GUARANTEED_CHEST_EVERY, OFFLINE_CAP, RANKS, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT, TICK,
   bounty, enemyLife, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, guaranteedChest, maxDemons,
   offlineReward, opponentLife, rebirthChests, relicAmount, relicBonus, relicFloor, relicPower, relicRank, relicStatText, repeatChestChance,
-  shopOrder, spellDuration, spellRest, startingGold, travelFactor, unitPower,
+  shopOrder, spellDuration, spellEncore, spellPower, spellRest, startingGold, travelFactor, unitPower,
 } from '../src/rules.ts'
 import { GUIDE } from '../src/goals.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
@@ -375,24 +375,86 @@ test('repeated multiples of 100 always drop a chest without boss gems, and can s
   }
 })
 
-test('deep spell relics shorten cooldowns and extend durations on top of the base relics and survive saving', () => {
-  const g = at(360)
-  assert.deepEqual([spellDuration(g.s, 0), spellRest(g.s, 0)], [20, 300])
-  assert.deepEqual([spellDuration(g.s, 1), spellRest(g.s, 1)], [30, 600])
+test('each of the four relics for spells moves a number of its own: time, rest, strength and the chance to start again', () => {
+  const told = relics => {
+    const s = {...freshGame(1), relics: RELICS.map((_,i)=>relics[i] ?? 0)}
+    return [0,1].flatMap(i=>[spellDuration(s,i),Math.round(spellRest(s,i)*1e6)/1e6,spellPower(s,i)]).concat(spellEncore(s))
+  }
+  assert.deepEqual(told({}),[20,300,1.6, 30,600,1.5, 0])
+  assert.deepEqual(told({8:25}),[40,300,1.6, 60,600,1.5, 0])
+  assert.deepEqual(told({7:20}),[20,150,1.6, 30,300,1.5, 0])
+  assert.deepEqual(told({[DEEP.lantern]:1}),[20,300,1.66, 30,600,1.56, 0])
+  assert.deepEqual(told({[DEEP.lantern]:20}),[20,300,2.88, 30,600,2.7, 0])
+  assert.deepEqual(told({[DEEP.watch]:1}),[20,300,1.6, 30,600,1.5, 6])
+  assert.deepEqual(told({[DEEP.watch]:10}),[20,300,1.6, 30,600,1.5, 60])
+  assert.deepEqual([1,20].map(level=>relicStatText(DEEP.lantern,level)),['魔法の効果 +4%','魔法の効果 +80%（最大）'])
+  assert.deepEqual([1,10].map(level=>relicStatText(DEEP.watch,level)),['魔法が再び発動する確率 +6%','魔法が再び発動する確率 +60%（最大）'])
+})
+
+test('no two relics say that they do the same', () => {
+  const effects = RELICS.map(r=>r.effect)
+  assert.equal(new Set(effects).size,effects.length)
+})
+
+test('the clock starts a spell again without a rest as it wears off, and the player has it back once luck runs out', () => {
+  const g = at(360), casts = []
+  g.emit = e=>{ if (e.type==='spell') casts.push([e.index,e.again]) }
   g.s.relics[DEEP.watch] = 1
-  g.s.relics[DEEP.lantern] = 1
-  assert.ok(Math.abs(spellRest(g.s, 0) - 282) < 1e-9)
-  assert.ok(Math.abs(spellRest(g.s, 1) - 564) < 1e-9)
-  assert.ok(Math.abs(spellDuration(g.s, 0) - 21) < 1e-9)
-  assert.ok(Math.abs(spellDuration(g.s, 1) - 31.5) < 1e-9)
-  g.s.relics[7] = 20
-  g.s.relics[8] = 25
+  let luck = .059
+  g.random = ()=>luck
+  assert.ok(g.cast(0))
+  assert.equal(g.cast(0),false)
+  g.advance(19.9)
+  assert.deepEqual(casts,[[0,false]])
+  g.advance(.2)
+  assert.deepEqual(casts,[[0,false],[0,true]])
+  assert.ok(g.s.active[0]>19.8 && g.s.cooldown[0]>319.8,'the whole time again, and the rest only after it')
+  assert.equal(g.cast(0),false)
+  assert.deepEqual(restored({...g.s}).active,g.s.active)
+  luck = .06
+  g.advance(20)
+  assert.equal(casts.length,2)
+  assert.equal(g.s.active[0],0)
+  assert.ok(Math.abs(g.s.cooldown[0]-300)<.2)
+  luck = 0
+  g.advance(301)
+  assert.deepEqual([casts.length,g.s.cooldown[0]],[2,0],'nothing casts a spell that has had its rest')
+  assert.ok(g.cast(0))
+})
+
+test('six of ten spells start again with the clock at its last level, none without it, and none while the army rests', () => {
+  const share = level => {
+    const g = at(360)
+    g.s.relics[DEEP.watch] = level
+    let again = 0
+    g.emit = e=>{ again += Number(e.type==='spell' && e.again) }
+    for (let i=0;i<4000;i++) {
+      g.s.active = [TICK/2,0]
+      g.advance(TICK)
+    }
+    return again/4000
+  }
+  assert.equal(share(0),0)
+  assert.ok(Math.abs(share(1)-.06)<.015)
+  assert.ok(Math.abs(share(10)-.6)<.03)
+  const g = at(360)
   g.s.relics[DEEP.watch] = 10
-  g.s.relics[DEEP.lantern] = 20
-  assert.deepEqual([spellDuration(g.s, 0), spellRest(g.s, 0)], [80, 60])
-  assert.deepEqual([spellDuration(g.s, 1), spellRest(g.s, 1)], [120, 120])
+  g.random = ()=>0
   assert.ok(g.cast(0) && g.cast(1))
-  assert.deepEqual(restored(g.s), g.s)
+  g.offline(3600)
+  assert.deepEqual([g.s.active,g.s.cooldown],[[0,0],[0,0]])
+})
+
+test('a spell that an earlier version cast for a longer time still loads and runs out', () => {
+  const g = at(360)
+  Object.assign(g.s.relics,{[DEEP.lantern]:20})
+  g.s.active = [80,120]
+  g.s.cooldown = [140,240]
+  const loaded = new Game(restored(g.s))
+  assert.deepEqual(loaded.s.active,[80,120])
+  loaded.advance(81)
+  assert.equal(loaded.s.active[0],0)
+  assert.ok(loaded.s.active[1]>0)
 })
 
 test('a sky chest expires, cannot pay twice across reloads or rebirths, and ignores time away', () => {

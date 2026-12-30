@@ -39,7 +39,8 @@ export type GameEvent =
   | { type: 'floor', floor: number, chest: boolean, double?: boolean, gems: number, revisit?: boolean }
   | { type: 'travel', floor: number }
   | { type: 'chest', relic: number, level: number, first: boolean, remaining: number }
-  | { type: 'recruit' | 'spell' | 'blessing' | 'familiar' | 'befriend', index: number }
+  | { type: 'recruit' | 'blessing' | 'familiar' | 'befriend', index: number }
+  | { type: 'spell', index: number, again: boolean }
   | { type: 'upgrade', index: number, from: number }
   | { type: 'evolve', index: number, stage: number }
   | { type: 'goal', prize: Prize, amount: number }
@@ -325,12 +326,16 @@ export class Game {
   cast(index: number) {
     if ((index !== 0 && index !== 1) || this.s.cooldown[index] > 0 || this.s.summit) return false
     this.start()
+    this.invoke(index)
+    return true
+  }
+
+  private invoke(index: number, again = false) {
     const duration = spellDuration(this.s, index)
     this.s.active[index] = duration
     this.s.cooldown[index] = duration + spellRest(this.s, index)
     this.did('cast')
-    this.emit({ type: 'spell', index })
-    return true
+    this.emit({ type: 'spell', index, again })
   }
 
   bless(index: number, batch = 1) {
@@ -591,17 +596,21 @@ export class Game {
     }
   }
 
-  private timers(dt: number) {
+  // The clock among the relics turns back the time of a spell that wears off in battle, never while the army rests.
+  private timers(dt: number, battle = false) {
+    const { active, cooldown } = this.s
     for (let i = 0; i < 2; i++) {
-      this.s.active[i] = Math.max(0, this.s.active[i] - dt)
-      this.s.cooldown[i] = Math.max(0, this.s.cooldown[i] - dt)
+      const ends = active[i] > 0 && active[i] <= dt
+      active[i] = Math.max(0, active[i] - dt)
+      cooldown[i] = Math.max(0, cooldown[i] - dt)
+      if (ends && battle && this.triggers(DEEP.watch)) this.invoke(i, true)
     }
   }
 
   private step() {
     const s = this.s
     s.seconds += TICK
-    this.timers(TICK)
+    this.timers(TICK, true)
     this.flow()
     this.incomeCounter += TICK
     if (this.incomeCounter >= 1 - 1e-9) {
