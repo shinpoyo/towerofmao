@@ -6,31 +6,57 @@ const LENGTH = 64
 
 // A browser that plays nothing and keeps count instead. Its time only passes while the sound is running.
 function browser() {
-  const heard = { contexts: 0, playing: [], effects: 0, lastStop: 0, tones: [] }
+  const heard = { contexts: 0, playing: [], effects: 0, noises: 0, filters: [], lastStop: 0, tones: [], buffers: 0 }
   const node = more => ({ connect() {}, ...more })
-  const param = () => ({ setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} })
+  const param = (value = 0) => ({ value, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} })
   class AudioContext {
     state = 'suspended'
     currentTime = 0
+    sampleRate = 44100
     destination = {}
     constructor() { heard.contexts++; heard.context = this }
     async resume() { this.state = 'running' }
     async suspend() { this.state = 'suspended' }
     async decodeAudioData() { return { duration: LENGTH } }
-    createGain() { return node({ gain: param() }) }
+    createGain() { return node({ gain: param(1) }) }
+    createBiquadFilter() {
+      const f = node({ type: 'lowpass', frequency: param(350), Q: param(1), gain: param(0) })
+      heard.filters.push(f)
+      return f
+    }
+    createDynamicsCompressor() {
+      return node({ threshold: param(-24), knee: param(30), ratio: param(12), attack: param(0.003), release: param(0.25) })
+    }
+    createConvolver() { return node({ buffer: null }) }
+    createBuffer(channels, length, sampleRate) {
+      heard.buffers++
+      const data = Array.from({ length: channels }, () => new Float32Array(length))
+      return { numberOfChannels: channels, length, sampleRate, getChannelData: ch => data[ch] }
+    }
     createOscillator() {
       const tone = {}
-      heard.tones.push(tone)
-      return node({
-        frequency: param(),
-        start(at) { heard.effects++; tone.start = at },
+      const osc = node({
+        type: 'sine',
+        frequency: param(440),
+        start(at) { heard.effects++; tone.type = osc.type; tone.start = at },
         stop(end) { tone.stop = end; heard.lastStop = Math.max(heard.lastStop, end) },
       })
+      const baseSet = osc.frequency.setValueAtTime
+      osc.frequency.setValueAtTime = (val, at) => { tone.from ??= val; return baseSet(val, at) }
+      heard.tones.push(tone)
+      return osc
     }
     createBufferSource() {
       const source = node({
-        start(_, place) { heard.playing.push(source); source.place = place },
-        stop() { heard.playing.splice(heard.playing.indexOf(source), 1) },
+        loop: false,
+        start(at, place) {
+          if (source.loop) { heard.playing.push(source); source.place = place }
+          else heard.noises++
+        },
+        stop() {
+          const i = heard.playing.indexOf(source)
+          if (i >= 0) heard.playing.splice(i, 1)
+        },
       })
       return source
     }
@@ -140,7 +166,9 @@ test('a slime that the player calls is heard, one that comes out of the spring i
   for (const variant of [0, 1, 5]) sound.play({ ...spawn, variant, auto: true })
   assert.equal(heard.effects, 0)
   sound.play({ ...spawn, variant: 0, auto: false })
-  assert.equal(heard.effects, 1)
+  assert.ok(heard.effects > 0)
+  assert.ok(heard.tones.every(t => t.type === 'sine'), 'ordinary slime summon uses only soft sine voices')
+  assert.ok(heard.lastStop < 0.13, 'ordinary slime summon stays brief and unobtrusive')
 })
 
 test('rarer finds ring longer on both the first and the next copy, with a short tick for rapid repeats', () => {
@@ -239,4 +267,84 @@ test('a hidden tab drops the rest of the charge instead of resuming it later', (
   page.hidden = false
   sound.sync()
   assert.ok(heard.tones.every(t => t.stop < 0.21))
+})
+
+test('everyday effects stay gentle, distinct, and throttled when crowded', async () => {
+  const { heard, pass } = browser()
+  const sound = new Sound({ sound: true, music: false, motion: true })
+  sound.unlock()
+  await new Promise(resolve => setTimeout(resolve, 190))
+
+  // Blocked summon avoids harsh square buzz and respects its cooldown.
+  sound.play({ type: 'blocked' })
+  const afterDeny = heard.tones.length
+  assert.ok(afterDeny > 0)
+  assert.ok(heard.tones.every(t => t.type !== 'square'))
+  sound.play({ type: 'blocked' })
+  assert.equal(heard.tones.length, afterDeny, 'rapid blocked presses do not stack')
+
+  // Simultaneous normal defeats throttle instead of stacking sharp chimes, while golden defeats still sparkle.
+  const beforeDefeat = heard.tones.length
+  sound.play({ type: 'defeat', golden: false })
+  const afterOneDefeat = heard.tones.length
+  assert.ok(afterOneDefeat > beforeDefeat)
+  sound.play({ type: 'defeat', golden: false })
+  assert.equal(heard.tones.length, afterOneDefeat, 'crowded defeats throttle')
+  sound.play({ type: 'defeat', golden: true })
+  assert.ok(heard.tones.length > afterOneDefeat + 4, 'golden defeat plays its coin cascade')
+
+  // Giant slime rings fuller and longer than a regular variant, which builds on the soft summon.
+  pass(2)
+  const beforeVar = heard.tones.length
+  sound.play({ type: 'spawn', kind: 0, variant: 1, x: 0, auto: false })
+  const varTones = heard.tones.slice(beforeVar)
+  const varLen = Math.max(...varTones.map(t => t.stop)) - heard.context.currentTime
+  pass(2)
+  const beforeGiant = heard.tones.length
+  sound.play({ type: 'spawn', kind: 0, variant: 5, x: 0, auto: false })
+  const giantTones = heard.tones.slice(beforeGiant)
+  const giantLen = Math.max(...giantTones.map(t => t.stop)) - heard.context.currentTime
+  assert.ok(giantLen > varLen && giantTones.length > varTones.length)
+
+  // Wrath and Golden Rain sound distinct, and clock encore rewinds before the main cast.
+  pass(2)
+  const beforeWrath = heard.tones.length
+  sound.play({ type: 'spell', index: 0, again: false })
+  const wrath = heard.tones.slice(beforeWrath)
+  pass(2)
+  const beforeRain = heard.tones.length
+  sound.play({ type: 'spell', index: 1, again: false })
+  const rain = heard.tones.slice(beforeRain)
+  assert.notEqual(wrath.length, rain.length)
+  assert.ok(Math.min(...wrath.map(t => t.from)) < Math.min(...rain.map(t => t.from)), 'wrath carries a low rumble')
+  pass(2)
+  const beforeEncore = heard.tones.length
+  const encoreStart = heard.context.currentTime
+  sound.play({ type: 'spell', index: 0, again: true })
+  const encore = heard.tones.slice(beforeEncore)
+  assert.ok(encore.length > wrath.length, 'clock encore adds rewind chimes before the spell')
+  assert.ok(encore.some(t => t.start - encoreStart >= 0.17), 'the spell follows the brief rewind')
+
+  // Rapid upgrades climb smoothly in pitch.
+  pass(2)
+  const firstUpIdx = heard.tones.length
+  sound.play({ type: 'upgrade', index: 0, from: 1 })
+  const firstPitch = heard.tones[firstUpIdx].from
+  await new Promise(resolve => setTimeout(resolve, 80))
+  const secondUpIdx = heard.tones.length
+  sound.play({ type: 'upgrade', index: 0, from: 2 })
+  const secondPitch = heard.tones[secondUpIdx].from
+  assert.ok(secondPitch > firstPitch, 'consecutive upgrades rise along the scale')
+})
+
+test('effects bus and buffers stay unallocated when only music is enabled', async () => {
+  const { heard, settle } = browser()
+  const sound = new Sound({ sound: false, music: true })
+  sound.unlock()
+  await settle()
+  sound.click()
+  sound.play({ type: 'spawn', kind: 0, variant: 0, x: 0, auto: false })
+  assert.equal(heard.buffers, 0)
+  assert.equal(heard.noises, 0)
+  assert.equal(heard.playing.length, 1)
 })
