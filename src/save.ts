@@ -1,7 +1,7 @@
 import {
   CONTRACT_CAP, COOLDOWN, DURATION, FAMILIARS, FOES, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS,
   SLIME_VARIANTS, STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, cleared, enemyLife, formation, freshGame, frontierLife,
-  levelAfterCut, levelCap, opponentLife, opponents, provenVictims, skyTime,
+  levelAfterCut, levelAfterSplit, levelCap, opponentLife, opponents, provenVictims, skyTime,
 } from './rules.ts'
 import type { Daily, Progress } from './rules.ts'
 import { CHAPTERS } from './book.ts'
@@ -10,8 +10,8 @@ import { TROPHIES } from './trophies.ts'
 
 export const SAVE_ID = 'mao.tower.progress.v1'
 const PREVIOUS = SAVE_ID + '.previous'
-// Which prices the levels in a save were paid with.
-const PRICES = 2
+// Which rules the levels in a save were bought under: 2 brought cheaper late allies, 3 a breakthrough every 50 levels.
+const PRICES = 3
 
 export interface Options {
   sound: boolean
@@ -162,7 +162,10 @@ export function decode(raw: string | null): Snapshot | null {
     if (s.familiar < 0 ? s.pals.includes(1) : !s.pals[s.familiar]) return null
     if (!valid(s.best, SUMMIT * s.tower, true, SUMMIT * (s.tower - 1) + cleared(s))) return null
     if (!vector(s.levels, UNITS.map((_, i) => levelCap(i))) || !s.levels[0] || !s.levels[1]) return null
-    if (data.prices !== PRICES) for (const [i, times] of PRICE_CUTS) if (s.levels[i]) s.levels[i] = levelAfterCut(i, s.levels[i], times)
+    if (data.prices !== PRICES) {
+      s.levels = s.levels.map((level: number, i: number) => levelAfterSplit(i, level))
+      if (data.prices !== 2) for (const [i, times] of PRICE_CUTS) if (s.levels[i]) s.levels[i] = levelAfterCut(i, s.levels[i], times)
+    }
     if (s.evolved === undefined) {
       addEvolution(s, legacyStars)
       // An unpublished version could stop in front of an enemy that does not exist here.

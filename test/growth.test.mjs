@@ -207,10 +207,28 @@ test('the last three allies became far cheaper, and whoever had one already keep
   }
 })
 
+test('nobody is weaker now that breakthroughs come every fifty levels; it takes a few levels at most', () => {
+  // Attack values of the version where only the levels 100, 250, 500, 1,000 and so on were breakthroughs.
+  for (const [i, level, attack, after] of [
+    [1, 100, 0, 100], [1, 149, 7.278e11, 150], [1, 250, 7.686e18, 250], [1, 299, 1.228e22, 300], [1, 355, 5.625e25, 355], [1, 499, 1.46e35, 499],
+    [15, 131, 2.574e28, 133], [0, 299, 1.7e22, 300], [2, 740, 6.394e51, 740], [1, 3040, 5.335e203, 3045],
+  ]) {
+    const s = freshGame(8)
+    s.levels[i] = level
+    s.met = s.levels.map(l => Number(l > 0))
+    const old = { ...JSON.parse(encode(s, newOptions(), 1234)), prices: 2 }
+    const kept = decode(JSON.stringify(old)).s
+    assert.equal(kept.levels[i], after, `${UNITS[i].name} Lv.${level}`)
+    assert.ok(unitPower(kept, i) >= attack * .999)
+    assert.deepEqual(kept.levels.with(i, level), s.levels, 'nobody else changes')
+    assert.deepEqual(restored(kept), kept, 'and it happens once')
+  }
+})
+
 test('games from before the allies of the high floors get room for them, and nothing else changes', () => {
   const s = progress(421, { gold: 1e38, gems: 77, rebirths: 9, autoTrain: true })
   UNITS.forEach((_, i) => { if (i < 32) [s.levels[i], s.met[i], s.evolved[i], s.sent[i]] = [90 - i, 1, i % 4, 10 * i] })
-  const old = JSON.parse(encode(s, newOptions(), 1234))
+  const old = { ...JSON.parse(encode(s, newOptions(), 1234)), prices: 2 }
   for (const key of ['levels', 'met', 'evolved', 'sent']) old.s[key].length = 32
   const kept = decode(JSON.stringify(old)).s
   assert.deepEqual(kept, s)

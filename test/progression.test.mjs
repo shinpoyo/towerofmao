@@ -228,13 +228,13 @@ test('the contracts strengthen everybody, the gold income, and blows against bos
     assert.ok(Math.abs(power([10,0,0], i) - power([0,0,0], i) * 2.6) <= 2)
     assert.equal(power([0,20,20], i), power([0,0,0], i))
   }
-  assert.equal(goldMultiplier({ ...plain, blessings: [9,25,9] }), 2)
+  assert.equal(goldMultiplier({ ...plain, blessings: [9,25,9] }), 2.5)
   // After every ten levels each further one of the first contract adds four more percent. The others stay as they are.
   let sum = 0
   for (let level = 0; level < 250; level++) {
     assert.equal(blessingAmount(0, level), sum)
     sum += 16 + 4 * Math.floor(level / 10)
-    assert.equal(blessingAmount(1, level), 4 * level)
+    assert.equal(blessingAmount(1, level), 6 * level)
     assert.equal(blessingAmount(2, level), 20 * level)
   }
 })

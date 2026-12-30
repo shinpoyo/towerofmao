@@ -409,11 +409,9 @@ async function boot() {
         if (level) {
           const hit = crossedMilestones(event.from, level)
           if (hit.length) {
-            const name = unitName(s, event.index)
             const top = hit[hit.length - 1]
-            const total = Math.round(hit.reduce((acc, m) => acc * m.powerMult, 1) * 10) / 10
             sound.breakthrough()
-            notice(0, `${name} Lv.${top.level} 突破！ 攻撃力 ×${total}倍`, 1900)
+            notice(0, `${unitName(s, event.index)} Lv.${top.level} 突破！ 攻撃力 ×${top.powerMult}倍`, 1900)
           }
         }
         save()

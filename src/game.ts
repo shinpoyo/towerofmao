@@ -1,9 +1,9 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
   GOLDEN_GOLD, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  blessingPower, bossMagicMult, bounty, canBefriend, canEvolve, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
+  blessingPower, bonusPower, bossMagicMult, bounty, canBefriend, canEvolve, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
   frontierLife, garrisonRate, goldMultiplier, guaranteedChest, isRanged, levelCap, maxDemons, movement, newLife, offlineReward, opponentLife, opponents, pace,
-  pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, relicAmount, relicFloor,
+  pickSlimeVariant, plainPower, quote, raiding, rebirthChests, rebirthGems, relicAmount, relicFloor,
   relicPower, repeatChestChance, skyTime, spawnPeriod, spellDuration, spellQuote, spellRest, stamina, swings,
   travelFactor, unitCost, unitPower, variantChance,
 } from './rules.ts'
@@ -265,27 +265,31 @@ export class Game {
 
   private reinforce() {
     const s = this.s
-    let budget = s.gold * 0.5
-    const costs = s.levels.map((level, i) => level < levelCap(i) ? unitCost(i, level, s) : Infinity)
+    const price = (i: number) => s.levels[i] < levelCap(i) ? unitCost(i, s.levels[i], s) : Infinity
+    // What one point of attack is worth in a second of battle. Nobody knows how often the player summons: half of the slimes are there.
+    const worth = s.levels.map((_, i) => bonusPower(s, i, false) * (i ? swings(s, i) / spawnPeriod(s, i) : maxDemons(s) / 2 / pace(s, 0)))
+    // Whoever is not here yet comes first. The price counts twice, or the strongest ally would take everything. Like this each one
+    // gets gold in proportion to its strength, and waits a while in front of a breakthrough. (The square of a price would be too large
+    // a number near the summit.)
+    const rate = (i: number) => !s.levels[i] ? Infinity
+      : worth[i] * (plainPower(i, s.levels[i] + 1) - plainPower(i, s.levels[i])) / costs[i] / costs[i]
+    const costs = s.levels.map((_, i) => price(i)), rates = s.levels.map((_, i) => rate(i))
     // Manual buying remains useful: only half of the wallet is available to the quartermaster.
+    let budget = s.gold * 0.5
     for (;;) {
       let chosen = -1
       for (let i = 0; i < costs.length; i++) {
         if (costs[i] > budget) continue
-        if (s.levels[i] === 0) {
-          if (chosen < 0 || s.levels[chosen] || costs[i] < costs[chosen]) chosen = i
-          continue
-        }
-        if (chosen >= 0 && !s.levels[chosen]) continue
-        if (chosen < 0 || costs[i] < costs[chosen]) chosen = i
+        if (chosen < 0 || rates[i] > rates[chosen] || rates[i] === rates[chosen] && costs[i] < costs[chosen]) chosen = i
       }
       if (chosen === -1) break
       if (s.levels[chosen] === 0) this.join(chosen)
       this.did('train')
       s.gold -= costs[chosen]
       budget -= costs[chosen]
-      const level = ++s.levels[chosen]
-      costs[chosen] = level < levelCap(chosen) ? unitCost(chosen, level, s) : Infinity
+      s.levels[chosen]++
+      costs[chosen] = price(chosen)
+      rates[chosen] = rate(chosen)
     }
     this.refresh()
   }

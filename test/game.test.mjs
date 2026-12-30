@@ -127,6 +127,21 @@ test('round-number level milestones cost more and grant large power jumps; spawn
   assert.equal(swings(s, 1), Math.round(UNITS[1].swings * 1.6))
 })
 
+test('from level 100 on there is a breakthrough every fifty levels, so in a grown army somebody is always close to one', () => {
+  assert.deepEqual(MILESTONES.map(m => m.level).slice(0, 7), [10, 25, 50, 100, 150, 200, 250])
+  MILESTONES.slice(4).forEach((m, k) => assert.equal(m.level - MILESTONES[k + 3].level, 50))
+  assert.equal(MILESTONES.at(-1).level, LEVEL_CAP)
+  // The first twenty allies while each next level costs about the same. There used to be nothing between 250 and 500.
+  for (const price of [1e22, 1e24, 1e26, 1e28, 1e30]) {
+    const left = shopOrder().slice(1, 21).map(i => {
+      let level = 1
+      while (unitCost(i, level) < price) level++
+      return nextRank(level) - level
+    })
+    assert.ok(left.filter(n => n <= 10).length >= 2, `at ${price}: ${left}`)
+  }
+})
+
 test('newer allies push forward at equal evolution while breakthroughs still let veterans surge', () => {
   const dps = (s, i) => unitPower(s, i, s.levels[i], false) * swings(s, i) / spawnPeriod(s, i)
   const invest = (s, i, budget) => {
@@ -589,6 +604,51 @@ test('automatic training is opt-in, spends at most half, and never spends during
   assert.equal(g.toggleAutomation(), true)
   g.advance(12)
   assert.deepEqual(g.s.levels, after)
+})
+
+test('automatic training puts the gold where the army gains most, forgets nobody, and never makes all prices the same', () => {
+  const dps = (s, i) => unitPower(s, i, s.levels[i], false) * swings(s, i) / spawnPeriod(s, i)
+  const army = s => UNITS.reduce((sum, _, i) => sum + (i ? dps(s, i) : 0), 0)
+  // Floor 289, where all prices used to be alike, and the top of the tower, where the square of a price is no number any more.
+  for (const [floor, paid] of [[289, 3e24], [1950, 3e165]]) {
+    const hired = shopOrder().filter(i => UNITS[i].hire < paid), newest = hired.at(-1)
+    const levels = UNITS.map((_, i) => {
+      let level = 0
+      if (hired.includes(i)) for (level = 1; unitCost(i, level) < paid;) level++
+      return level
+    })
+    const g = at(floor, { hp: 1e300, rebirths: 9, autoTrain: true, levels: levels.slice(), evolved: UNITS.map((_, i) => i === 1 ? 4 : 0) })
+    const plain = structuredClone(g.s), rounds = 40
+    const train = gold => {
+      for (let round = 0; round < rounds; round++) {
+        g.s.gold = gold
+        g.advance(10)
+        assert.ok(g.s.gold >= gold / 2, 'half of the wallet stays')
+      }
+    }
+    train(paid * 6)
+    // The way it used to be: the same gold for whatever is cheapest.
+    for (let gold = rounds * paid * 3; ;) {
+      const i = hired.reduce((a, b) => unitCost(b, plain.levels[b]) < unitCost(a, plain.levels[a]) ? b : a)
+      gold -= unitCost(i, plain.levels[i])
+      if (gold < 0) break
+      plain.levels[i]++
+    }
+    assert.ok(army(g.s) > army(plain) * 1.2, floor + 'F, the army is much stronger: ×' + army(g.s) / army(plain))
+    const price = i => unitCost(i, g.s.levels[i])
+    assert.ok(price(newest) > 2 * price(2), floor + 'F, more goes to the newest ally than to an old one')
+    if (floor > 289) continue
+    assert.ok(price(1) > 3 * price(2), 'and more to an old one that has evolved')
+    train(paid * 60)
+    const prices = hired.map(price)
+    assert.ok(hired.every(i => g.s.levels[i] > levels[i]), 'in the end everybody gets on')
+    assert.ok(Math.max(...prices) / Math.min(...prices) < 100)
+  }
+
+  // New allies come before every upgrade, the cheapest of them first.
+  const fresh = at(3, { hp: 1e300, rebirths: 1, autoTrain: true, gold: 1000 })
+  fresh.advance(10)
+  assert.deepEqual(shopOrder().filter(i => fresh.s.levels[i]).slice(2), [2, 20, 16])
 })
 
 test('offline rewards cap at eight hours, exclude spells and reject impossible time', () => {

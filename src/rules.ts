@@ -51,10 +51,10 @@ export const UNITS = [
 const ALLY_ORDER = [...UNITS.keys()].filter(i => i > 0).sort((a, b) => UNITS[a].hire - UNITS[b].hire || a - b)
 const ALLY_TIER = new Map(ALLY_ORDER.map((i, pos) => [i, pos]))
 // The high floors begin after the demonic knight. Prices explode there, so from him on every ally has its own step ahead of the one before.
-// Depending on how far two prices lie apart, the breakthroughs favour the older or the newer one. The steps even that out: for the same gold
-// everybody leads by about a seventh on average, as on the floors below.
+// The further two prices lie apart, the more levels the older one has by then, and the faster it returns to battle. The steps even that out:
+// for the same gold everybody leads by about a seventh on average, as on the floors below.
 const KNIGHT = 31
-const HIGH_STEPS = [1.2, 1.2, 1.2, 1.2, 1.2, 1.48, 1.75, 1.69, 1.67, 1.36, 1.2, 1.84, 1.18]
+const HIGH_STEPS = [1.14, 1.14, 1.14, 1.14, 1.14, 1.32, 1.45, 1.49, 1.5, 1.58, 1.74, 1.88, 1.88]
 const HIGH_LEAD = HIGH_STEPS.map((_, k) => HIGH_STEPS.slice(0, k + 1).reduce((a, b) => a * b))
 
 export function shopOrder() {
@@ -280,24 +280,21 @@ export function nextChestFloor(s: Progress) {
 // the whole army rests on the first contract, so it has to keep up with the upper floors.
 export const BLESSINGS = [
   { name: '闇の契約',   art: 8,  effect: '全員の攻撃力',     pct: 16, more: 4 },
-  { name: '欲望の契約', art: 6,  effect: '獲得ゴールド',     pct: 4,  more: 0 },
+  { name: '欲望の契約', art: 6,  effect: '獲得ゴールド',     pct: 6,  more: 0 },
   { name: '征服の契約', art: 13, effect: 'ボスへのダメージ', pct: 20, more: 0 },
 ] as const
 
-// Round-number breakthrough levels cost more gold at once and reward a large power jump.
+export const LEVEL_CAP = 3300
+
+// Round-number breakthrough levels cost more gold at once and reward a large power jump. From level 100 on they come every
+// 50 levels. Allies of different ages get there one after the other, so there is always somebody close to the next one.
 export const MILESTONES = [
-  { level: 10,   costMult: 3,   powerMult: 2 },
-  { level: 25,   costMult: 3.5, powerMult: 2 },
-  { level: 50,   costMult: 4,   powerMult: 2.5 },
-  { level: 100,  costMult: 6,   powerMult: 3 },
-  { level: 250,  costMult: 7,   powerMult: 3 },
-  { level: 500,  costMult: 9,   powerMult: 3.5 },
-  { level: 1000, costMult: 12,  powerMult: 4 },
-  { level: 1500, costMult: 14,  powerMult: 4 },
-  { level: 2000, costMult: 16,  powerMult: 4.5 },
-  { level: 2500, costMult: 18,  powerMult: 4.5 },
-  { level: 3000, costMult: 20,  powerMult: 5 },
-] as const
+  { level: 10,  costMult: 3,   powerMult: 2 },
+  { level: 25,  costMult: 3.5, powerMult: 2 },
+  { level: 50,  costMult: 4,   powerMult: 2.5 },
+  { level: 100, costMult: 6,   powerMult: 3 },
+  ...Array.from({ length: (LEVEL_CAP - 100) / 50 }, (_, k) => ({ level: 150 + 50 * k, costMult: 4, powerMult: 2 })),
+]
 
 export function milestoneAt(level: number) {
   return MILESTONES.find(m => m.level === level) ?? null
@@ -321,7 +318,6 @@ export const PRESTIGE_FLOOR = 100
 export const BOSS_BONUS_TIME = 30
 // A summit keeps even the largest level and reward multipliers within finite JS numbers.
 export const SUMMIT = 2000
-export const LEVEL_CAP = 3300
 export const CYCLE_COST = 1.16
 // The dearest allies stop earlier, before their prices leave the range of numbers.
 export function levelCap(i: number) {
@@ -451,7 +447,7 @@ function standardLife(floor: number, tower = 1) {
   const growth = 1.26 ** Math.min(n, 150)
     * 1.237 ** Math.min(350, Math.max(0, n - 150))
     * 1.2316 ** Math.min(500, Math.max(0, n - 500))
-    * 1.2272 ** Math.max(0, n - 1000)
+    * 1.2285 ** Math.max(0, n - 1000)
   // Keep the first 100 floors intact. Past that point, encourage another run as income
   // falls behind HP. Ease off near the summit where the base curve already dominates.
   const depth = Math.max(0, floor - PRESTIGE_FLOOR)
@@ -688,8 +684,9 @@ function milestoneWave(level: number) {
   return 1
 }
 
-// The attack of an ally before any bonus. `times` tells how often today's price was paid for it.
-function allyPower(i: number, level: number, times = 1) {
+// The attack before any bonus. `times` tells how often today's price was paid for an ally.
+export function plainPower(i: number, level: number, times = 1) {
+  if (!i) return 7 * (powerEnvelope(invested(0, level)) / powerEnvelope(invested(0, 1))) * milestoneWave(level)
   const unit = UNITS[i]
   const peer = Math.min(i, KNIGHT), lead = HIGH_LEAD[i - KNIGHT - 1] ?? 1
   return powerEnvelope(invested(i, level) * times) * (1.036 ** (ALLY_TIER.get(peer) ?? 0)) * ((UNITS[peer].baseCost * times / 12) ** 0.024) * lead
@@ -698,23 +695,39 @@ function allyPower(i: number, level: number, times = 1) {
 
 // An ally that was hired at `times` today's price belongs to the first level that is as strong today.
 export function levelAfterCut(i: number, level: number, times: number) {
-  const before = allyPower(i, level, times)
-  while (level < levelCap(i) && allyPower(i, level) < before) level++
+  const before = plainPower(i, level, times)
+  while (level < levelCap(i) && plainPower(i, level) < before) level++
   return level
+}
+
+// There used to be no breakthrough between these levels, and an ally on its way had lost up to this much of its strength.
+const WIDE_GAPS = [
+  [100, 250, 3], [250, 500, 3.5], [500, 1000, 4], [1000, 1500, 4], [1500, 2000, 4.5], [2000, 2500, 4.5], [2500, 3000, 5],
+] as const
+
+// Most are stronger with a breakthrough every 50 levels. Whoever would be weaker gets the few levels that make up for it.
+export function levelAfterSplit(i: number, level: number) {
+  if (level <= 100) return level
+  const worth = (n: number) => powerEnvelope(invested(i, n))
+  const gap = WIDE_GAPS.find(([from, to]) => level > from && level < to)
+  const before = worth(level) * (gap ? gap[2] ** (-(level - gap[0]) / (gap[1] - gap[0])) : 1)
+  while (level < levelCap(i) && worth(level) * milestoneWave(level) < before) level++
+  return level
+}
+
+// What all bonuses but the bond multiply it by.
+export function bonusPower(s: Progress, i: number, boosted = true) {
+  const familiar = s.familiar === 7 ? 1.2 : (i === 0 && s.familiar === 0) ? 1.5 : (i > 0 && s.familiar === 5) ? 1.25 : 1
+  return relicPower(s, 0) * blessingPower(s, 0) * familiar
+    * relicPower(s, i ? 3 : 1) * stagePower(s.evolved[i])
+    * (1 + magicEmblemPct(s.magic[4] ?? 0) / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
 }
 
 export function unitPower(s: Progress, i: number, level = s.levels[i], boosted = true) {
   if (level === 0) return 0
-  const base = i === 0
-    ? 7 * (powerEnvelope(invested(0, level)) / powerEnvelope(invested(0, 1))) * milestoneWave(level)
-    : allyPower(i, level)
-  const familiar = s.familiar === 7 ? 1.2 : (i === 0 && s.familiar === 0) ? 1.5 : (i > 0 && s.familiar === 5) ? 1.25 : 1
-  const multiplier = relicPower(s, 0) * blessingPower(s, 0) * familiar
-    * relicPower(s, i ? 3 : 1) * stagePower(s.evolved[i])
-    * (1 + magicEmblemPct(s.magic[4] ?? 0) / 100) * (boosted && s.active[0] > 0 ? spellPower(s, 0) : 1)
   // One contribution per hired species, independent of how many copies happen to be on screen.
   const bond = i === 0 ? bondPower(s, boosted) : 0
-  return Math.round(base * multiplier + bond)
+  return Math.round(plainPower(i, level) * bonusPower(s, i, boosted) + bond)
 }
 
 export function bondPower(s: Progress, boosted = true) {
@@ -724,7 +737,7 @@ export function bondPower(s: Progress, boosted = true) {
   return Math.round(power * magicBondPct(s.magic[5]) / 100 * (s.familiar === 0 ? 1.5 : 1))
 }
 
-// Attack power jumps sharply at round-number milestones (10, 25, 50, 100, 250, 500, 1000...).
+// Attack power jumps sharply at round-number milestones (10, 25, 50, 100, 150, 200...).
 export function nextRank(level: number) {
   return nextMilestone(level)?.level ?? LEVEL_CAP + 1
 }
