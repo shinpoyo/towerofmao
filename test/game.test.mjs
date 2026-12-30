@@ -446,7 +446,7 @@ test('variant slimes spawn from 1% base up to 42% with magic and apply distinct 
 test('new spells and relics expand build options cleanly with caps and discounts', () => {
   const s = freshGame(5)
   assert.equal(MAGIC.length, 10)
-  assert.equal(RELICS.length, 29)
+  assert.equal(RELICS.length, 30)
   s.relics[8] = 25
   assert.equal(spellDuration(s, 0), DURATION[0] * 2)
   assert.equal(spellDuration(s, 1), DURATION[1] * 2)

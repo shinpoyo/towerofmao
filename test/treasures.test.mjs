@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
-  DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, GUARANTEED_CHEST_EVERY, OFFLINE_CAP, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT,
+  DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, GUARANTEED_CHEST_EVERY, OFFLINE_CAP, RANKS, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT,
   bounty, enemyLife, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, guaranteedChest, maxDemons,
-  offlineReward, opponentLife, rebirthChests, relicAmount, relicBonus, relicFloor, relicPower, relicStatText, repeatChestChance,
+  offlineReward, opponentLife, rebirthChests, relicAmount, relicBonus, relicFloor, relicPower, relicRank, relicStatText, repeatChestChance,
   shopOrder, spellDuration, spellRest, startingGold, travelFactor, unitPower,
 } from '../src/rules.ts'
 import { GUIDE } from '../src/goals.ts'
@@ -14,8 +14,28 @@ function at(floor, best = floor - 1) {
   return new Game({...freshGame(271), started:true, floor, reached:floor, best, hp:enemyLife(floor)})
 }
 const restored = s => decode(encode(s,newOptions()))?.s
+// What the next chest holds when its two rolls come out like this, from 0 up to 1. The best rank has the lowest numbers.
+function draw(g, rank, place = 0) {
+  const rolls=[rank,place]
+  g.random=()=>rolls.shift()
+  g.s.chests++
+  const {relic}=g.openChest()
+  delete g.random
+  return relic
+}
+// The same for a thousand evenly spread rolls, with every relic back at its level each time.
+function thousand(g, roll) {
+  const {relics}=g.s
+  return Array.from({length:1000},(_,k)=>{
+    g.s.relics=relics.slice()
+    const relic=roll((k+.5)/1000)
+    g.s.relics=relics
+    return relic
+  })
+}
+const count = (list, value) => list.filter(v=>v===value).length
 
-test('saves with 16, 23, 24 or 26 relics load without losing levels, pending chests, the fight or permanent progress', () => {
+test('saves with 16, 23, 24, 26 or 29 relics load without losing levels, pending chests, the fight or permanent progress', () => {
   const s = at(201).s
   s.relics = Array.from({length:16},(_,i)=>i+1)
   s.gems=378
@@ -26,7 +46,7 @@ test('saves with 16, 23, 24 or 26 relics load without losing levels, pending che
   const migrated = restored(s)
   assert.deepEqual(migrated,{...s,relics:[...s.relics,...Array(RELICS.length - 16).fill(0)],glow:-1,skyClaim:0})
   assert.deepEqual(restored(migrated),migrated)
-  for (const len of [23, 24, 26]) {
+  for (const len of [23, 24, 26, 29]) {
     const legacy = {...migrated, relics: Array.from({length: len},(_,i)=>i+1)}
     const upgraded = restored(legacy)
     assert.deepEqual(upgraded.relics, [...legacy.relics, ...Array(RELICS.length - len).fill(0)])
@@ -36,35 +56,113 @@ test('saves with 16, 23, 24 or 26 relics load without losing levels, pending che
   }
 })
 
-test('deep discoveries require a clear, survive rebirth and do not take over the low-level draw pool', () => {
-  const byFloor = [...new Set(Object.values(DEEP).map(relicFloor))].sort((a,b)=>a-b)
-  for (const floor of byFloor) {
-    const tier = Object.values(DEEP).filter(i => relicFloor(i) === floor)
-    const g = at(floor)
-    g.s.chests=100
-    assert.equal(g.openChest().relic,0)
-    assert.ok(g.openAllChests().every(r=>!tier.includes(r.relic)))
-    g.s.best=floor
-    g.s.chests=tier.length
-    const got = g.openAllChests().map(r=>r.relic)
-    assert.deepEqual(got, tier)
-    for (const i of tier) {
-      const { sign, effect, unit, steps, cap } = RELICS[i]
-      assert.equal(relicStatText(i,1),effect+' '+(unit === undefined ? sign+relicAmount(i,1)+'%' : relicBonus(i,1)))
-      assert.equal(relicAmount(i,999),relicAmount(i,cap))
-      assert.ok(!steps || steps.length===cap)
-    }
+test('a chest draws one of four ranks, then any relic of that rank: 65, 20, 9 and 6 of a hundred', () => {
+  assert.deepEqual(RANKS.map(r=>[r.name,r.pct]),[['コモン',65],['レア',20],['激レア',9],['レジェンド',6]])
+  const ranks=RELICS.map((_,i)=>relicRank(i))
+  assert.ok(ranks.every((rank,i)=>rank>0 === relicFloor(i)>0),'the common ones are there from the first floor')
+  const g=at(SUMMIT)
+  g.s.relics.fill(1)
+  assert.deepEqual(RANKS.map((_,rank)=>count(thousand(g,roll=>draw(g,roll)).map(i=>ranks[i]),rank)),[650,200,90,60])
+  // Inside a rank none is ahead of the others.
+  let floor=0
+  for (let rank=RANKS.length-1; rank>=0; rank--) {
+    const own=ranks.flatMap((r,i)=>r===rank ? [i] : []), found=thousand(g,place=>draw(g,(floor+.5)/100,place))
+    for (const i of own) assert.ok(Math.abs(count(found,i)-1000/own.length)<=1,RELICS[i].name)
+    floor+=RANKS[rank].pct
   }
-  const g = at(101)
-  for (let i=0; i<16; i++) g.s.relics[i]=RELICS[i].cap || 80
-  g.s.chests = 2
+})
+
+test('a relic comes from its floor on and never before, however lucky the draw, and stays in the chests after a rebirth', () => {
+  for (const i of Object.values(DEEP)) {
+    const floor=relicFloor(i), g=at(floor)
+    g.s.relics[0]=1
+    const all=()=>new Set(RANKS.flatMap((_,rank)=>thousand(g,place=>draw(g,(RANKS.slice(rank+1).reduce((n,r)=>n+r.pct,0)+.5)/100,place))))
+    assert.ok(!all().has(i),RELICS[i].name+' waits for its floor')
+    g.s.best=floor
+    const open=all()
+    assert.ok(open.has(i),RELICS[i].name+' is in the chests from here on')
+    assert.ok([...open].every(k=>relicFloor(k)<=floor))
+    const { sign, effect, unit, steps, cap } = RELICS[i]
+    assert.equal(relicStatText(i,1),effect+' '+(unit === undefined ? sign+relicAmount(i,1)+'%' : relicBonus(i,1)))
+    assert.equal(relicAmount(i,999),relicAmount(i,cap))
+    assert.ok(!steps || steps.length===cap)
+  }
+  const g=at(101,101)
+  g.s.relics[0]=1
   g.rebirth()
-  assert.deepEqual([g.openChest().relic, g.openChest().relic], [DEEP.flag, DEEP.map])
-  g.s.chests=50
-  const draws=g.openAllChests()
-  assert.ok(draws.some(r=>r.relic<16))
-  assert.ok(draws.every(r=>r.relic<16 || r.relic===DEEP.flag || r.relic===DEEP.map))
-  assert.equal(g.s.chests,0)
+  assert.equal(g.s.floor,1)
+  assert.deepEqual([draw(g,.06),draw(g,.2),draw(g,.2,.9)],[DEEP.map,DEEP.flag,DEEP.spring])
+})
+
+test('the first chest holds the crown, a rank with nothing to give passes its share down, and common relics grow side by side', () => {
+  const g=at(50)
+  assert.equal(draw(g,0),0)
+  // Down here even the best of luck finds a common one.
+  assert.ok(thousand(g,roll=>draw(g,roll)).every(i=>i<16))
+  g.s.best=100
+  assert.equal(relicRank(draw(g,0)),2,'no legend yet, but the map')
+  g.s.best=SUMMIT
+  assert.equal(relicRank(draw(g,0)),3)
+  const full=rank=>RELICS.forEach((r,i)=>{ if (relicRank(i)===rank) g.s.relics[i]=r.cap })
+  for (const rank of [3,2,1]) {
+    full(rank)
+    assert.equal(relicRank(draw(g,0)),rank-1)
+  }
+  const {relics}=g.s
+  for (let i=0; i<16; i++) relics[i]=5
+  relics[1]=4
+  relics[2]=6
+  const found=new Set(thousand(g,place=>draw(g,.9,place)))
+  assert.ok(found.has(1) && found.has(3) && !found.has(2),'two levels ahead of the last one a relic waits')
+})
+
+test('the spring calls a slime every 60 seconds at first and every second at level 60', () => {
+  for (const level of [1,2,30,59,60,75]) {
+    const g=at(101), seconds=Math.max(1,61-level), seen=[]
+    g.s.hp=1e300
+    g.s.relics[DEEP.spring]=level
+    assert.equal(relicStatText(DEEP.spring,level),`スライム自動召喚 ${seconds}秒に1体${level<60 ? '' : '（最大）'}`)
+    g.emit=e=>{ if (e.type==='spawn' && !e.kind) seen.push([Math.round(g.s.seconds*20)/20,e.auto]) }
+    g.advance(seconds*3+.5)
+    assert.deepEqual(seen,[1,2,3].map(n=>[seconds*n,true]))
+    assert.equal(g.s.summons,3)
+  }
+  const none=at(101)
+  none.advance(120)
+  assert.equal(none.s.summons,0,'without the spring nobody comes by himself')
+})
+
+test('a slime of the spring waits for a free place, comes alone, counts for the quests and leaves the button to the player', () => {
+  const g=at(101), events=[]
+  g.s.hp=1e300
+  g.s.goal=GUIDE.length
+  g.s.daily=[{id:1,need:30,done:0,paid:false}]
+  Object.assign(g.s.relics,{[DEEP.spring]:60,[DEEP.twins]:10})
+  g.emit=e=>events.push(e)
+  g.advance(1)
+  assert.deepEqual([g.demons,g.s.summons,g.s.daily[0].done],[1,1,1],'the drops of the twins only work by hand')
+  while (g.canSummon) g.summon()
+  const full=g.s.summons
+  assert.equal(g.demons,maxDemons(g.s))
+  g.advance(1.5)
+  assert.equal(g.s.summons,full)
+  assert.ok(!events.some(e=>e.type==='blocked'),'the full tower is no news')
+  // The first place that falls free is taken at once.
+  while (g.demons===maxDemons(g.s) && g.s.summons===full) g.advance(.05)
+  g.advance(.05)
+  assert.equal(g.s.summons,full+1)
+  assert.deepEqual([...new Set(events.filter(e=>e.type==='spawn' && !e.kind).map(e=>e.auto))],[true,false])
+  // A higher level counts from now on, in the new life too.
+  const risen=at(101)
+  risen.s.hp=1e300
+  risen.s.relics[DEEP.spring]=1
+  risen.advance(20)
+  risen.s.relics[DEEP.spring]=56
+  risen.advance(5)
+  assert.equal(risen.s.summons,1)
+  risen.rebirth()
+  risen.advance(5)
+  assert.equal(risen.s.summons,2)
 })
 
 test('rebirth adds 0–5 chests from this run and doubles one bonus without altering levels or stacking', () => {
@@ -81,7 +179,7 @@ test('rebirth adds 0–5 chests from this run and doubles one bonus without alte
   assert.equal(relicPower(g.s,0),1.3)
   assert.equal(relicStatText(0,3,g.s.glow),'全員の攻撃力 +30%')
   assert.deepEqual(restored(g.s),g.s)
-  for (const glow of [4,6,DEEP.bank,DEEP.map,DEEP.watch,DEEP.lantern,DEEP.purse,DEEP.diary,DEEP.letter,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
+  for (const glow of [4,6,DEEP.bank,DEEP.map,DEEP.watch,DEEP.lantern,DEEP.purse,DEEP.diary,DEEP.letter,DEEP.spring,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
   Object.assign(g.s,{floor:101,reached:101,hp:enemyLife(101)})
   g.s.relics[1]=1
   assert.ok(g.rebirth())
@@ -150,9 +248,8 @@ test('the hammer updates a live fight and a wounded boss, leaving an unbeaten bo
   g.s.hp/=2
   g.s.bossSeconds=54
   g.moveFloor(199)
-  g.s.relics[0]=g.s.relics[DEEP.flag]=g.s.relics[DEEP.bank]=g.s.relics[DEEP.map]=1
-  g.s.chests=1
-  assert.equal(g.openChest().relic,DEEP.hammer)
+  g.s.relics[0]=1
+  assert.equal(draw(g,0),DEEP.hammer)
   assert.equal(g.s.hp,Math.ceil(enemyLife(199)*.94))
   assert.equal(g.s.hp,opponentLife(g.s))
   assert.equal(frontierLife(g.s),Math.ceil(enemyLife(200)*.94))

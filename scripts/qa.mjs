@@ -4,8 +4,8 @@ import { resolve } from 'node:path'
 import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
-  DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, PAL_ORDER, RAID_LAPS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
-  enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, spellFacts,
+  DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, PAL_ORDER, RAID_LAPS, RANKS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
+  enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, relicFloor, relicRank, spellFacts,
   spellQuote, startingGold, timeAway, unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
@@ -141,7 +141,7 @@ async function fresh(browser, width, height, touch = false) {
   return page
 }
 
-// The celebration of a rebirth ends by itself after 2.4 seconds, too soon for the checks on a busy computer. Here a tap ends it.
+// Keep the celebration open for the checks even on a busy computer. Here a tap ends it.
 const patient = page => page.addInitScript(() => {
   const {setTimeout} = window
   window.setTimeout = (run,ms,...rest) =>
@@ -163,13 +163,10 @@ async function ready(page) {
 
 // The game goes on from the moment of its save. Without an age, not even the time that the page needs to load counts.
 async function seed(page,s,age=-5,options = {...newOptions(),sound:false}) {
-  // Apply the fixture once, after the outgoing document saves its own state.
-  await page.evaluate(raw => sessionStorage.setItem('qa-next', raw), encode(s, options, Date.now()-age*1000))
-  await page.addInitScript(key => {
-    const raw = sessionStorage.getItem('qa-next')
-    if (raw) localStorage.setItem(key, raw)
-    sessionStorage.removeItem('qa-next')
-  },SAVE_ID)
+  // The game saves on pagehide. Write the fixture last, once, before the next document reads it.
+  await page.evaluate(({key,raw}) => {
+    window.addEventListener('pagehide', () => localStorage.setItem(key,raw), {once:true})
+  },{key:SAVE_ID,raw:encode(s, options, Date.now()-age*1000)})
   await page.reload()
   await ready(page)
 }
@@ -197,6 +194,15 @@ function level(n, changes={}) {
     pals:FAMILIARS.map((_,i)=>Number(i <= (changes.familiar ?? -1))),
     ...changes,
   }
+}
+
+// A save whose chests hold what a test needs. At the summit nobody fights, so no strike uses up the luck of the next chest.
+function lucky(changes, fits) {
+  for (let seed=1; seed<1e5; seed++) {
+    const s = level(SUMMIT,{best:SUMMIT,hp:0,summit:true,seed,...changes})
+    if (fits(new Game(structuredClone(s)).openAllChests().map(r => r.relic))) return s
+  }
+  throw Error('no such luck')
 }
 
 // Quests as [id, need, done, paid]. The page would replace those of any other day.
@@ -1451,6 +1457,15 @@ async function treasures(browser,tag,touch) {
     await press('#tab-2')
     assert.equal(await page.innerText('#found'),'18種','shows owned relic count without spoiling total')
     assert.match(await page.innerText('.glowing'), /全員の攻撃力 \+20%/)
+    // The bonus of this run leads the list, then come the ranks, every one of them in its own colour.
+    const ranks = async () => page.locator('.row.extra:visible').evaluateAll(rows => rows.map(row => {
+      const label = row.querySelector('.rarity')
+      return [Number(row.dataset.index),label.textContent,getComputedStyle(label).color]
+    }))
+    const shown = await ranks()
+    assert.deepEqual(shown.map(([i]) => i).slice(0,4),[0,DEEP.map,DEEP.flag,1])
+    assert.ok(shown.every(([i,label]) => label === RANKS[relicRank(i)].name))
+    assert.equal(new Set(shown.map(([,,color]) => color)).size,3)
     assert.match(await page.innerText('[data-relic="16"]'),/移動時間 -3%/)
     assert.match(await page.innerText('[data-relic="23"]'),/宝箱の出現率 \+2%/)
     assert.equal(await page.locator('[data-index="18"]').isVisible(),false,'undiscovered relics stay hidden without spoilers')
@@ -1469,15 +1484,28 @@ async function treasures(browser,tag,touch) {
     await page.reload()
     await ready(page)
     assert.equal(await sky.isVisible(),false)
+    await seed(page,lucky({rebirths:2,chests:1,relics:s.relics},([relic]) => relic === DEEP.bank))
     await press('#chest-fab')
     await press('#chest-open')
     await page.waitForSelector('#chest-done')
+    assert.equal(await page.textContent('.chest-tag'),'レアNEW!')
     assert.match(await page.innerText('.chest-effect'),/留守中のゴールド.*\+10%/)
     await capture(page,name+'bank')
     await press('#chest-done')
+    // One relic of every rank and more, down to the spring that calls a slime a second without a hand on the button.
+    await seed(page,level(201,{rebirths:2,glow:0,relics:RELICS.map((r,i)=>relicFloor(i)>200 ? 0 : Math.min(i === DEEP.spring ? 60 : 3,r.cap || 3))}))
     await press('#tab-2')
+    assert.match(await page.innerText(`[data-relic="${DEEP.spring}"]`),/スライム自動召喚 1秒に1体/)
+    assert.deepEqual([...new Set((await ranks()).slice(1).map(([,label]) => label))],RANKS.map(r => r.name).reverse())
+    await page.waitForFunction(() => Number(document.querySelector('#summoned').textContent) >= 2)
+    assert.equal(await page.isVisible('#toast'),false,'they come without a word')
     await capture(page,name+'relics')
-    const updated = (await stored(page)).s
+    await press('#tab-0')
+    await press('.starter .face')
+    assert.match(await page.innerText('#dialog-body'),/自動召喚\s+1秒に1体/)
+    await press('#close')
+    const updated = {...caught,relics:caught.relics.map((n,i)=>i === DEEP.bank ? 1 : n)}
+    await seed(page,updated)
     await press('#gold-info')
     assert.ok((await page.innerText('#dialog-body')).includes(fmt(offlineReward(updated,3600))+' G / 時間'))
     await capture(page,name+'income')
@@ -1495,7 +1523,7 @@ async function treasures(browser,tag,touch) {
     assert.match(told,/大物スライム/)
     await page.waitForTimeout(420)
     await capture(page,name+'giant')
-    console.log('✓',name,'flying chest, glow, discoveries, offline projection and giant')
+    console.log('✓',name,'flying chest, glow, ranks, the spring, offline projection and giant')
   } finally { await page.close() }
 }
 
@@ -1503,7 +1531,23 @@ async function celebrations(browser,tag,touch) {
   const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
   const name = tag + (touch ? 'phone-' : 'pc-')
   const press = sel => touch ? page.tap(sel) : page.click(sel)
-  const fixture = level(201,{gems:100,chests:4,met:UNITS.map((_,i)=>Number(i<15)),relics:RELICS.map((_,i)=>Number(i<DEEP.flag))})
+  const common = RELICS.map((_,i)=>Number(i<DEEP.flag))
+  const fixture = level(201,{gems:100,met:UNITS.map((_,i)=>Number(i<15)),relics:common})
+  // First something new and rare, then a legend among the rest.
+  const loot = lucky({chests:5,relics:common},([first,...rest]) => relicRank(first) === 1 && !rest.includes(first) &&
+    [0,2,3].every(rank => rest.some(i => relicRank(i) === rank)))
+  const opened = new Game(structuredClone(loot))
+  const finds = opened.openAllChests().map(r => r.relic)
+  // One sign per rank, with the small blue wings reserved for the first copy.
+  const reveal = async (rank, first) => {
+    const crest = page.locator('.relic-crest')
+    assert.equal(await crest.count(),1,'one celebration, including in a batch')
+    assert.equal(await page.getAttribute('.revealed, .chest-banner-burst','data-rank'),String(rank))
+    assert.equal(await crest.locator('.glints').count(),Number(rank > 0))
+    assert.equal(await crest.locator('.crest-wings').count(),rank === 3 ? 2 : Number(rank === 2 || (rank === 1 && first)))
+    assert.equal(await crest.locator('.seal').count(),Number(rank >= 2))
+    assert.equal(await crest.locator('.sunburst').count(),Number(rank === 3))
+  }
   const rebirth = async () => {
     await press('#tab-3')
     await press('[data-reset]')
@@ -1513,6 +1557,8 @@ async function celebrations(browser,tag,touch) {
     const vp = page.viewportSize()
     assert.ok(stage && Math.abs(stage.width - vp.width) <= 1 && Math.abs(stage.height - vp.height) <= 1,'rebirth celebration uses the full viewport')
     assert.match(await page.innerText('#rebirth-fx'),/転生成功/)
+    assert.equal(await page.locator('.rebirth-emblem .portrait[data-unit="1"]').count(),1)
+    assert.equal(await page.locator('.rebirth-emblem .crest-wings svg').count(),2)
     assert.deepEqual(await page.locator('#rebirth-fx .run-prizes b').allTextContents(),['+'+rebirthGems(fixture),'+1'])
     assert.equal(await page.locator('#sheet').isVisible(),false,'rebirth stays on the main screen without forcing evolution open')
     assert.equal(await page.getAttribute('#tab-0','aria-selected'),'true')
@@ -1521,9 +1567,13 @@ async function celebrations(browser,tag,touch) {
     await patient(page)
     await seed(page,fixture)
     await rebirth()
+    assert.equal(await page.locator('.rebirth-pillar').evaluate(pillar =>
+      pillar.getAnimations()[0].effect.getTiming().delay),1150,'the flame gathers before the pillar appears')
+    await page.waitForTimeout(1580)
     await capture(page,name+'run-loot')
     await press('#rebirth-fx')
     await page.locator('#rebirth-fx').waitFor({state:'hidden'})
+    assert.equal(await page.locator('#rebirth-fx > *').count(),0,'skipping clears the entire celebration')
     await press('#tab-3')
     await press('#evolution')
     await page.evaluate(()=>Promise.all(document.querySelector('#sheet').getAnimations().map(a=>a.finished)))
@@ -1537,32 +1587,63 @@ async function celebrations(browser,tag,touch) {
     assert.deepEqual(taps,[true,true,false],'fast repeats upgrade immediately without stacking bursts')
     assert.equal((await stored(page)).s.evolved[1],2)
     assert.deepEqual(await page.locator('#evolve').boundingBox(),position,'the next upgrade stays under the finger')
-    await press('#close')
+    await seed(page,loot)
     await press('#chest-fab')
     const skip = await page.locator('#chest-open').evaluate(box => {
       box.click()
-      const glint = box.classList.contains('glint')
+      const glint = box.classList.contains('shaking') && box.style.getPropertyValue('--tint')
       box.click()
       return glint
     })
-    assert.ok(skip)
+    assert.equal(skip,RANKS[1].color,'the lock shines in the colour of what is inside')
     assert.equal((await stored(page)).s.chests,4,'skipping the shake spends only one chest')
-    assert.equal(await page.textContent('.discovery .chest-name'),RELICS[DEEP.flag].name)
+    assert.equal(await page.textContent('.discovery .chest-name'),RELICS[finds[0]].name)
+    assert.equal(await page.textContent('.discovery .chest-tag'),'レアNEW!')
+    await reveal(1,true)
+    await capture(page,name+'rare')
     await press('#chest-open-all')
+    await page.locator('.chest-loot-grid').waitFor()
     await capture(page,name+'discoveries')
-    assert.equal(await page.locator('.relic-crest').count(),1,'one celebration for all discoveries')
-    assert.equal(await page.locator('.discovered').count(),4)
-    assert.equal(await page.textContent('.chest-loot-item:first-child b'),RELICS[DEEP.hammer].name)
+    const legend = finds.find(i => relicRank(i) === 3), ranks = [...new Set(finds.slice(1).map(relicRank))].sort().reverse()
+    await reveal(3,true)
+    assert.equal(await page.textContent('.discovery .chest-name'),'レジェンド'+RELICS[legend].name)
+    assert.deepEqual(await page.locator('.rank-head').allTextContents(),ranks.map(rank => RANKS[rank].name),'the rarest first')
+    assert.equal(await page.locator('.chest-loot-item b').first().textContent(),RELICS[legend].name)
+    assert.equal(await page.locator('.chest-loot-item').count(),new Set(finds.slice(1)).size)
     assert.equal((await stored(page)).s.chests,0)
 
-    // At the summit no attacks can consume the roll for the second flag.
-    await seed(page,level(SUMMIT,{best:SUMMIT,hp:0,summit:true,seed:817,chests:1,relics:RELICS.map(()=>1)}))
+    for (const relic of [0,DEEP.flag,DEEP.lantern,DEEP.hammer]) {
+      await seed(page,lucky({chests:1,relics:RELICS.map(()=>1)},([i]) => i === relic))
+      await press('#chest-fab')
+      const rank = relicRank(relic)
+      const charge = await page.locator('#chest-open-btn').evaluate(button => {
+        button.click()
+        const box = document.querySelector('#chest-open.shaking')
+        return [
+          box.style.getPropertyValue('--open'),
+          Array.from(box.querySelectorAll('.charge-wave'), wave => wave.style.getPropertyValue('--beat')),
+          button.textContent, !!document.querySelector('.chest-name'),
+        ]
+      })
+      assert.deepEqual(charge,[
+        ['420ms','850ms','1350ms','1900ms'][rank], ['320ms','750ms','1200ms'].slice(0,rank),
+        'すぐに結果を見る',false,
+      ],'better chests have extra pulses before the item appears')
+      await page.waitForSelector('#chest-done')
+      assert.equal(await page.textContent('.chest-name'),RELICS[relic].name)
+      assert.equal(await page.textContent('.chest-tag'),RANKS[relicRank(relic)].name+'Lv.1 → Lv.2')
+      await reveal(relicRank(relic),false)
+    }
+    await capture(page,name+'legend')
+    await seed(page,loot)
     await press('#chest-fab')
-    await press('#chest-open-btn')
-    await page.waitForSelector('#chest-done')
-    assert.equal(await page.textContent('.chest-name'),RELICS[DEEP.flag].name)
-    assert.match(await page.textContent('.chest-tag'),/Lv.1 → Lv.2/)
-    assert.equal(await page.locator('.discovery').count(),0)
+    await press('#chest-open-all')
+    await press('#close')
+    await press('#gold-info')
+    await page.waitForTimeout(2000)
+    assert.equal(await page.locator('.chest-loot-grid').count(),0,'a late reveal must not replace another screen')
+    assert.equal((await stored(page)).s.chests,0,'closing mid-charge keeps the awarded loot')
+    assert.deepEqual((await stored(page)).s.relics,opened.s.relics)
 
     // Each relic for the next life says once more what it brought.
     const gifted = level(201,{gems:100,relics:RELICS.map((_,i)=>Number(i<DEEP.flag)+3*Number(i>=DEEP.purse))})
@@ -1589,12 +1670,12 @@ async function celebrations(browser,tag,touch) {
     await press('#evolve')
     const still = () => page.locator('#sheet').evaluate(d => d.getAnimations({subtree:true}).length === 0)
     assert.ok(await still())
-    await press('#close')
+    await seed(page,loot,-5,{...newOptions(),motion:false,sound:false})
     await press('#chest-fab')
     await press('#chest-open-all')
     assert.equal(await page.locator('.discovery').count(),1,'results are immediate even with motion off')
-    assert.equal(await page.locator('.discovered').count(),5)
     assert.ok(await still())
+    await reveal(3,true)
     console.log('✓',name,'rebirth, quick evolution, discovery, skip, repeats, bulk and motion off')
   } finally { await page.close() }
 }

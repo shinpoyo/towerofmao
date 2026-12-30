@@ -1,4 +1,4 @@
-import { FAMILIARS, FOES, PAL_ORDER, RELICS, SLIME_VARIANTS, UNITS, fmt, relicStatText, shopOrder } from './rules.ts'
+import { FAMILIARS, FOES, PAL_ORDER, RANKS, RELICS, SLIME_VARIANTS, UNITS, fmt, relicRank, relicStatText, shopOrder } from './rules.ts'
 import type { Progress } from './rules.ts'
 
 // One line about everybody, in the order of UNITS, SLIME_VARIANTS and FOES.
@@ -70,7 +70,8 @@ export const CHAPTERS: { name: string, pages: (s: Progress) => Page[], whole?: b
     key: 'foe' + i, unit: foe.sprite, name: foe.name, line: FOE_LINES[i], note: times('倒した数', s.slain[i], '体'), known: s.slain[i] > 0,
   })) },
   { name: '秘宝', pages: s => RELICS.map((relic, i) => ({
-    key: 'relic' + i, art: relic.art, name: relic.name, line: relicStatText(i, s.relics[i], s.glow), note: 'Lv.' + s.relics[i], known: s.relics[i] > 0,
+    key: 'relic' + i, art: relic.art, name: relic.name, line: relicStatText(i, s.relics[i], s.glow),
+    note: `${RANKS[relicRank(i)].name}　Lv.${s.relics[i]}`, known: s.relics[i] > 0,
   })) },
   { name: '相棒', whole: true, pages: s => PAL_ORDER.map(i => palPage(s, i)) },
 ]

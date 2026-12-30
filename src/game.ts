@@ -1,10 +1,10 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
-  GOLDEN_GOLD, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
+  GOLDEN_GOLD, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RANKS, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
   blessingPower, bonusPower, bossMagicMult, bounty, canBefriend, canEvolve, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
   frontierLife, garrisonRate, goldMultiplier, guaranteedChest, isRanged, levelCap, maxDemons, movement, newLife, offlineReward, opponentLife, opponents, pace,
   pickSlimeVariant, plainPower, quote, raiding, rebirthChests, rebirthGems, relicAmount, relicFloor,
-  relicPower, repeatChestChance, skyTime, spawnPeriod, spellDuration, spellQuote, spellRest, stamina, swings,
+  relicPower, relicRank, repeatChestChance, skyTime, spawnPeriod, spellDuration, spellQuote, spellRest, stamina, swings,
   travelFactor, unitCost, unitPower, variantChance,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -33,7 +33,7 @@ export interface ChestReward {
 export type GameEvent =
   | { type: 'hit', fighter: number, kind: number, variant: number, x: number, target: number, floor: number, value: number, critical: boolean, bonusGold?: number }
   | { type: 'defeat', x: number, target: number, floor: number, value: number, golden: boolean }
-  | { type: 'spawn', kind: number, variant: number, x: number }
+  | { type: 'spawn', kind: number, variant: number, x: number, auto: boolean }
   | { type: 'blocked' }
   | { type: 'retire', fighter: Fighter }
   | { type: 'floor', floor: number, chest: boolean, double?: boolean, gems: number, revisit?: boolean }
@@ -67,6 +67,7 @@ export class Game {
   private income = 0
   private autoCountdown = 10
   private familiarWait = FAMILIAR_PERIOD / 2
+  private springWait = Infinity
   // The fraction of a strike each kind has left over. It goes to the next of that kind to spawn.
   private spare = UNITS.map(() => 0)
 
@@ -169,7 +170,7 @@ export class Game {
     return true
   }
 
-  private spawn(kind: number, variant = 0) {
+  private spawn(kind: number, variant = 0, auto = false) {
     const strikes = swings(this.s, kind, variant) + this.spare[kind]
     const attacks = Math.floor(strikes + 1e-9)
     this.spare[kind] = strikes - attacks
@@ -179,7 +180,7 @@ export class Game {
     this.army.push(u)
     if (kind) this.s.sent[kind]++
     else if (variant && !this.s.called[variant]++) this.s.news.push('slime' + variant)
-    this.emit({ type: 'spawn', kind, variant, x: u.x })
+    this.emit({ type: 'spawn', kind, variant, x: u.x, auto })
     return u
   }
 
@@ -222,16 +223,29 @@ export class Game {
       return false
     }
     this.start()
-    const count = free >= 2 && this.triggers(DEEP.twins) ? 2 : 1
+    this.call(free >= 2 && this.triggers(DEEP.twins) ? 2 : 1)
+    return true
+  }
+
+  private call(count: number, auto = false) {
     this.s.summons += count
     this.did('summon', count)
     for (let i = 0; i < count; i++) {
       // Disjoint rolls keep the four mutation probabilities intact.
       const roll = this.random()
       const variant = roll >= 1 - GIANT_CHANCE ? GIANT : roll < variantChance(this.s) ? pickSlimeVariant(this.random()) : 0
-      this.spawn(0, variant)
+      this.spawn(0, variant, auto)
     }
-    return true
+  }
+
+  // The spring sends out one slime after the other. While all places are taken, the next one waits for the first that is free.
+  private flow() {
+    const period = relicAmount(DEEP.spring, this.s.relics[DEEP.spring])
+    if (!period) return
+    this.springWait = Math.min(this.springWait, period) - TICK
+    if (this.springWait > 1e-9 || !this.canSummon) return
+    this.springWait = period
+    this.call(1, true)
   }
 
   train(index: number, batch = 1) {
@@ -355,13 +369,18 @@ export class Game {
   private drawRelic() {
     const s = this.s
     if (!s.relics[0]) return 0
-    const choices = RELICS.map((_, i) => i).filter(i => s.best >= relicFloor(i) &&
+    const open = (rank: number) => RELICS.map((_, i) => i).filter(i => relicRank(i) === rank && s.best >= relicFloor(i) &&
       (!RELICS[i].cap || s.relics[i] < RELICS[i].cap))
-    // Guarantee each discovery once. A newly unlocked low level must not crowd out the original pool.
-    const discovery = choices.find(i => relicFloor(i) && !s.relics[i])
-    if (discovery !== undefined) return discovery
-    const least = Math.min(...choices.filter(i => !relicFloor(i)).map(i => s.relics[i]))
-    const pool = choices.filter(i => relicFloor(i) || s.relics[i] <= least + 1)
+    // A rank that has nothing to give, or nothing yet, leaves its share to the one below.
+    let rank = RANKS.length - 1, roll = this.random() * 100
+    while (rank && (roll -= RANKS[rank].pct) >= 0) rank--
+    while (rank && !open(rank).length) rank--
+    let pool = open(rank)
+    // The common ones grow side by side.
+    if (!rank) {
+      const least = Math.min(...pool.map(i => s.relics[i]))
+      pool = pool.filter(i => s.relics[i] <= least + 1)
+    }
     return pool[Math.floor(this.random() * pool.length)]
   }
 
@@ -583,6 +602,7 @@ export class Game {
     const s = this.s
     s.seconds += TICK
     this.timers(TICK)
+    this.flow()
     this.incomeCounter += TICK
     if (this.incomeCounter >= 1 - 1e-9) {
       this.incomeCounter -= 1

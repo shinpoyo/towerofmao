@@ -1,8 +1,8 @@
 import {
-  BATCHES, BLESSINGS, FAMILIARS, MAGIC, MAGIC_ORDER, PAL_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
+  BATCHES, BLESSINGS, FAMILIARS, MAGIC, MAGIC_ORDER, PAL_ORDER, PRESTIGE_FLOOR, RANKS, RELICS, STAGES, STAGE_COLORS, UNITS,
   batchName, blessingAmount, canBefriend, canEvolve, contractQuote, crossedMilestones, fmt,
   isKnownUnit, levelCap, magicStep, milestoneAt, newLife, nextHireable, nextMilestone, quote, rankProgress,
-  rebirthGems, rebirthChests, relicFloor, relicStatText, shopOrder, spawnPeriod,
+  rebirthGems, rebirthChests, relicFloor, relicRank, relicStatText, shopOrder, spawnPeriod,
   spellCost, spellFacts, spellQuote, unitName, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -29,7 +29,7 @@ export function setAmount(node: Element, formatted: string) {
   } else node.textContent = formatted
 }
 // The same as markup, wherever the unit stands.
-export const amountTag = (formatted: string) => formatted.replace(/\p{Script=Han}+/gu, '<small class="magnitude">$&</small>')
+export const amountTag = (formatted: string) => formatted.replace(/[\p{Script=Han}\p{Script=Hiragana}]+/gu, '<small class="magnitude">$&</small>')
 function set(node: Element, name: string, value: string | number | boolean) {
   if (node.getAttribute(name) !== String(value)) node.setAttribute(name, String(value))
 }
@@ -50,6 +50,9 @@ function buy(action: string, i: number, gem = false) {
 export function stagedName(name: string, stage: number) {
   return name + (stage ? `<em class="stage" style="color:${STAGE_COLORS[Math.min(STAGES, stage)]}">+${stage}</em>` : '')
 }
+// The attributes that give a part of the page the colour of a relic's rank, and the name of the rank as a label.
+export const ranked = (i: number, style = '') => `data-rank="${relicRank(i)}" style="--tint:${RANKS[relicRank(i)].color}${style}"`
+export const rankTag = (i: number) => `<small class="rarity">${RANKS[relicRank(i)].name}</small>`
 // Buttons that choose how much one press buys. They refer to a size by its place in BATCHES.
 function batchButtons(kind: 'batch' | 'contract', label: string, sizes: readonly number[] = BATCHES) {
   return `<div class="batches" aria-label="${label}">${sizes.map(n =>
@@ -480,10 +483,9 @@ export class Menu {
     }
     if (index === 2) {
       const s = this.game().s
-      // Show this run's bonus first, then the newest tiers. Keep the order stable while scrolling.
-      const order = [...RELICS.keys()]
-      const priority = (i: number) => i === s.glow ? Infinity : relicFloor(i) <= s.best ? relicFloor(i) : -relicFloor(i)
-      order.sort((a,b) => priority(b) - priority(a))
+      // Show this run's bonus first, then the rarest. Keep the order stable while scrolling.
+      const order = [...RELICS.keys()].sort((a, b) => Number(b === s.glow) - Number(a === s.glow) ||
+        relicRank(b) - relicRank(a) || relicFloor(b) - relicFloor(a))
       this.tools.innerHTML = '<span>秘宝 <em id="found"></em></span>'
       this.rows.innerHTML = `<div id="chest-banner" class="chest-banner" hidden>
           <figure class="face">${icon(2)}</figure>
@@ -493,9 +495,9 @@ export class Menu {
           </div>
           <button class="buy chest-cta" data-open-chest="1"><span class="verb">開ける</span></button>
         </div>` + order.map(i => `
-        <div class="row extra" data-index="${i}">
+        <div class="row extra" data-index="${i}" ${ranked(i)}>
           <figure class="face">${icon(RELICS[i].art)}</figure>
-          <div class="detail"><span class="title"><span class="relic-name"></span><span class="level">Lv.<b></b></span><span class="glow-tag">この周 ×2</span></span>
+          <div class="detail"><span class="title"><span class="relic-name"></span><span class="level">Lv.<b></b></span><span class="glow-tag">この周 ×2</span>${rankTag(i)}</span>
           <span class="summary" data-relic="${i}"></span></div>
         </div>`).join('') +
         '<p id="relic-empty" class="tip" hidden>まだ秘宝を持っていません。</p>'

@@ -4,7 +4,7 @@ import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
   BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, bossIndex,
-  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicAmount, skyWait, spanText, spellDuration, spellFacts, spellRest, timeText,
+  crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicAmount, relicBonus, skyWait, spanText, spellDuration, spellFacts, spellRest, timeText,
   unitName, world,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -69,6 +69,7 @@ async function boot() {
     clearTimeout(rebirthLeave)
     rebirthTimer = rebirthLeave = 0
     if (rebirthFx.hidden) return
+    sound.cancelRebirth()
     if (immediate || !options.motion) {
       rebirthFx.hidden = true
       rebirthFx.classList.remove('leaving')
@@ -88,7 +89,7 @@ async function boot() {
     rebirthFx.innerHTML = rebirthShow(s, reward)
     hydrateImages(rebirthFx, art)
     rebirthFx.hidden = false
-    rebirthTimer = window.setTimeout(() => dismissRebirth(), options.motion ? 2400 : 1600)
+    rebirthTimer = window.setTimeout(() => dismissRebirth(), options.motion ? 3300 : 1600)
   }
   rebirthFx.onclick = () => dismissRebirth()
   let now = performance.now()
@@ -112,8 +113,8 @@ async function boot() {
     game: () => game, beforeOpen: () => { release(); hint.close() }, toast, syncOptions, load: restore,
     reincarnate: () => game.rebirth(), canSave: () => storageReady,
     chestOpened: () => { save(); renderHud() },
-    chestShake: () => sound.chestShake(),
-    chestFanfare: (first, discovery) => sound.chestOpen(first, discovery),
+    chestShake: duration => sound.chestShake(duration),
+    chestFanfare: (first, rank) => sound.chestOpen(first, rank),
   })
   const menu = new Menu(() => game, art, !options.panel, {
     notify: toast, inspect: i => sheet.inspect(i), rebirth: () => sheet.confirmRebirth(), click: () => sound.click(),
@@ -368,7 +369,7 @@ async function boot() {
       }
       case 'travel': save(); break
       case 'spawn':
-        if (event.variant === GIANT) toast(`大物スライム登場！　攻撃力 ×${SLIME_VARIANTS[GIANT].powerMult}`)
+        if (event.variant === GIANT && !event.auto) toast(`大物スライム登場！　攻撃力 ×${SLIME_VARIANTS[GIANT].powerMult}`)
         break
       case 'chest':
         break
@@ -429,7 +430,7 @@ async function boot() {
       case 'blocked': warnSummonLimit(); break
     }
     // Whatever goes on all the time in a battle waits for the next regular update. The rest shows at once.
-    const routine = event.type === 'spawn' ? event.kind > 0 : ['hit', 'retire', 'defeat', 'blocked'].includes(event.type)
+    const routine = event.type === 'spawn' ? event.kind > 0 || event.auto : ['hit', 'retire', 'defeat', 'blocked'].includes(event.type)
     if (!routine) uiClock = 0.2
   }
 
@@ -448,10 +449,11 @@ async function boot() {
 
   // The number on the summon button counts slimes only, although allies crowd the floor as well.
   function slimeCard() {
-    const chance = relicAmount(DEEP.twins, game.s.relics[DEEP.twins])
+    const chance = relicAmount(DEEP.twins, game.s.relics[DEEP.twins]), spring = game.s.relics[DEEP.spring]
     return `<strong>スライム <i>${game.demons}/${maxDemons(game.s)}体</i></strong>
       <span>戦っている数と、召喚できる上限</span><span>仲間は別枠で、自動で出撃します</span>
-      ${chance ? `<span>空きが2枠以上なら${chance}%で2体召喚</span>` : ''}`
+      ${chance ? `<span>空きが2枠以上なら${chance}%で2体召喚</span>` : ''}
+      ${spring ? `<span>${relicBonus(DEEP.spring, spring)}、自動で召喚</span>` : ''}`
   }
 
   function spellCard(i: number) {

@@ -284,7 +284,29 @@ export function deepRelicIcons(slimes: HTMLCanvasElement[]) {
     glint(5, 26, 2.4)
   }
 
-  return [flag, moon, hammer, twins, bell, coin, key, map, watch, lantern, book, purse, diary, letter].map(draw => {
+  function spring() {
+    // A slime pops out of a golden fountain.
+    paint(bronze, 'M12 23 H20 L21 28 H11Z', ink, 1.5)
+    paint(gold, 'M13 24 H16 V28 H12.4Z')
+    paint(bronze, 'M7 27.5 H25 V31 H7Z', ink, 1.5)
+    paint(gold, 'M8 28 H24 V30 H8Z')
+    paint(lemon, 'M8 28 H18 V29 H8Z')
+    paint('#3a6fe0', 'M2 15 A14 4.6 0 0 1 30 15 Q23 19 16 19 Q9 19 2 15Z', ink, 1.5)
+    paint(sky, 'M4.4 14.6 A11.6 3.4 0 0 1 27.6 14.6 Q22 12.8 16 12.8 Q10 12.8 4.4 14.6Z')
+    c.drawImage(slimes[0], 7, 1, 18, 17)
+    paint('#3a6fe0', 'M4 15.6 Q7 17.4 9.4 16.4 Q12.4 18.6 16 17.2 Q19.6 18.6 22.6 16.4 Q25 17.4 28 15.6 L25 20 H7Z')
+    paint(sky, 'M4.6 15.8 Q7 17.2 9.4 16.2 Q12.4 18.4 16 17 Q19.6 18.4 22.6 16.2 Q25 17.2 27.4 15.8 Q25 18.4 22.6 17.6 Q19.6 19.8 16 18.4 Q12.4 19.8 9.4 17.6 Q7 18.4 4.6 15.8Z')
+    paint(bronze, 'M1.6 15.4 Q16 23 30.4 15.4 Q30 24.6 20 25.4 H12 Q2 24.6 1.6 15.4Z', ink, 1.6)
+    paint(gold, 'M2.6 17 Q15 23 26 19.4 Q23 24 18 24.4 H12.4 Q4 23.6 2.6 17Z')
+    paint(lemon, 'M2.4 16.6 Q9 20.4 17 20.6 V21.8 Q8 21.6 3 18.4Z')
+    paint(wine, 'M16 20.4 L18.6 22.6 16 25 13.4 22.6Z', ink, 0.9)
+    paint(ruby, 'M16 21 L17.6 22.4 14.4 22.4Z')
+    for (const [x, y, r] of [[4, 8, 1.7], [28, 7, 1.9], [6.6, 3.4, 1.2], [25.4, 2.6, 1.1]]) paint(sky, `M${x} ${y - 1.8 * r} Q${x + 1.5 * r} ${y} ${x} ${y + r} Q${x - 1.5 * r} ${y} ${x} ${y - 1.8 * r}Z`, ink, 0.8)
+    glint(5.6, 19, 2.4)
+    glint(26.6, 12.4, 2.6)
+  }
+
+  return [flag, moon, hammer, twins, bell, coin, key, map, watch, lantern, book, purse, diary, letter, spring].map(draw => {
     c.clearRect(0, 0, 32, 32)
     c.save()
     c.translate(0.5, 0.5)

@@ -53,6 +53,8 @@
 .contracts { display: flex; gap: 6px; align-items: center; justify-content: space-between; background: #1a162b; padding: 9px 14px; color: #f6d293; font-size: 15px; }
 .contracts .batches button { height: 39px; }
 .tip + .tip { padding-top: 0; }
+/* A relic that is not a common one stands in a frame of its colour. */
+.extra:not([data-rank="0"]) .face { box-shadow: inset 0 0 0 2px var(--tint), inset 0 4px #100b1e, 0 1px #675572; }
 .row.glowing {
   background: linear-gradient(100deg,#5b3954,#392847);
   box-shadow: inset 3px 0 #ffd378, inset 0 2px #7c5660;
@@ -463,10 +465,6 @@ button.chest-stage:active { transform: scale(.975); }
   -webkit-mask-image: radial-gradient(circle, #000 10%, transparent 68%);
   animation: chest-spin 18s linear 2;
 }
-.chest-rays.bright {
-  background: repeating-conic-gradient(from 0deg, #ffe58e40 0deg 15deg, transparent 15deg 30deg);
-  animation-duration: 12s;
-}
 .chest-aura {
   position: absolute; width: 138px; height: 138px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle, #ffda7852 0%, #ff9b4222 48%, transparent 72%);
@@ -478,8 +476,9 @@ button.chest-stage:active { transform: scale(.975); }
   filter: drop-shadow(0 6px 8px #0c0618b8);
   animation: chest-float 2.2s ease-in-out 16;
 }
-.chest-stage.shaking .chest-img { animation: chest-shake 280ms var(--ease) both; }
-.chest-stage.shaking .chest-aura { transform: scale(1.32); opacity: 1; transition: transform 240ms var(--ease), opacity 240ms ease; }
+.chest-stage.shaking .chest-img {
+  position: relative; animation: chest-shake calc((var(--open) - 130ms) / var(--rattles)) ease-in-out var(--rattles) both;
+}
 .chest-hint {
   position: relative; z-index: 2; padding: 3px 12px; border-radius: 99px;
   background: #170e28cc; border: 1px solid #d49f5d; color: #ffe79e;
@@ -542,7 +541,7 @@ button.chest-stage:active { transform: scale(.975); }
 .chest-loot-item img { width: 40px; height: 40px; flex: none; image-rendering: pixelated; }
 .chest-loot-item b { display: block; font-size: 14px; color: #fff2cf; }
 .chest-loot-item small { display: block; font-size: 12px; color: #e2d5f4; margin-top: 2px; }
-.chest-loot-item .loot-eff { color: #9cf4c3; }
+.chest-loot-item .loot-eff { color: #9cf4c3; word-break: keep-all; overflow-wrap: anywhere; }
 .new-mark { font-style: normal; color: #ffcf66; font-weight: bold; }
 @media (max-width: 390px) {
   .chest-loot-grid { grid-template-columns: 1fr; }
@@ -556,7 +555,8 @@ button.chest-stage:active { transform: scale(.975); }
   20% { transform: scale(1.06, .92) translateX(-6px) rotate(-6deg); }
   45% { transform: scale(.94, 1.08) translateX(6px) rotate(6deg); }
   70% { transform: scale(1.1, .88) translateX(-4px) rotate(-4deg); }
-  100% { transform: scale(1.16, .84) rotate(0deg); }
+  90% { transform: scale(1.09, .91); }
+  100% { transform: none; }
 }
 @keyframes chest-burst {
   from { transform: scale(.85); opacity: 1; }
