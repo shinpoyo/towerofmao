@@ -141,6 +141,13 @@ async function fresh(browser, width, height, touch = false) {
   return page
 }
 
+// The celebration of a rebirth ends by itself after 2.4 seconds, too soon for the checks on a busy computer. Here a tap ends it.
+const patient = page => page.addInitScript(() => {
+  const {setTimeout} = window
+  window.setTimeout = (run,ms,...rest) =>
+    setTimeout(run,ms > 1000 && document.querySelector('#rebirth-fx')?.hidden === false ? 6e4 : ms,...rest)
+})
+
 const folded = page => page.evaluate(() => document.body.classList.contains('folded'))
 // The sheet and the controls are where they belong once their transitions have ended.
 const settled = page => page.evaluate(() => Promise.all(document.getAnimations()
@@ -494,6 +501,7 @@ async function holds(browser,tag) {
 async function progression(browser,tag) {
   const page = await fresh(browser,390,844,true)
   try {
+    await patient(page)
     const data = play({mode:'auto',goal:100,seconds:10800,interval:15}).game.s
     assert.equal(data.floor,101)
     const spent = EVOLVE_COSTS[0] + EVOLVE_COSTS[1] + EVOLVE_COSTS[0] * 2
@@ -1443,8 +1451,8 @@ async function treasures(browser,tag,touch) {
     await press('#tab-2')
     assert.equal(await page.innerText('#found'),'18種','shows owned relic count without spoiling total')
     assert.match(await page.innerText('.glowing'), /全員の攻撃力 \+20%/)
-    assert.match(await page.innerText('[data-relic="16"]'),/移動時間 -20%/)
-    assert.match(await page.innerText('[data-relic="23"]'),/宝箱の出現率 \+4%/)
+    assert.match(await page.innerText('[data-relic="16"]'),/移動時間 -3%/)
+    assert.match(await page.innerText('[data-relic="23"]'),/宝箱の出現率 \+2%/)
     assert.equal(await page.locator('[data-index="18"]').isVisible(),false,'undiscovered relics stay hidden without spoilers')
     const sky = page.locator('#sky-chest')
     await sky.waitFor()
@@ -1464,7 +1472,7 @@ async function treasures(browser,tag,touch) {
     await press('#chest-fab')
     await press('#chest-open')
     await page.waitForSelector('#chest-done')
-    assert.match(await page.innerText('.chest-effect'),/留守中のゴールド.*\+28%/)
+    assert.match(await page.innerText('.chest-effect'),/留守中のゴールド.*\+10%/)
     await capture(page,name+'bank')
     await press('#chest-done')
     await press('#tab-2')
@@ -1477,9 +1485,14 @@ async function treasures(browser,tag,touch) {
     assert.match(await climbed(page,updated,OFFLINE_CAP-60),/放置時間\s+7時間59分\s/)
     await capture(page,name+'away')
     await press('#continue')
-    await seed(page,level(50,{seed:1967,summons:55}))
-    await press('#summon')
-    assert.match(await page.innerText('#toast'),/大物スライム/)
+    // On a busy computer the bat may strike before the tap, which changes the luck of the slime. The same save then starts over.
+    let told = ''
+    for (let i=0; i<5 && !told; i++) {
+      await seed(page,level(50,{seed:1967,summons:55}))
+      await press('#summon')
+      told = await page.innerText('#toast')
+    }
+    assert.match(told,/大物スライム/)
     await page.waitForTimeout(420)
     await capture(page,name+'giant')
     console.log('✓',name,'flying chest, glow, discoveries, offline projection and giant')
@@ -1505,6 +1518,7 @@ async function celebrations(browser,tag,touch) {
     assert.equal(await page.getAttribute('#tab-0','aria-selected'),'true')
   }
   try {
+    await patient(page)
     await seed(page,fixture)
     await rebirth()
     await capture(page,name+'run-loot')

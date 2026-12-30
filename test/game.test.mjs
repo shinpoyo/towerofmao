@@ -325,8 +325,8 @@ test('what a spell says about itself is what happens when it is cast', () => {
     { effect: '獲得ゴールド', power: '×1.8', lasts: '37.2秒', rests: '9分5秒' },
   ])
   assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...deep }, i)), [
-    { effect: '全員の攻撃力', power: '×2', lasts: '31.7秒', rests: '3分52秒' },
-    { effect: '獲得ゴールド', power: '×1.8', lasts: '47.6秒', rests: '7分44秒' },
+    { effect: '全員の攻撃力', power: '×2', lasts: '26秒', rests: '4分16秒' },
+    { effect: '獲得ゴールド', power: '×1.8', lasts: '39.1秒', rests: '8分33秒' },
   ])
   assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...capped }, i)), [
     { effect: '全員の攻撃力', power: '×7', lasts: '1分20秒', rests: '40秒' },

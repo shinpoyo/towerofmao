@@ -135,14 +135,14 @@ test('replay speed affects regroup and walking only on previously beaten floors 
     g.moveFloor(99)
     g.summon()
   }
-  assert.equal(fast.freeze,slow.freeze*.35)
+  assert.equal(fast.freeze,slow.freeze*.7)
   fast.advance(.2)
   slow.advance(.2)
   assert.ok(fast.army[0].x>slow.army[0].x)
   fast.moveFloor(101)
   assert.equal(fast.freeze,.2)
   assert.equal(travelFactor({...fast.s,tower:2,best:SUMMIT+100}),1)
-  assert.equal(travelFactor({...fast.s,tower:2,best:SUMMIT+101}),.35)
+  assert.equal(travelFactor({...fast.s,tower:2,best:SUMMIT+101}),.7)
 })
 
 test('the hammer updates a live fight and a wounded boss, leaving an unbeaten boss at full strength', () => {
@@ -153,9 +153,9 @@ test('the hammer updates a live fight and a wounded boss, leaving an unbeaten bo
   g.s.relics[0]=g.s.relics[DEEP.flag]=g.s.relics[DEEP.bank]=g.s.relics[DEEP.map]=1
   g.s.chests=1
   assert.equal(g.openChest().relic,DEEP.hammer)
-  assert.equal(g.s.hp,Math.ceil(enemyLife(199)*.85))
+  assert.equal(g.s.hp,Math.ceil(enemyLife(199)*.94))
   assert.equal(g.s.hp,opponentLife(g.s))
-  assert.equal(frontierLife(g.s),Math.ceil(enemyLife(200)*.85))
+  assert.equal(frontierLife(g.s),Math.ceil(enemyLife(200)*.94))
   assert.equal(g.s.woundHp,frontierLife(g.s)/2)
   assert.deepEqual(restored(g.s),g.s)
   g.moveFloor(200)
@@ -194,8 +194,7 @@ test('golden chance, reward and extra floor chests apply only to their respectiv
   const events=[]
   g.emit=e=>events.push(e)
   g.s.hp=1
-  g.s.relics[DEEP.bell]=9
-  g.s.relics[DEEP.coin]=g.s.relics[DEEP.key]=10
+  g.s.relics[DEEP.bell]=g.s.relics[DEEP.coin]=g.s.relics[DEEP.key]=10
   g.summon()
   // First roll is a noncritical hit, then a double chest and a 12% golden roll for floor 11.
   const rolls=[.9,.24,.12,.8]
@@ -230,17 +229,17 @@ test('repeated 10th floors scale chest chance gently by height (+1% per 100 floo
   assert.equal(repeatChestChance(base.s, 1010), 20)
   assert.equal(repeatChestChance(base.s, 1990), 29)
   base.s.relics[DEEP.map]=1
-  assert.equal(repeatChestChance(base.s),14)
-  assert.equal(repeatChestChance(base.s, 510), 19)
-  base.s.relics[DEEP.map]=9
+  assert.equal(repeatChestChance(base.s),12)
+  assert.equal(repeatChestChance(base.s, 510), 17)
+  base.s.relics[DEEP.map]=10
   assert.equal(repeatChestChance(base.s),30)
   assert.equal(repeatChestChance(base.s, 1990), 49)
   // Miss when roll >= chance, hit when roll < chance; never pays boss gems on a cleared floor.
   for (const [floor, mapLv, roll, expectedChests] of [
     [10, 0, 0.09, 1], [10, 0, 0.10, 0],
-    [10, 9, 0.29, 1], [10, 9, 0.30, 0],
+    [10, 10, 0.29, 1], [10, 10, 0.30, 0],
     [510, 0, 0.14, 1], [510, 0, 0.15, 0],
-    [1990, 9, 0.48, 1], [1990, 9, 0.49, 0],
+    [1990, 10, 0.48, 1], [1990, 10, 0.49, 0],
   ]) {
     const g=at(floor,SUMMIT)
     g.s.relics[DEEP.map]=mapLv
@@ -285,14 +284,14 @@ test('deep spell relics shorten cooldowns and extend durations on top of the bas
   assert.deepEqual([spellDuration(g.s, 1), spellRest(g.s, 1)], [30, 600])
   g.s.relics[DEEP.watch] = 1
   g.s.relics[DEEP.lantern] = 1
-  assert.ok(Math.abs(spellRest(g.s, 0) - 255) < 1e-9)
-  assert.ok(Math.abs(spellRest(g.s, 1) - 510) < 1e-9)
-  assert.ok(Math.abs(spellDuration(g.s, 0) - 25.6) < 1e-9)
-  assert.ok(Math.abs(spellDuration(g.s, 1) - 38.4) < 1e-9)
+  assert.ok(Math.abs(spellRest(g.s, 0) - 282) < 1e-9)
+  assert.ok(Math.abs(spellRest(g.s, 1) - 564) < 1e-9)
+  assert.ok(Math.abs(spellDuration(g.s, 0) - 21) < 1e-9)
+  assert.ok(Math.abs(spellDuration(g.s, 1) - 31.5) < 1e-9)
   g.s.relics[7] = 20
   g.s.relics[8] = 25
   g.s.relics[DEEP.watch] = 10
-  g.s.relics[DEEP.lantern] = 10
+  g.s.relics[DEEP.lantern] = 20
   assert.deepEqual([spellDuration(g.s, 0), spellRest(g.s, 0)], [80, 60])
   assert.deepEqual([spellDuration(g.s, 1), spellRest(g.s, 1)], [120, 120])
   assert.ok(g.cast(0) && g.cast(1))
@@ -329,7 +328,7 @@ test('eight hours pay one passive hour, or two with the bank at max; temporary s
   const rate=garrisonRate(s)
   assert.equal(offlineReward(s,OFFLINE_CAP),Math.floor(rate*3600))
   s.relics[DEEP.bank]=1
-  assert.equal(offlineReward(s,3600),Math.floor(rate*576))
+  assert.equal(offlineReward(s,3600),Math.floor(rate*495))
   s.relics[DEEP.bank]=10
   assert.equal(offlineReward(s,OFFLINE_CAP*2),Math.floor(rate*7200))
   assert.equal(offlineReward({...s,active:[0,0]},OFFLINE_CAP),Math.floor(rate*7200))

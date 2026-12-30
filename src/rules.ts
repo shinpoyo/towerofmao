@@ -191,7 +191,7 @@ export function magicCritPct(level: number) { return tiered(level, 20, 0.6, 50, 
 export function magicBossPct(level: number) { return tiered(level, 20, 2.5, 60, 1.5, 1) }
 export function magicDiscountPct(level: number) { return tiered(level, 20, 0.8, 50, 0.4, 0.2) }
 
-// Save indices never change. Deep relics have a larger first step, then a fixed increment. The last three prepare the next
+// Save indices never change. Every find of a deep relic adds as much as the one before. The last three prepare the next
 // life: their steps are gold, a slime level and a number of allies instead of a percentage. They have few levels, because
 // every one of them takes the place of a relic that makes the army stronger for the whole run.
 export const DEEP = {
@@ -220,16 +220,16 @@ export const RELICS = [
   { name: '賢者の天秤',       art: 21, effect: '強化コスト軽減',       pct: 1,   cap: 25, sign: '-' },
   { name: '幸運のクローバー', art: 22, effect: '会心率',               pct: 0.5, cap: 30, sign: '+' },
   { name: '星屑の羅針盤',     art: 23, effect: '転生時の魔晶石',       pct: 5,   cap: 0,  sign: '+' },
-  { name: '疾走の旗',         art: 32, effect: '突破済み階の移動時間', pct: 5, first: 20, cap: 10, sign: '-', floor: 100 },
-  { name: '月夜の貯金箱',     art: 33, effect: '留守中のゴールド',     pct: 8, first: 28, cap: 10, sign: '+', floor: 150 },
-  { name: '破城の槌',         art: 34, effect: '突破済み階の敵HP',     pct: 5, first: 15, cap: 10, sign: '-', floor: 200 },
-  { name: '双子の雫',         art: 35, effect: '2体同時召喚の確率',     pct: 8, first: 28, cap: 10, sign: '+', floor: 300 },
-  { name: '金運の鈴',         art: 36, effect: '金色の敵の出現率',     pct: 1, first: 2,  cap: 9,  sign: '+', floor: 450 },
-  { name: '宝石の金貨',       art: 37, effect: '金色の敵のゴールド',   pct: 8, first: 28, cap: 10, sign: '+', floor: 600 },
-  { name: '双葉の鍵',         art: 38, effect: '宝箱が2個になる確率',   pct: 2, first: 7,  cap: 10, sign: '+', floor: 900 },
-  { name: '財宝の地図',       art: 39, effect: '突破済み宝箱の出現率', pct: 2, first: 4,  cap: 9,  sign: '+', floor: 100 },
-  { name: '時戻しの時計',     art: 40, effect: '魔法のクールタイム',   pct: 5, first: 15, cap: 10, sign: '-', floor: 250 },
-  { name: '永劫の灯火',       art: 41, effect: '魔法の持続時間',       pct: 8, first: 28, cap: 10, sign: '+', floor: 350 },
+  { name: '疾走の旗',         art: 32, effect: '突破済み階の移動時間', pct: 3,   cap: 10, sign: '-', floor: 100 },
+  { name: '月夜の貯金箱',     art: 33, effect: '留守中のゴールド',     pct: 10,  cap: 10, sign: '+', floor: 150 },
+  { name: '破城の槌',         art: 34, effect: '突破済み階の敵HP',     pct: 6,   cap: 10, sign: '-', floor: 200 },
+  { name: '双子の雫',         art: 35, effect: '2体同時召喚の確率',     pct: 10,  cap: 10, sign: '+', floor: 300 },
+  { name: '金運の鈴',         art: 36, effect: '金色の敵の出現率',     pct: 1,   cap: 10, sign: '+', floor: 450 },
+  { name: '宝石の金貨',       art: 37, effect: '金色の敵のゴールド',   pct: 10,  cap: 10, sign: '+', floor: 600 },
+  { name: '双葉の鍵',         art: 38, effect: '宝箱が2個になる確率',   pct: 2.5, cap: 10, sign: '+', floor: 900 },
+  { name: '財宝の地図',       art: 39, effect: '突破済み宝箱の出現率', pct: 2,   cap: 10, sign: '+', floor: 100 },
+  { name: '時戻しの時計',     art: 40, effect: '魔法のクールタイム',   pct: 6,   cap: 10, sign: '-', floor: 250 },
+  { name: '永劫の灯火',       art: 41, effect: '魔法の持続時間',       pct: 5,   cap: 20, sign: '+', floor: 350 },
   { name: '旅立ちの財布',     art: 43, effect: '転生時のゴールド',     steps: [1e4, 1e6, 1e8, 1e10, 1e12], cap: 5, sign: '+', unit: ' G', floor: 120 },
   { name: '前世の日記',       art: 44, effect: '転生時のスライム',     steps: [20, 40, 60, 80, 100], cap: 5, sign: 'Lv.', unit: '', floor: 170 },
   { name: '約束の手紙',       art: 45, effect: '転生時の仲間',         steps: [1, 2, 3, 4, 5], cap: 5, sign: '+', unit: '体', floor: 220 },
@@ -248,7 +248,6 @@ export function relicAmount(i: number, level: number, glow = -1) {
   const r = RELICS[i]
   if (!level) return 0
   if ('steps' in r) return r.steps[Math.min(level, r.cap) - 1]
-  if ('first' in r) return r.first + r.pct * (Math.min(level, r.cap) - 1)
   return r.pct * (r.cap ? Math.min(r.cap, level) : level) * (i === glow ? 2 : 1)
 }
 
