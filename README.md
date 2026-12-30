@@ -124,7 +124,7 @@ npm.cmd run check
 | `npm.cmd test` | 戦闘・成長・報酬・セーブなどの自動テスト |
 | `npm.cmd run balance` | 召喚や強化の頻度を変えて進行を比較 |
 | `npm.cmd run journey` | ゲーム本体と同じ計算で21回転生し、第1塔の2,000階の攻略とセーブ復元を検証 |
-| `npm.cmd run journey:long` | 26回転生して第6塔を登頂。全31種の出撃と相棒8種の同行、引き継ぎを検証 |
+| `npm.cmd run journey:long` | 26回転生して第6塔を登頂。全44種の出撃と相棒8種の同行、引き継ぎを検証 |
 | `npm.cmd run qa` | Chromiumでファイルを開いて操作、レイアウト、コンソール、外部通信、端末への負荷を検査。`npm.cmd run qa -- growth sizes` のように一部だけも可 |
 | `npm.cmd run qa:all` | Chromium、WebKit、Firefoxで検査。先に `npx.cmd playwright install webkit firefox` を実行 |
 | `npm.cmd run stress` | BGMの再生・消音、PCとスマホ（3倍解像度）の複数の階での負荷を計測 |

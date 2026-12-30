@@ -10,10 +10,10 @@ import { DAILY } from './goals.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  AWAY_BATTLE, CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, GUARANTEED_CHEST_EVERY, LEVEL_CAP, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
+  AWAY_BATTLE, CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, GUARANTEED_CHEST_EVERY, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
   REBIRTH_CHEST_CAP, REBIRTH_CHEST_FLOORS, REPEAT_CHEST_FLOOR_PCT, REPEAT_CHEST_FLOOR_STEP, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests,
   relicAmount, relicBonus, relicFloor, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, RELICS, SUMMIT, UNITS, WORLD_NAMES,
-  bondPower, canBefriend, canEvolve, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, maxDemons,
+  bondPower, canBefriend, canEvolve, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, levelCap, maxDemons,
   milestoneAt, movement, newLife, nextMilestone, pace, rebirthGems, recordName,
   relicStatText, shopOrder, spawnPeriod, spellFacts, stagePower, swings, timeText, unitName,
   unitPower, unitCost, world,
@@ -168,13 +168,13 @@ export class Dialogs {
         line('出現速度ボーナス', '+' + deploymentBonus(s, index) + '%')}
       ${index === 0 && s.relics[DEEP.twins] ? line('2体召喚（空き2枠以上）', relicAmount(DEEP.twins, s.relics[DEEP.twins]) + '%') : ''}
       ${line('移動速度', (movement(index) / travelFactor(s) / movement(3)).toFixed(2) + '倍')}
-      ${level && level < LEVEL_CAP ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
+      ${level && level < levelCap(index) ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
       ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
-      ${level < LEVEL_CAP ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
+      ${level < levelCap(index) ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
       ${s.met[index] && (s.gems || s.rebirths || stage) ? `<button class="raised secondary wide" id="to-evolve">${icon(GEM)}進化　${fmt(s.gems)}個</button>` : ''}
       <p id="buy-help" class="fine"></p>`)
     document.getElementById('to-evolve')?.addEventListener('click', () => this.evolve(index))
-    if (level < LEVEL_CAP) {
+    if (level < levelCap(index)) {
       el('single-buy').onclick = () => {
         if (this.hooks.game().train(index)) this.inspect(index)
         else el('buy-help').textContent = 'ゴールドが足りません。'

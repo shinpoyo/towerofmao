@@ -33,7 +33,11 @@ const heights = [
   20, 24, 20, 25, 24, 23, 24, 27, 22, 22, 22, 24, 30, 31, 31, 31,
   17, 15, 18, 17, 19, 18, 19, 24, 18, 16, 24, 25, 26, 25, 26, 27,
   17, 16, 16, 16, 17, 16, 16, 17, 30, 31, 31, 30, 30, 31, 31, 32,
+  28, 24, 26, 28, 28, 30, 26, 28, 28, 29, 30, 31, 33,
 ]
+// Those who fly, and the colours of the shots that are not blue.
+const FLYING = [2, 15, 16, 31, 33, 41, 70, 75]
+const SHOTS: Record<number, string> = { 0: '#cd6dff', 5: '#ff8048', 67: '#9dff5c', 68: '#ffe14d', 75: '#ff9cf0' }
 // Every stage of evolution brings a figure closer to the size of the largest ones, so small allies grow the most.
 const grown = (id: number, stage: number) => heights[id] + (38 - heights[id]) * 0.1 * Math.min(STAGES, stage)
 
@@ -385,7 +389,7 @@ export class Scene {
   private figure(id: number, x: number, y: number, height: number, bob: number,
                  { flash = 0, variant = 0, stage = 0, golden = false } = {}) {
     const c = this.ctx
-    const floating = id === 2 || id === 15 || id === 16 || id === 31 || id === 33 || id === 41
+    const floating = FLYING.includes(id)
     this.rect(Math.round(x - height * 0.44), Math.round(y - 1), Math.round(height * 0.88), 2, '#08071382')
     const lift = floating ? 5 + bob * 1.6 : bob
     const by = y - lift
@@ -570,7 +574,7 @@ export class Scene {
         if (swing && (isRanged(id) || (pos < goal - 0.26 && (id === 0 || id === 1)))) {
           const fx = this.snap(x + (xAt(goal) - x) * (1 - swing))
           const fy = this.snap(y - 13 - 7 * Math.sin(swing * Math.PI))
-          const shot = id === 1 ? SLIME_VARIANTS[u.variant].color : id === 5 ? '#ff8048' : id === 0 ? '#cd6dff' : '#58f4ff'
+          const shot = id === 1 ? SLIME_VARIANTS[u.variant].color : SHOTS[id] ?? '#58f4ff'
           this.rect(fx, fy, 6, 2, shot)
           this.rect(fx + 3, fy, 3, 1, '#fff6ed')
         }

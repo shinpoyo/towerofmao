@@ -1,8 +1,8 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
-  GOLDEN_GOLD, LEVEL_CAP, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
+  GOLDEN_GOLD, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
   blessingPower, bossMagicMult, bounty, canBefriend, canEvolve, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
-  frontierLife, garrisonRate, goldMultiplier, guaranteedChest, isRanged, maxDemons, movement, newLife, offlineReward, opponentLife, opponents, pace,
+  frontierLife, garrisonRate, goldMultiplier, guaranteedChest, isRanged, levelCap, maxDemons, movement, newLife, offlineReward, opponentLife, opponents, pace,
   pickSlimeVariant, quote, raiding, rebirthChests, rebirthGems, relicAmount, relicFloor,
   relicPower, repeatChestChance, skyTime, spawnPeriod, spellDuration, spellQuote, spellRest, stamina, swings,
   travelFactor, unitCost, unitPower, variantChance,
@@ -266,7 +266,7 @@ export class Game {
   private reinforce() {
     const s = this.s
     let budget = s.gold * 0.5
-    const costs = s.levels.map((level, i) => level < LEVEL_CAP ? unitCost(i, level, s) : Infinity)
+    const costs = s.levels.map((level, i) => level < levelCap(i) ? unitCost(i, level, s) : Infinity)
     // Manual buying remains useful: only half of the wallet is available to the quartermaster.
     for (;;) {
       let chosen = -1
@@ -285,7 +285,7 @@ export class Game {
       s.gold -= costs[chosen]
       budget -= costs[chosen]
       const level = ++s.levels[chosen]
-      costs[chosen] = level < LEVEL_CAP ? unitCost(chosen, level, s) : Infinity
+      costs[chosen] = level < levelCap(chosen) ? unitCost(chosen, level, s) : Infinity
     }
     this.refresh()
   }

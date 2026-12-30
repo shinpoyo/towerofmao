@@ -33,10 +33,29 @@ export const UNITS = [
   { name: '吸血伯爵',     sprite: 45, hire: 1e25,   baseCost: 1.2e24,  interval: 0.61, cycle: 4.8, swings: 8 },
   { name: '骨竜',         sprite: 46, hire: 1e29,   baseCost: 1.1e28,  interval: 1.24, cycle: 5.6, swings: 7 },
   { name: '魔神騎士',     sprite: 47, hire: 1e34,   baseCost: 1.2e33,  interval: 0.94, cycle: 5.5, swings: 8 },
+  { name: '一つ目巨人',   sprite: 64, hire: 1e39,   baseCost: 1.2e38,  interval: 1.32, cycle: 5.7, swings: 6 },
+  { name: '雪女',         sprite: 65, hire: 1e44,   baseCost: 1.2e43,  interval: 0.74, cycle: 5.0, swings: 7 },
+  { name: 'グリフォン',   sprite: 66, hire: 1e49,   baseCost: 1.2e48,  interval: 0.56, cycle: 4.6, swings: 8 },
+  { name: 'ヒドラ',       sprite: 67, hire: 1e54,   baseCost: 1.2e53,  interval: 0.88, cycle: 5.4, swings: 8 },
+  { name: '雷神',         sprite: 68, hire: 1e59,   baseCost: 1.2e58,  interval: 0.78, cycle: 5.0, swings: 7 },
+  { name: '鉄巨人',       sprite: 69, hire: 1e65,   baseCost: 1.2e64,  interval: 1.36, cycle: 5.9, swings: 6 },
+  { name: '空クジラ',     sprite: 70, hire: 7e71,   baseCost: 8.4e70,  interval: 1.18, cycle: 5.7, swings: 7 },
+  { name: '堕天使',       sprite: 71, hire: 2e79,   baseCost: 2.4e78,  interval: 0.62, cycle: 4.7, swings: 8 },
+  { name: '時計魔人',     sprite: 72, hire: 8e86,   baseCost: 9.6e85,  interval: 1.0,  cycle: 6.0, swings: 6 },
+  { name: '機械竜',       sprite: 73, hire: 7e96,   baseCost: 8.4e95,  interval: 0.92, cycle: 5.4, swings: 8 },
+  { name: '影の王',       sprite: 74, hire: 1e111,  baseCost: 1.2e110, interval: 0.66, cycle: 4.8, swings: 8 },
+  { name: '銀河竜',       sprite: 75, hire: 2e131,  baseCost: 2.4e130, interval: 1.12, cycle: 5.7, swings: 8 },
+  { name: '破壊神',       sprite: 76, hire: 2e157,  baseCost: 2.4e156, interval: 0.84, cycle: 5.2, swings: 9 },
 ] as const
 
 const ALLY_ORDER = [...UNITS.keys()].filter(i => i > 0).sort((a, b) => UNITS[a].hire - UNITS[b].hire || a - b)
 const ALLY_TIER = new Map(ALLY_ORDER.map((i, pos) => [i, pos]))
+// The high floors begin after the demonic knight. Prices explode there, so from him on every ally has its own step ahead of the one before.
+// Depending on how far two prices lie apart, the breakthroughs favour the older or the newer one. The steps even that out: for the same gold
+// everybody leads by about a seventh on average, as on the floors below.
+const KNIGHT = 31
+const HIGH_STEPS = [1.2, 1.2, 1.2, 1.2, 1.2, 1.48, 1.75, 1.69, 1.67, 1.36, 1.2, 1.84, 1.18]
+const HIGH_LEAD = HIGH_STEPS.map((_, k) => HIGH_STEPS.slice(0, k + 1).reduce((a, b) => a * b))
 
 export function shopOrder() {
   return [...UNITS.keys()].sort((a, b) => UNITS[a].hire - UNITS[b].hire || a - b)
@@ -93,7 +112,7 @@ export function unitName(s: Progress, i: number) {
 }
 
 export function isRanged(sprite: number) {
-  return [5, 6, 20, 23, 34, 36, 41, 44, 45, 46].includes(sprite)
+  return [5, 6, 20, 23, 34, 36, 41, 44, 45, 46, 65, 67, 68, 73, 75].includes(sprite)
 }
 
 // A familiar joins once, for gems, and stays through every rebirth. Only the one that the player takes along is active.
@@ -304,6 +323,10 @@ export const BOSS_BONUS_TIME = 30
 export const SUMMIT = 2000
 export const LEVEL_CAP = 3300
 export const CYCLE_COST = 1.16
+// The dearest allies stop earlier, before their prices leave the range of numbers.
+export function levelCap(i: number) {
+  return Math.min(LEVEL_CAP, Math.floor(Math.log(1e270 / UNITS[i].baseCost) / Math.log(CYCLE_COST)))
+}
 export const LEVEL_SPEED_PCT = 2
 export const LEVEL_SPEED_CAP = 60
 export const VARIANT_BASE_PCT = 1
@@ -427,8 +450,8 @@ function standardLife(floor: number, tower = 1) {
   // Late floors grow more slowly to keep the exponential gold economy viable.
   const growth = 1.26 ** Math.min(n, 150)
     * 1.237 ** Math.min(350, Math.max(0, n - 150))
-    * 1.229 ** Math.min(500, Math.max(0, n - 500))
-    * 1.225 ** Math.max(0, n - 1000)
+    * 1.2316 ** Math.min(500, Math.max(0, n - 500))
+    * 1.2272 ** Math.max(0, n - 1000)
   // Keep the first 100 floors intact. Past that point, encourage another run as income
   // falls behind HP. Ease off near the summit where the base curve already dominates.
   const depth = Math.max(0, floor - PRESTIGE_FLOOR)
@@ -632,8 +655,8 @@ export function spawnPeriod(s: Progress, i: number) {
 export function movement(i: number, variant = 0) {
   if (!i) return 0.89 * SLIME_VARIANTS[variant].moveMult
   const sprite = UNITS[i].sprite
-  if ([2, 17, 22, 33, 37, 45].includes(sprite)) return 0.65
-  if ([7, 19, 35, 39, 42, 43].includes(sprite)) return 0.43
+  if ([2, 17, 22, 33, 37, 45, 66, 71].includes(sprite)) return 0.65
+  if ([7, 19, 35, 39, 42, 43, 64, 69, 70, 72].includes(sprite)) return 0.43
   return 0.52
 }
 
@@ -668,14 +691,15 @@ function milestoneWave(level: number) {
 // The attack of an ally before any bonus. `times` tells how often today's price was paid for it.
 function allyPower(i: number, level: number, times = 1) {
   const unit = UNITS[i]
-  return powerEnvelope(invested(i, level) * times) * (1.036 ** (ALLY_TIER.get(i) ?? 0)) * ((unit.baseCost * times / 12) ** 0.024)
+  const peer = Math.min(i, KNIGHT), lead = HIGH_LEAD[i - KNIGHT - 1] ?? 1
+  return powerEnvelope(invested(i, level) * times) * (1.036 ** (ALLY_TIER.get(peer) ?? 0)) * ((UNITS[peer].baseCost * times / 12) ** 0.024) * lead
     * milestoneWave(level) / (unit.swings / unit.cycle)
 }
 
 // An ally that was hired at `times` today's price belongs to the first level that is as strong today.
 export function levelAfterCut(i: number, level: number, times: number) {
   const before = allyPower(i, level, times)
-  while (level < LEVEL_CAP && allyPower(i, level) < before) level++
+  while (level < levelCap(i) && allyPower(i, level) < before) level++
   return level
 }
 
@@ -736,7 +760,7 @@ function bulk(s: Progress, batch: number, limit: number, cost: (step: number) =>
 export function quote(s: Progress, i: number, batch: number) {
   const level = s.levels[i]
   // Recruiting and upgrading are distinct.
-  return bulk(s, batch, level ? LEVEL_CAP - level : 1, step => unitCost(i, level + step, s))
+  return bulk(s, batch, level ? levelCap(i) - level : 1, step => unitCost(i, level + step, s))
 }
 
 export function spellCost(s: Progress, i: number, level = s.magic[i]) {

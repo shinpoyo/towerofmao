@@ -3,8 +3,8 @@ import test from 'node:test'
 import { Game } from '../src/game.ts'
 import { RETURNING, guided, tasks } from '../src/goals.ts'
 import {
-  EVOLVE_COSTS, LATE_EVOLVE_STEP, LEVEL_CAP, STAGES, STAGE_CAP, STAGE_MULT, STONE_TO_GEMS, UNITS, bondPower, enemyLife, evolveCost,
-  formation, freshGame, isKnownUnit, rebirthGems, stagePower, unitCost, unitName, unitPower,
+  EVOLVE_COSTS, LATE_EVOLVE_STEP, STAGES, STAGE_CAP, STAGE_MULT, STONE_TO_GEMS, UNITS, bondPower, enemyLife, evolveCost,
+  formation, freshGame, isKnownUnit, levelCap, rebirthGems, stagePower, unitCost, unitName, unitPower,
 } from '../src/rules.ts'
 import { decode, encode, newOptions } from '../src/save.ts'
 
@@ -67,7 +67,7 @@ test('stages past the fifth scale quadratically in gems and add a tenth, staying
   assert.equal(evolveCost(g.s, 1), 0)
   g.s.relics.fill(250)
   g.s.blessings.fill(100)
-  for (const i of UNITS.keys()) assert.ok(Number.isFinite(unitPower(g.s, i, LEVEL_CAP)))
+  for (const i of UNITS.keys()) assert.ok(Number.isFinite(unitPower(g.s, i, levelCap(i))))
 })
 
 test('evolution reaches the slime through the bond of the army and gold income, but not the price of an ally', () => {
@@ -204,6 +204,23 @@ test('the last three allies became far cheaper, and whoever had one already keep
     assert.deepEqual({ ...kept, levels: 0 }, { ...s, levels: 0 })
     assert.deepEqual(kept.levels.with(i, level), s.levels, 'nobody else changes')
     assert.deepEqual(restored(kept), kept, 'and it happens once')
+  }
+})
+
+test('games from before the allies of the high floors get room for them, and nothing else changes', () => {
+  const s = progress(421, { gold: 1e38, gems: 77, rebirths: 9, autoTrain: true })
+  UNITS.forEach((_, i) => { if (i < 32) [s.levels[i], s.met[i], s.evolved[i], s.sent[i]] = [90 - i, 1, i % 4, 10 * i] })
+  const old = JSON.parse(encode(s, newOptions(), 1234))
+  for (const key of ['levels', 'met', 'evolved', 'sent']) old.s[key].length = 32
+  const kept = decode(JSON.stringify(old)).s
+  assert.deepEqual(kept, s)
+  assert.equal(isKnownUnit(kept, 32), true, 'the next ally comes into sight')
+  assert.equal(isKnownUnit(kept, 33), false)
+  assert.deepEqual(restored(kept), kept)
+  for (const key of ['levels', 'met', 'evolved']) {
+    const odd = structuredClone(old)
+    odd.s[key].length = 31
+    assert.equal(decode(JSON.stringify(odd)), null, key)
   }
 })
 

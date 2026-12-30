@@ -1,7 +1,7 @@
 import {
-  CONTRACT_CAP, COOLDOWN, DURATION, FAMILIARS, FOES, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS,
+  CONTRACT_CAP, COOLDOWN, DURATION, FAMILIARS, FOES, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS,
   SLIME_VARIANTS, STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, cleared, enemyLife, formation, freshGame, frontierLife,
-  levelAfterCut, opponentLife, opponents, provenVictims, skyTime,
+  levelAfterCut, levelCap, opponentLife, opponents, provenVictims, skyTime,
 } from './rules.ts'
 import type { Daily, Progress } from './rules.ts'
 import { CHAPTERS } from './book.ts'
@@ -68,7 +68,10 @@ function addRecords(s: Progress) {
   s.gilded = s.skies = 0
 }
 
-// The last three allies used to cost this many times as much. An ally fights with the gold that went into it, so whoever
+// How many allies there were before those of the high floors joined at the end of every list.
+const OLD_ROSTER = 32
+
+// Three of them used to cost this many times as much. An ally fights with the gold that went into it, so whoever
 // had already hired one gets enough levels to keep its strength.
 const PRICE_CUTS = [[29, 350], [30, 7.64e4], [31, 2.84e6]] as const
 
@@ -149,13 +152,16 @@ export function decode(raw: string | null): Snapshot | null {
     } else if (Array.isArray(s.magic) && s.magic.length === 6) {
       s.magic = [...s.magic, ...Array(MAGIC.length - s.magic.length).fill(0)]
     }
+    for (const key of ['levels', 'met', 'evolved', 'sent']) {
+      if (Array.isArray(s[key]) && s[key].length === OLD_ROSTER) s[key] = [...s[key], ...Array(UNITS.length - OLD_ROSTER).fill(0)]
+    }
     if (!vector(s.magic, MAGIC.map(m => m.cap))) return null
     if (!valid(s.tower, Math.min(s.rebirths + 1, Math.floor(Number.MAX_SAFE_INTEGER / SUMMIT)), true, 1)) return null
     if (s.pals === undefined) s.pals = PAL_STARS.map(stars => Number(legacyStars >= stars))
     if (!vector(s.pals, FAMILIARS.map(() => 1)) || !valid(s.familiar, FAMILIARS.length - 1, true, -1)) return null
     if (s.familiar < 0 ? s.pals.includes(1) : !s.pals[s.familiar]) return null
     if (!valid(s.best, SUMMIT * s.tower, true, SUMMIT * (s.tower - 1) + cleared(s))) return null
-    if (!vector(s.levels, UNITS.map(() => LEVEL_CAP)) || !s.levels[0] || !s.levels[1]) return null
+    if (!vector(s.levels, UNITS.map((_, i) => levelCap(i))) || !s.levels[0] || !s.levels[1]) return null
     if (data.prices !== PRICES) for (const [i, times] of PRICE_CUTS) if (s.levels[i]) s.levels[i] = levelAfterCut(i, s.levels[i], times)
     if (s.evolved === undefined) {
       addEvolution(s, legacyStars)

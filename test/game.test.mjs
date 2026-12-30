@@ -4,7 +4,7 @@ import { Game } from '../src/game.ts'
 import {
   BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS,
   SLIME_VARIANTS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty, cleared, costDiscount, critChance, enemyLife, fmt,
-  formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, magicStep, maxDemons, nextHireable, nextRank,
+  formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, levelCap, magicStep, maxDemons, nextHireable, nextRank,
   pace, quote, rankProgress, rebirthGems, relicStatText, shopOrder, spawnPeriod, spellCost, spellDuration, spellFacts, spellPower, spellQuote, swings,
   unitCost, unitPower, variantChance,
 } from '../src/rules.ts'
@@ -89,7 +89,7 @@ test('idle ally kills, earns gold and climbs with no more input', () => {
 
 test('bulk orders use the same rounded total as single orders and MAX never overdrafts', () => {
   for (let i = 0; i < UNITS.length; i++) {
-    const g = at(30, { gold: 1e60, rebirths: 14, stars: 5000, familiar: 0 })
+    const g = at(30, { gold: Math.max(1e60, UNITS[i].hire * 1e9), rebirths: 14, stars: 5000, familiar: 0 })
     if (i >= 2) {
       assert.equal(g.train(i, Infinity), true)
       assert.equal(g.s.levels[i], 1)
@@ -186,13 +186,37 @@ test('newer allies push forward at equal evolution while breakthroughs still let
 })
 
 test('the last allies are walls that rise one after the other, but never too far ahead of the one before', () => {
-  const paid = shopOrder().filter(i => UNITS[i].hire)
-  const steps = paid.slice(1).map((i, k) => UNITS[i].hire / UNITS[paid[k]].hire)
+  const paid = shopOrder().filter(i => UNITS[i].hire), count = paid.indexOf(29)
   // Rewards grow by about a fifth per floor, so this is how many floors of income lie between two prices.
-  const floors = steps.map(step => Math.log(step) / Math.log(bounty(2) / bounty(1)))
-  floors.forEach((n, k) => assert.ok(n > 0 && n < 65, `${UNITS[paid[k + 1]].name} is ${n} floors away`))
-  const [count, dragon, knight] = floors.slice(-3)
-  assert.ok(35 < count && count < dragon && dragon < knight)
+  const floors = paid.slice(1).map((i, k) => Math.log(UNITS[i].hire / UNITS[paid[k]].hire) / Math.log(bounty(2) / bounty(1)))
+  floors.forEach((n, k) => {
+    const least = k < count ? 0 : floors[k - 1] * 0.97, most = k < count ? 50 : floors[k - 1] * 1.6
+    assert.ok(n > least && n < most, `${UNITS[paid[k + 1]].name} is ${n} floors away`)
+  })
+  assert.ok(floors[count - 1] > 35)
+  assert.ok(UNITS[paid.at(-1)].hire < 100 * bounty(1900), 'the last one can be hired well below the top')
+})
+
+test('for the same gold an ally of the high floors beats the one before it: at once, and on average for long after', () => {
+  const s = freshGame(42)
+  // The gold that went into an ally by each level, and what it does per second.
+  const career = i => {
+    let gold = unitCost(i, 0, s)
+    return Array.from({ length: 600 }, (_, k) => {
+      s.levels[i] = k + 1
+      const step = [gold, unitPower(s, i, k + 1, false) * swings(s, i) / spawnPeriod(s, i)]
+      gold += unitCost(i, k + 1, s)
+      return step
+    })
+  }
+  const allies = shopOrder().slice(shopOrder().indexOf(15)), careers = allies.map(career)
+  const worth = (steps, gold) => steps.findLast(step => step[0] <= gold)[1]
+  allies.slice(1).forEach((i, k) => {
+    const lead = times => worth(careers[k + 1], UNITS[i].hire * times) / worth(careers[k], UNITS[i].hire * times)
+    assert.ok(lead(1) > 1.5, `${UNITS[i].name} starts at ${lead(1)}`)
+    const mean = Math.exp(Array.from({ length: 200 }, (_, n) => Math.log(lead(1000 ** (n / 200)))).reduce((a, b) => a + b) / 200)
+    assert.ok(mean > 1.1 && mean < 1.5, `${UNITS[i].name} leads by ${mean}`)
+  })
 })
 
 test('only hired units and the single next hireable ally are revealed; others stay hidden silhouettes', () => {
@@ -658,7 +682,7 @@ test('every floor and level has finite costs, rewards and display strings', () =
   }
   for (const i of UNITS.keys()) {
     let previous = 0
-    for (let level = 1; level <= LEVEL_CAP; level++) {
+    for (let level = 1; level <= levelCap(i); level++) {
       assert.ok(Number.isFinite(unitCost(i, level)))
       const power = unitPower(s, i, level)
       assert.ok(Number.isFinite(power) && power > previous, `${UNITS[i].name} Lv.${level} must increase attack`)

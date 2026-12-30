@@ -45,19 +45,20 @@ test('the 100th boss must fall before an optional rebirth, and rebirth itself gr
   assert.deepEqual(save(g.s), g.s)
 })
 
-test('31 distinct automatic allies are all hireable with gold and sorted by cost, not by save slot', () => {
-  assert.equal(UNITS.length - 1, 31)
+test('44 distinct automatic allies are all hireable with gold and sorted by cost, not by save slot', () => {
+  assert.equal(UNITS.length - 1, 44)
   assert.equal(FAMILIARS.length, 8)
-  assert.equal(new Set([...UNITS,...FAMILIARS].map(u => u.sprite)).size, 40)
+  assert.equal(new Set([...UNITS,...FAMILIARS].map(u => u.sprite)).size, 53)
   const ordered = shopOrder()
   assert.deepEqual(ordered.slice(0,4), [0,1,2,20])
   assert.equal(new Set(ordered).size, UNITS.length)
   const prices = ordered.map(i => UNITS[i].hire)
   assert.deepEqual(prices, [...prices].sort((a,b) => a-b))
-  const g = new Game(repeated(1001, { autoTrain: true, gold: 1e55 }))
-  assert.ok(g.train(21))
-  assert.ok(g.train(31))
-  assert.ok(quote(g.s, 31, Infinity).amount > 0)
+  const g = new Game(repeated(1901, { autoTrain: true, gold: 1e165 }))
+  for (const i of [21, 31, 44]) {
+    assert.ok(g.train(i))
+    assert.ok(quote(g.s, i, Infinity).amount > 0)
+  }
   assert.deepEqual(save(g.s), g.s)
 })
 

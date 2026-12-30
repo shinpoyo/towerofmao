@@ -1,7 +1,7 @@
 import {
-  BATCHES, BLESSINGS, FAMILIARS, LEVEL_CAP, MAGIC, MAGIC_ORDER, PAL_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
+  BATCHES, BLESSINGS, FAMILIARS, MAGIC, MAGIC_ORDER, PAL_ORDER, PRESTIGE_FLOOR, RELICS, STAGES, STAGE_COLORS, UNITS,
   batchName, blessingAmount, canBefriend, canEvolve, contractQuote, crossedMilestones, fmt,
-  isKnownUnit, magicStep, milestoneAt, newLife, nextHireable, nextMilestone, quote, rankProgress,
+  isKnownUnit, levelCap, magicStep, milestoneAt, newLife, nextHireable, nextMilestone, quote, rankProgress,
   rebirthGems, rebirthChests, relicFloor, relicStatText, shopOrder, spawnPeriod,
   spellCost, spellFacts, spellQuote, unitName, unitPower,
 } from './rules.ts'
@@ -668,7 +668,7 @@ export class Menu {
       set(row.querySelector('.detail')!, 'title', stats + bonus)
       set(row.querySelector('.detail')!, 'aria-label', `${unitName(s, i)} Lv.${current}　${stats}${bonus}　詳細`)
       const verb = hire ? '雇用'
-        : current === LEVEL_CAP ? 'MAX'
+        : current >= levelCap(i) ? 'MAX'
         : amount === 1 && breakNext ? `突破 ×${breakNext.powerMult}`
         : amount > 1 && crossed.length ? `突破 +${amount}`
         : amount > 1 ? `強化 +${amount}` : '強化'
