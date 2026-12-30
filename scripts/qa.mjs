@@ -1555,13 +1555,13 @@ async function celebrations(browser,tag,touch) {
     await seed(page,gifted)
     await press('#tab-3')
     await press('[data-reset]')
-    assert.match(await page.innerText('#dialog-body'),/1階から1億 G、仲間\+13体、スライムLv\.60で再出発/)
+    assert.match(await page.innerText('#dialog-body'),/1階から1億 G、仲間\+3体、スライムLv\.60で再出発/)
     await capture(page,name+'gifts-ahead')
     await press('#accept')
-    assert.deepEqual(await page.locator('.run-gifts b').allTextContents(),['+1億 G','+13体','Lv.60'])
+    assert.deepEqual(await page.locator('.run-gifts b').allTextContents(),['+1億 G','+3体','Lv.60'])
     await capture(page,name+'gifts')
     const born = (await stored(page)).s
-    assert.deepEqual([born.levels[0],born.levels.filter(Boolean).length],[60,15])
+    assert.deepEqual([born.levels[0],born.levels.filter(Boolean).length],[60,5])
     assert.ok(born.gold >= 1e8)
 
     await seed(page,fixture,-5,{...newOptions(),motion:false,sound:false})

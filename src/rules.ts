@@ -232,7 +232,7 @@ export const RELICS = [
   { name: '永劫の灯火',       art: 41, effect: '魔法の持続時間',       pct: 8, first: 28, cap: 10, sign: '+', floor: 350 },
   { name: '旅立ちの財布',     art: 43, effect: '転生時のゴールド',     steps: [1e4, 1e6, 1e8, 1e10, 1e12], cap: 5, sign: '+', unit: ' G', floor: 120 },
   { name: '前世の日記',       art: 44, effect: '転生時のスライム',     steps: [20, 40, 60, 80, 100], cap: 5, sign: 'Lv.', unit: '', floor: 170 },
-  { name: '約束の手紙',       art: 45, effect: '転生時の仲間',         steps: [5, 9, 13, 17, 21], cap: 5, sign: '+', unit: '体', floor: 220 },
+  { name: '約束の手紙',       art: 45, effect: '転生時の仲間',         steps: [1, 2, 3, 4, 5], cap: 5, sign: '+', unit: '体', floor: 220 },
 ] as const
 
 export const SPEED_RELIC_CAP = RELICS[4].cap

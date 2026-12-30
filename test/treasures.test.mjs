@@ -105,8 +105,8 @@ test('three relics prepare the next life: gold, a trained slime and the cheapest
   const hired = g => shopOrder().filter(i=>g.s.levels[i]).slice(2)
   const plain = born(0,0,0)
   assert.deepEqual([plain.s.gold,plain.s.levels[0],hired(plain)],[startingGold(1),1,[]])
-  assert.deepEqual([DEEP.purse,DEEP.diary,DEEP.letter].map(i=>relicStatText(i,1)),['転生時のゴールド +1万 G','転生時のスライム Lv.20','転生時の仲間 +5体'])
-  for (const [level,gold,slime,allies] of [[1,1e4,20,5],[3,1e8,60,13],[5,1e12,100,21]]) {
+  assert.deepEqual([DEEP.purse,DEEP.diary,DEEP.letter].map(i=>relicStatText(i,1)),['転生時のゴールド +1万 G','転生時のスライム Lv.20','転生時の仲間 +1体'])
+  for (const [level,gold,slime,allies] of [[1,1e4,20,1],[3,1e8,60,3],[5,1e12,100,5]]) {
     const g = born(level,level,level)
     assert.equal(g.s.gold,startingGold(1)+gold)
     assert.equal(g.s.levels[0],slime)
@@ -124,7 +124,7 @@ test('three relics prepare the next life: gold, a trained slime and the cheapest
   again.s.news=[]
   Object.assign(again.s,{floor:101,reached:101,hp:enemyLife(101)})
   assert.ok(again.rebirth())
-  assert.deepEqual([again.s.gold,again.s.levels[0],hired(again).length,again.s.news],[startingGold(2)+1e4,20,5,[]])
+  assert.deepEqual([again.s.gold,again.s.levels[0],hired(again).length,again.s.news],[startingGold(2)+1e4,20,1,[]])
 })
 
 test('replay speed affects regroup and walking only on previously beaten floors of this tower', () => {
