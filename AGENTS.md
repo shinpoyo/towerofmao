@@ -4,7 +4,7 @@
 - 転生を繰り返して塔を登るドット絵の放置RPG（ブラウザゲーム）
 - 公開先は https://shinpoyo.com/towerofmao/ 、紹介ページは https://shinpoyo.com/works/towerofmao/
 - ゲームの id は `towerofmao`、セーブキーは `mao.tower.progress.v1`（既存セーブ保護のため変更しない）
-- `main` に入ると `.github/workflows/deliver.yml` がテスト → 書き出し → `shinpoyo/shinpoyo.github.io` の `towerofmao/` へ自動配達する（鍵：`SITE_DEPLOY_KEY`／サイト側 Deploy key `towerofmao-delivery`）
+- `main` に入ると `.github/workflows/deliver.yml` が型チェックとテスト → 書き出し → `shinpoyo/shinpoyo.github.io` の `towerofmao/` へ自動配達する（鍵：`SITE_DEPLOY_KEY`／サイト側 Deploy key `towerofmao-delivery`）
 
 ## コマンド
 - `npm run dev`：ローカル起動

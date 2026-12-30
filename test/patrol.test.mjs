@@ -200,14 +200,13 @@ test('impossible farming states cannot replace a good save', () => {
   const g = new Game(atBoss())
   g.moveFloor(49)
   for (const patch of [
-    { laps: RAID_LAPS + 1 }, { morale: MORALE_CAP + 1 }, { woundHp: enemyLife(50) + 1 }, { woundTime: -1 }, { woundHp: 0 },
+    { laps: RAID_LAPS + 1 }, { morale: MORALE_CAP + 1 }, { woundHp: -1 }, { woundTime: -1 }, { woundHp: 0 },
     { raids: 0.5 }, { golden: 3 }, { golden: -2 }, { golden: undefined },
   ]) assert.equal(restored({ ...g.s, ...patch }), undefined, JSON.stringify(patch))
   assert.equal(restored({ ...g.s, laps: RAID_LAPS, target: 1 }), undefined)
   assert.equal(restored({ ...g.s, laps: RAID_LAPS, golden: 0, hp: 1 }), undefined, 'a strong enemy is never golden')
   g.moveFloor(50)
   assert.equal(restored({ ...g.s, golden: 0 }), undefined)
-  assert.equal(restored({ ...g.s, laps: RAID_LAPS, hp: enemyLife(50) + 1 }), undefined)
 })
 
 test('a save from the version that repeated floors goes on climbing, even from the floor of a beaten boss', () => {

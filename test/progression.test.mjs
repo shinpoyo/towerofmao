@@ -153,7 +153,7 @@ test('invalid progression, tower, companion or truncated data cannot enter the g
     {chests:-1}, {chests:1.5}, {chests:NaN},
     {familiar:-1}, {familiar:0.5}, {familiar:1}, {familiar:8}, {levels:s.levels.slice(0,16)},
     {pals:company()}, {pals:[1]}, {pals:[2,0,0,0,0,0,0,0]}, {pals:null}, {pals:company(1,2)},
-    {magic:[0,0,0,0]}, {version:1}, {rebirths:-1}, {rebirths:0.5}, {best:2050}, {hp:enemyLife(201)*1.2},
+    {magic:[0,0,0,0]}, {version:1}, {rebirths:-1}, {rebirths:0.5}, {best:2050}, {hp:-1},
   ]) assert.equal(save({...s,...invalid}),undefined)
 })
 

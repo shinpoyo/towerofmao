@@ -24,6 +24,7 @@ export class Sound {
   private stopShake?: () => void
   private stopRebirth?: () => void
   private unlocked = false
+  private resting = false
 
   constructor(options: Options) {
     this.options = options
@@ -34,13 +35,23 @@ export class Sound {
     this.sync()
   }
 
+  // Nothing is heard while the game rests.
+  rest(resting: boolean) {
+    this.resting = resting
+    this.sync()
+  }
+
+  private get silent() {
+    return this.resting || document.hidden
+  }
+
   sync() {
     const { sound, music } = this.options
-    if (!sound || document.hidden) {
+    if (!sound || this.silent) {
       this.stopShake?.()
       this.cancelRebirth()
     }
-    const audible = this.unlocked && !document.hidden && (sound || music)
+    const audible = this.unlocked && !this.silent && (sound || music)
     if (audible && typeof AudioContext !== 'undefined') this.context ??= new AudioContext()
     const ctx = this.context
     if (!ctx) return
@@ -75,7 +86,7 @@ export class Sound {
   }
 
   private get effectsContext() {
-    return this.options.sound && this.context?.state === 'running' && !document.hidden ? this.context : undefined
+    return this.options.sound && this.context?.state === 'running' && !this.silent ? this.context : undefined
   }
 
   private effect(...tone: Tone) {

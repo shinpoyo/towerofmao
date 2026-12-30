@@ -10,6 +10,11 @@ import { TROPHIES } from './trophies.ts'
 
 export const SAVE_ID = 'mao.tower.progress.v1'
 const PREVIOUS = SAVE_ID + '.previous'
+// The same record once more, under a name that the versions up to the end of 2026 do not know. A tab that still runs one of
+// them can write over the record itself, but not over this.
+export const SAVE_COPY = SAVE_ID + '.copy'
+// A record that this version cannot read. A later one may.
+const KEPT = SAVE_ID + '.kept'
 // Which rules the levels in a save were bought under: 2 brought cheaper late allies, 3 a breakthrough every 50 levels.
 const PRICES = 3
 
@@ -28,6 +33,14 @@ export interface Snapshot {
   saved: number
 }
 
+export interface Found {
+  snap: Snapshot | null
+  // A record that nobody can read here although it has come further than the one above.
+  lost: string | null
+  // Whether another window has written since this one last read or wrote.
+  moved: boolean
+}
+
 export function newOptions(reduce = false): Options {
   return { sound: true, music: false, motion: !reduce, damage: true, panel: true }
 }
@@ -44,6 +57,11 @@ function valid(value: unknown, max: number, integer = true, min = 0): value is n
 function vector(value: unknown, limits: readonly number[], integer = true): value is number[] {
   return Array.isArray(value) && value.length === limits.length
     && limits.every((limit, i) => valid(value[i], limit, integer))
+}
+
+// What passes by itself is brought back into range. No save is worth losing over a spell that would last a little too long.
+function trimmed(value: unknown, limits: readonly number[]) {
+  return vector(value, limits.map(() => 1e12), false) ? value.map((v, i) => Math.min(v, limits[i])) : null
 }
 
 // Saves from before evolution receive gems in place of the stones their past rebirths would have brought,
@@ -104,7 +122,7 @@ function validClimb(s: Progress) {
   if (s.target >= n || !valid(s.golden, n > 1 ? n - 1 : -1, true, -1)) return false
   if (!valid(s.woundHp, 1e300, false) || !valid(s.woundTime, 1e12, false)) return false
   if (!s.woundHp) return !s.woundTime
-  return s.floor < s.reached && s.reached % 10 === 0 && s.woundHp <= frontierLife(s)
+  return s.floor < s.reached && s.reached % 10 === 0
 }
 
 // The same checks apply to user-selected files and local copies. Never merge unknown fields.
@@ -114,6 +132,8 @@ export function decode(raw: string | null): Snapshot | null {
     const data = JSON.parse(raw)
     const s = data.s
     if (!s || (s.version !== 1 && s.version !== 2) || !valid(data.saved, Number.MAX_SAFE_INTEGER)) return null
+    // The levels in a save of a later version follow rules that are not known here.
+    if (data.prices > PRICES) return null
     if (typeof s.summit !== 'boolean' || typeof s.started !== 'boolean') return null
     if (!valid(s.floor, SUMMIT, true, 1) || !valid(s.target, formation(s.floor).length - 1)) return null
     if (s.reached === undefined) s.reached = s.floor
@@ -138,7 +158,9 @@ export function decode(raw: string | null): Snapshot | null {
     // Earlier versions cast spells for up to four times their plain duration.
     const lasts = DURATION.map((d, i) => Math.max(d * 4, spellDuration(s, i)))
     const rests = COOLDOWN.map((c, i) => Math.max(c * 2, spellDuration(s, i) + spellRest(s, i)))
-    if (!vector(s.active, lasts, false) || !vector(s.cooldown, rests, false)) return null
+    s.active = trimmed(s.active, lasts)
+    s.cooldown = trimmed(s.cooldown, rests)
+    if (!s.active || !s.cooldown) return null
     const minimumStars = s.rebirths * (PRESTIGE_FLOOR / 5)
     let legacyStars = valid(s.stars, s.rebirths ? Number.MAX_SAFE_INTEGER : 0, true, minimumStars) ? s.stars : minimumStars
     if (s.version === 1) {
@@ -187,7 +209,9 @@ export function decode(raw: string | null): Snapshot | null {
     if (!vector(s.slain, endless(FOES)) || !vector(s.called, endless(SLIME_VARIANTS)) || !vector(s.sent, endless(UNITS))) return null
     if (!valid(s.gilded, Number.MAX_SAFE_INTEGER) || !valid(s.skies, Number.MAX_SAFE_INTEGER)) return null
     tidyRecords(s)
-    if (!valid(s.hp, opponentLife(s), false, s.summit ? 0 : Number.MIN_VALUE)) return null
+    if (!valid(s.hp, 1e300, false, s.summit ? 0 : Number.MIN_VALUE)) return null
+    s.hp = Math.min(s.hp, opponentLife(s))
+    s.woundHp = Math.min(s.woundHp, frontierLife(s))
     const state = freshGame()
     for (const key of Object.keys(state)) Object.assign(state, { [key]: s[key] })
     const options = newOptions()
@@ -200,12 +224,56 @@ export function decode(raw: string | null): Snapshot | null {
   }
 }
 
-export function readSave(storage: Storage) {
-  return decode(storage.getItem(SAVE_ID)) ?? decode(storage.getItem(PREVIOUS))
+// How long a record has been played, in seconds. This much can be told even of one that cannot be read.
+function played(raw: string) {
+  try {
+    const { seconds } = JSON.parse(raw).s
+    return valid(seconds, 1e12, false) ? seconds : 0
+  } catch {
+    return -1
+  }
 }
 
-export function writeSave(storage: Storage, raw: string) {
-  const previous = storage.getItem(SAVE_ID)
-  if (previous && decode(previous)) storage.setItem(PREVIOUS, previous)
-  storage.setItem(SAVE_ID, raw)
+// The records in this browser. Several windows may have the game open, and not all of them run the same version of it.
+export class Saves {
+  private open: () => Storage
+  // What this window last read or wrote.
+  private known: string | null = null
+
+  constructor(open: () => Storage) {
+    this.open = open
+  }
+
+  // Finds the record that has been played for the longest time, whichever version has written it.
+  load(): Found {
+    const storage = this.open()
+    const [main, copy, kept, previous] = [SAVE_ID, SAVE_COPY, KEPT, PREVIOUS].map(id => storage.getItem(id))
+    const moved = copy !== null && copy !== this.known
+    this.known = copy
+    let snap: Snapshot | null = null
+    for (const found of [main, copy, kept].map(decode)) {
+      if (found && (!snap || found.s.seconds > snap.s.seconds)) snap = found
+    }
+    snap ??= decode(previous)
+    const reach = snap ? snap.s.seconds : -Infinity
+    return { snap, lost: [main, copy].find(raw => raw && !decode(raw) && played(raw) > reach) ?? null, moved }
+  }
+
+  // Writes nothing and returns false once another window has gone on with the game.
+  write(raw: string) {
+    const storage = this.open(), main = storage.getItem(SAVE_ID), copy = storage.getItem(SAVE_COPY)
+    if (copy !== null && copy !== this.known) return false
+    let kept = storage.getItem(KEPT)
+    for (const old of new Set([main, copy])) {
+      if (!old) continue
+      if (decode(old)) storage.setItem(PREVIOUS, old)
+      else if (!kept || played(old) > played(kept)) storage.setItem(KEPT, kept = old)
+    }
+    storage.setItem(SAVE_ID, raw)
+    storage.setItem(SAVE_COPY, raw)
+    this.known = raw
+    // One that can be read after all has had its chance when the game was loaded.
+    if (kept && decode(kept)) storage.removeItem(KEPT)
+    return true
+  }
 }

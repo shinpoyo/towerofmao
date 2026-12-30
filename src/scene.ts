@@ -19,6 +19,8 @@ const PILLARS = 228
 const LAWN = 12
 // The plate with the health of a boss: its place on the ledge, and where in it the bar begins and how long it is.
 const GAUGE = { x: 83, w: 145, from: 21, bar: 100 }
+// Where the chest of a boss floor stands.
+const CHEST_X = 201
 // Length of the health bar below each enemy of a squad, by the size of the squad.
 const SLOT = [0, 0, 40, 30]
 // Seconds between two totals of damage, and between two flashes, on an enemy under constant attack.
@@ -288,10 +290,9 @@ export class Scene {
     }
     if (event.type === 'floor') {
       if (event.chest) {
-        const cx = event.floor % 10 === 0 ? 201 : 212
-        this.scatter(event.floor, cx, WALK - 8, treasure, 18)
-        this.emit('chest', event.floor, cx, WALK, 0, -28, 1.05, '#ffe47a', 14)
-        this.emit('reward', event.floor, cx - 14, WALK - 30, 0, -14, 1.15, '#ffe97d', 10, event.double ? '宝箱 ×2！' : '宝箱 GET!')
+        this.scatter(event.floor, CHEST_X, WALK - 8, treasure, 18)
+        this.emit('chest', event.floor, CHEST_X, WALK, 0, -28, 1.05, '#ffe47a', 14)
+        this.emit('reward', event.floor, CHEST_X - 14, WALK - 30, 0, -14, 1.15, '#ffe97d', 10, event.double ? '宝箱 ×2！' : '宝箱 GET!')
         this.shake = Math.max(this.shake, 0.14)
       }
       if (event.gems) this.shake = 0.25
@@ -343,8 +344,8 @@ export class Scene {
     const board = this.ctx
     this.ctx = image.getContext('2d')!
     this.ctx.scale(this.unit, this.unit)
-    paint()
-    this.ctx = board
+    try { paint() }
+    finally { this.ctx = board }
     this.prints.set(key, image)
     return image
   }
@@ -515,7 +516,7 @@ export class Scene {
     if (active && !boss) this.slots(ids.length, s.target, s.hp / opponentLife(s))
     else if (active) this.gauge(strong ? '強敵' : 'BOSS', s.hp / opponentLife(s), true)
     else if (floor === s.reached && s.woundHp) this.gauge('BOSS', s.woundHp / frontierLife(s), false)
-    if (floor >= s.reached && guaranteedChest(s, floor)) this.sprite(this.art.items[2], 201, WALK, 12)
+    if (floor >= s.reached && guaranteedChest(s, floor)) this.sprite(this.art.items[2], CHEST_X, WALK, 12)
     if (strong && !active) this.text('強敵', 131, 9, 9, '#ff9682')
     if (!active || strong) return
     if (boss) {
@@ -873,6 +874,15 @@ export class Scene {
   }
 
   draw(dt: number) {
+    try { this.paint(dt) }
+    catch (error) {
+      // A picture that breaks off must not leave its clip, its tint or its place to the next one.
+      this.resize(this.cover)
+      throw error
+    }
+  }
+
+  private paint(dt: number) {
     this.time += dt
     const { ctx: c, unit } = this
     const s = this.getGame().s

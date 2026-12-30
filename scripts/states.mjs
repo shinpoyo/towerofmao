@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mkdir } from 'node:fs/promises'
 import { FAMILIARS, freshGame, enemyLife } from '../src/rules.ts'
-import { encode, newOptions, SAVE_ID } from '../src/save.ts'
+import { encode, newOptions, SAVE_COPY, SAVE_ID } from '../src/save.ts'
 import { play } from './balance.mjs'
 const root=pathToFileURL(resolve('index.html')).href
 const browser=await chromium.launch()
@@ -48,7 +48,7 @@ try {
       s.relics.fill(10)
     }
     const frame=encode(s,{...newOptions(),sound:false},Date.now())
-    await page.addInitScript(({id,frame})=>localStorage.setItem(id,frame),{id:SAVE_ID,frame})
+    await page.addInitScript(({ids,frame})=>ids.forEach(id=>localStorage.setItem(id,frame)),{ids:[SAVE_ID,SAVE_COPY],frame})
     await page.reload()
     await page.waitForSelector('#tab-0')
     await page.waitForSelector('.row')

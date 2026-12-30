@@ -9,8 +9,8 @@ import {
 import type { Progress } from './rules.ts'
 import { guided, tasks } from './goals.ts'
 import type { Place } from './goals.ts'
-import { encode, newOptions, readSave, writeSave } from './save.ts'
-import type { Snapshot } from './save.ts'
+import { SAVE_COPY, Saves, encode, newOptions } from './save.ts'
+import type { Found, Snapshot } from './save.ts'
 import { Sound } from './audio.ts'
 import { Scene } from './scene.ts'
 import type { Cover } from './scene.ts'
@@ -45,13 +45,15 @@ async function boot() {
   const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')!
   favicon.href = art.items[8].toDataURL()
 
+  const saves = new Saves(() => localStorage)
   let storageReady = true
   let savedAt = 0
-  // How far the game had come at the last save of this window.
-  let lastSaved = 0
   let uiClock = 0
-  // Nothing moves while the game is out of sight.
+  // Nothing moves and nothing is saved while the game is out of sight, or until the player has answered a question that
+  // cannot wait.
   let gone = false
+  // A later version of the game has written here. All that is left for this page is to make room for it.
+  let outdated = false
   const absence = new Absence()
   let noticeTimer = 0
   let toastTimer = 0
@@ -96,17 +98,19 @@ async function boot() {
   const summon = el('summon')
   const tower = el<HTMLCanvasElement>('tower')
 
-  function read() {
-    try { return readSave(localStorage) }
-    catch { storageReady = false; return null }
+  function read(): Found {
+    try { return saves.load() }
+    catch { storageReady = false; return { snap: null, lost: null, moved: false } }
   }
-  const snap = read()
+  const { snap, lost } = read()
   const options = snap?.options ?? newOptions(matchMedia('(prefers-reduced-motion: reduce)').matches)
   let game = new Game(snap?.s)
   const sound = new Sound(options)
   const scene = new Scene(tower, () => game, art, options)
   const sheet = new Dialogs(options, art, {
-    game: () => game, beforeOpen: () => { release(); hint.close() }, toast, syncOptions, load: restore,
+    game: () => game, beforeOpen: () => { release(); hint.close() }, closed: resume, toast, syncOptions,
+    // The file takes the place of whatever is there, even if another window has written it just now.
+    load: file => { read(); restore(file) },
     reincarnate: () => game.rebirth(), canSave: () => storageReady,
     chestOpened: () => { save(); renderHud() },
     chestShake: duration => sound.chestShake(duration),
@@ -172,6 +176,7 @@ async function boot() {
     hint.close()
     menu.arrange()
     scene.resize(cover())
+    if (gone) scene.draw(0)
   }
 
   function toast(message: string) {
@@ -251,16 +256,20 @@ async function boot() {
   }
 
   function save() {
-    const stamp = absence.moment
+    if (gone) return
     try {
-      writeSave(localStorage, encode(game.s, options, stamp))
+      if (!saves.write(encode(game.s, options, absence.moment))) {
+        // Another window has gone on with this game. In sight, this one asks before it takes over again.
+        rest()
+        if (!document.hidden) sheet.elsewhere()
+        return
+      }
       storageReady = true
     } catch {
       if (storageReady) toast('自動保存できません。設定からデータを書き出せます')
       storageReady = false
     }
     savedAt = Date.now()
-    lastSaved = stamp
   }
 
   // Fetches the quests of a new day. Returns what the day before still had to pay.
@@ -273,6 +282,7 @@ async function boot() {
   // The player returns, or the page wakes up. The army goes on from where it stood, and the floors that it holds have paid.
   function comeBack() {
     gone = false
+    sound.rest(false)
     const news = absence.settle(game), late = newDay(), { seconds, gold } = news
     if (gold > 0 && seconds >= LONG_ABSENCE && !sheet.sheet.open) sheet.welcome(news, late)
     else if (late) toast('前回のデイリー　' + late)
@@ -665,31 +675,32 @@ async function boot() {
   document.addEventListener('keyup', e => { if (e.code === 'Space' && captured === null) release() })
   window.addEventListener('blur', release)
   new ResizeObserver(fit).observe(tower.parentElement!)
-  // The progress of another window that has played on since this one last saved.
-  function rival() {
-    const other = read()
-    return other && other.saved > lastSaved ? other : null
+  function rest() {
+    release()
+    gone = true
+    sound.rest(true)
   }
   function hide() {
-    release()
-    if (!gone) {
-      gone = true
-      save()
-    }
-    sound.sync()
+    save()
+    rest()
   }
   function resume() {
-    if (!gone || document.hidden) return
-    const other = rival()
-    if (other) restore(other)
+    if (!gone || document.hidden || sheet.asking) return
+    const { snap, lost, moved } = read()
+    // As a fresh page, this one runs the later version as well. The player may look away and back before that has loaded.
+    outdated ||= moved && !!lost
+    if (outdated) { location.reload(); return }
+    // The game goes on from where another window has left it. One with an earlier version only shows by how long it played.
+    if (snap && (moved || snap.s.seconds > game.s.seconds)) restore(snap)
     else comeBack()
     now = performance.now()
-    sound.sync()
     renderHud()
   }
   document.addEventListener('visibilitychange', () => document.hidden ? hide() : resume())
   window.addEventListener('pagehide', hide)
   window.addEventListener('pageshow', resume)
+  // Two windows side by side: whoever wrote last plays on.
+  window.addEventListener('storage', e => { if (e.key === SAVE_COPY) save() })
 
   // Every picture costs the device some work on the whole page, even if hardly anything has changed. About 30 a second are
   // plenty for the tower, and half of them while a dialog covers it or another window is in use. What the player moves by
@@ -709,36 +720,41 @@ async function boot() {
       return
     }
     const dt = Math.max(0, (stamp - now) / 1000)
-    if (!gone) {
-      now = stamp
-      if (absence.gap > LAPSE) comeBack()
-      else {
-        game.advance(dt)
-        absence.keepUp()
-      }
-      if (held && stamp >= repeatAt && game.canSummon) {
-        game.summon()
-        // Four times a second, whatever the pace of the pictures.
-        repeatAt = Math.max(repeatAt, stamp - 40) + 250
-      }
-      scene.draw(Math.min(dt, 0.08))
-      updateSkyChest(game.skyPhase, options.motion)
-      uiClock += dt
-      if (uiClock >= 0.16) {
-        renderHud()
-        if (menu.layout === 'wide' && options.motion) embers.draw(world(game.s.floor, game.s.tower))
-        uiClock = 0
-      }
-      if (Date.now() - savedAt > 4500 && game.s.started) save()
+    now = stamp
+    // Whatever goes wrong with one picture, the game goes on with the next.
+    try { if (!gone) play(stamp, dt) }
+    finally { next() }
+  }
+  function play(stamp: number, dt: number) {
+    if (absence.gap > LAPSE) comeBack()
+    else {
+      game.advance(dt)
+      absence.keepUp()
     }
-    next()
+    if (held && stamp >= repeatAt && game.canSummon) {
+      game.summon()
+      // Four times a second, whatever the pace of the pictures.
+      repeatAt = Math.max(repeatAt, stamp - 40) + 250
+    }
+    if (Date.now() - savedAt > 4500 && game.s.started) save()
+    scene.draw(Math.min(dt, 0.08))
+    updateSkyChest(game.skyPhase, options.motion)
+    uiClock += dt
+    if (uiClock >= 0.16) {
+      renderHud()
+      if (menu.layout === 'wide' && options.motion) embers.draw(world(game.s.floor, game.s.tower))
+      uiClock = 0
+    }
   }
 
   if (snap) absence.moment = snap.saved
   applyOptions()
-  save()
-  if (document.hidden) hide()
+  if (lost) {
+    rest()
+    sheet.unreadable(lost, !!snap)
+  } else if (document.hidden) rest()
   else if (snap) comeBack()
+  else save()
   renderHud()
   fit()
   scene.draw(0)

@@ -38,6 +38,7 @@ const confirmButtons = (action: string) =>
 interface Hooks {
   game: () => Game
   beforeOpen: () => void
+  closed: () => void
   toast: (text: string) => void
   syncOptions: () => void
   load: (file: Snapshot) => void
@@ -79,9 +80,14 @@ export class Dialogs {
     this.art = art
     this.hooks = hooks
     el('close').onclick = () => this.sheet.close()
-    this.sheet.addEventListener('close', () => { if (!this.sheet.open) this.clearReveal() })
+    this.sheet.addEventListener('close', () => {
+      if (this.sheet.open) return
+      this.clearReveal()
+      this.hooks.closed()
+    })
+    this.sheet.addEventListener('cancel', e => { if (this.asking) e.preventDefault() })
     this.sheet.addEventListener('click', e => {
-      if (e.target !== this.sheet) return
+      if (e.target !== this.sheet || this.asking) return
       const r = this.sheet.getBoundingClientRect()
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) this.sheet.close()
     })
@@ -97,6 +103,12 @@ export class Dialogs {
     this.stopShake?.()
     this.stopShake = undefined
     this.pending = this.live = null
+    this.sheet.classList.remove('asking')
+  }
+
+  // Whether the game waits for an answer.
+  get asking() {
+    return this.sheet.classList.contains('asking')
   }
 
   update() {
@@ -156,35 +168,38 @@ export class Dialogs {
     else el('ok').onclick = () => this.sheet.close()
   }
 
+  // The army grows by itself as well while this page is open. The buttons stay, and all that they tell keeps up.
   inspect(index: number) {
-    const s = this.hooks.game().s, u = UNITS[index], level = s.levels[index]
+    const game = this.hooks.game(), s = game.s, u = UNITS[index], stage = s.evolved[index]
     if (!isKnownUnit(s, index)) return
-    const next = nextMilestone(level)
-    const breakNext = level > 0 ? milestoneAt(level + 1) : null
-    const attack = unitPower(s, index, level || 1)
-    const stage = s.evolved[index]
-    this.show(`${portrait(u.sprite, stage)}<span>${stagedName(u.name, stage)}</span>　${level ? 'Lv.' + level : '未雇用'}`, `
-      ${line(level ? '攻撃力' : '雇用時の攻撃力', fmt(attack))}
-      ${line('攻撃間隔', pace(s, index).toFixed(2) + '秒')}
-      ${line('体力（退場までの攻撃回数）', Math.round(swings(s, index) * 10) / 10 + '回')}
-      ${index === 0 ? line('スライムの上限', maxDemons(s) + '体（仲間は別枠）') + (s.magic[5] ? line('群れの絆の加算分', '+' + fmt(bondPower(s))) : '') :
-        line('出現間隔', spawnPeriod(s, index).toFixed(2) + '秒') +
-        line('出現速度ボーナス', '+' + deploymentBonus(s, index) + '%')}
-      ${index === 0 && s.relics[DEEP.twins] ? line('2体召喚（空き2枠以上）', relicAmount(DEEP.twins, s.relics[DEEP.twins]) + '%') : ''}
-      ${index === 0 && s.relics[DEEP.spring] ? line('自動召喚', relicBonus(DEEP.spring, s.relics[DEEP.spring])) : ''}
-      ${line('移動速度', (movement(index) / travelFactor(s) / movement(3)).toFixed(2) + '倍')}
-      ${level && level < levelCap(index) ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
-      ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}
-      ${level < levelCap(index) ? wide('single-buy', (level ? (breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化') : '雇用') + '　' + fmt(unitCost(index, level, s)) + ' G') : ''}
-      ${s.met[index] && (s.gems || s.rebirths || stage) ? `<button class="raised secondary wide" id="to-evolve">${icon(GEM)}進化　${fmt(s.gems)}個</button>` : ''}
-      <p id="buy-help" class="fine"></p>`)
-    document.getElementById('to-evolve')?.addEventListener('click', () => this.evolve(index))
-    if (level < levelCap(index)) {
-      el('single-buy').onclick = () => {
-        if (this.hooks.game().train(index)) this.inspect(index)
-        else el('buy-help').textContent = 'ゴールドが足りません。'
-      }
-    }
+    this.show(`${portrait(u.sprite, stage)}<span>${stagedName(u.name, stage)}</span><span id="unit-level"></span>`, `
+      <div id="unit-facts"></div>
+      ${wide('single-buy', '')}
+      <button class="raised secondary wide" id="to-evolve">${icon(GEM)}<span></span></button>`)
+    const buy = el('single-buy'), evolve = el('to-evolve')
+    buy.onclick = () => { if (game.train(index)) this.update() }
+    evolve.onclick = () => this.evolve(index)
+    this.follow('unit-facts', () => {
+      const level = s.levels[index], price = unitCost(index, level, s)
+      const next = nextMilestone(level), breakNext = level > 0 ? milestoneAt(level + 1) : null
+      setText(el('unit-level'), '　' + (level ? 'Lv.' + level : '未雇用'))
+      buy.hidden = level >= levelCap(index)
+      buy.setAttribute('aria-disabled', String(s.gold < price))
+      setText(buy, `${level ? breakNext ? `Lv.${level + 1} 突破（×${breakNext.powerMult}倍）` : '1レベル強化' : '雇用'}　${fmt(price)} G`)
+      evolve.hidden = !s.met[index] || !(s.gems || s.rebirths || stage)
+      setText(evolve.querySelector('span')!, `進化　${fmt(s.gems)}個`)
+      return `${line(level ? '攻撃力' : '雇用時の攻撃力', fmt(unitPower(s, index, level || 1)))}
+        ${line('攻撃間隔', pace(s, index).toFixed(2) + '秒')}
+        ${line('体力（退場までの攻撃回数）', Math.round(swings(s, index) * 10) / 10 + '回')}
+        ${index === 0 ? line('スライムの上限', maxDemons(s) + '体（仲間は別枠）') + (s.magic[5] ? line('群れの絆の加算分', '+' + fmt(bondPower(s))) : '') :
+          line('出現間隔', spawnPeriod(s, index).toFixed(2) + '秒') +
+          line('出現速度ボーナス', '+' + deploymentBonus(s, index) + '%')}
+        ${index === 0 && s.relics[DEEP.twins] ? line('2体召喚（空き2枠以上）', relicAmount(DEEP.twins, s.relics[DEEP.twins]) + '%') : ''}
+        ${index === 0 && s.relics[DEEP.spring] ? line('自動召喚', relicBonus(DEEP.spring, s.relics[DEEP.spring])) : ''}
+        ${line('移動速度', (movement(index) / travelFactor(s) / movement(3)).toFixed(2) + '倍')}
+        ${level && level < levelCap(index) ? line('次のレベルの攻撃力', fmt(unitPower(s, index, level + 1))) : ''}
+        ${next ? line('次の節目突破', `Lv.${next.level} で ×${next.powerMult}倍（コスト ×${next.costMult}倍）`) : ''}`
+    })
   }
 
   private statBlock() {
@@ -237,7 +252,7 @@ export class Dialogs {
       }
     }
     el('howto').onclick = () => this.help(true)
-    el('export').onclick = () => this.exportFile()
+    el('export').onclick = () => this.download(encode(this.hooks.game().s, this.options))
     el('import').onclick = () => el('reader').click()
   }
 
@@ -553,11 +568,32 @@ export class Dialogs {
     el('continue').onclick = () => this.sheet.close()
   }
 
-  private exportFile() {
-    const blob = new Blob([encode(this.hooks.game().s, this.options)], { type: 'application/json' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = 'maou-' + new Date().toISOString().slice(0, 10) + '.json'
+  // A question that cannot wait. The game goes on once one of the buttons has closed it.
+  private ask(title: string, body: string) {
+    this.show(title, body)
+    this.sheet.classList.add('asking')
+    el('ok').onclick = () => this.sheet.close()
+  }
+
+  elsewhere() {
+    this.ask('別の画面で遊んでいます', wide('ok', 'こちらで遊ぶ'))
+  }
+
+  // Nothing is lost: the record stays where it is, and a later version may be able to read it.
+  unreadable(raw: string, older: boolean) {
+    this.ask('記録を読めませんでした', `
+      <p>記録は残っています。更新すると元に戻ることがあります。</p>
+      <button class="raised gold wide" id="reload">更新する</button>
+      <div class="button-pair"><button class="raised secondary" id="export">記録を書き出す</button>
+        <button class="raised secondary" id="ok">${older ? '前の記録で遊ぶ' : '最初から遊ぶ'}</button></div>`)
+    el('reload').onclick = () => location.reload()
+    el('export').onclick = () => this.download(raw)
+  }
+
+  private download(raw: string) {
+    const a = document.createElement('a'), now = new Date(), two = (n: number) => String(n).padStart(2, '0')
+    a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
+    a.download = `maou-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 30000)
   }

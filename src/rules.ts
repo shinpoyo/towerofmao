@@ -288,10 +288,6 @@ export function repeatChestChance(s: Progress, floor = s.floor) {
   return Math.min(100, REPEAT_CHEST_PCT + depthBonus + relicAmount(DEEP.map, s.relics[DEEP.map]))
 }
 
-export function nextChestFloor(s: Progress) {
-  return Math.min(SUMMIT, Math.ceil(s.reached / CHEST_EVERY) * CHEST_EVERY)
-}
-
 // What each level of a contract adds, in percent, and how much larger that step gets after every ten levels. The attack of
 // the whole army rests on the first contract, so it has to keep up with the upper floors.
 export const BLESSINGS = [

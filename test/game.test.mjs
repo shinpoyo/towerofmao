@@ -8,7 +8,7 @@ import {
   pace, quote, rankProgress, rebirthGems, relicStatText, shopOrder, spawnPeriod, spellCost, spellDuration, spellFacts, spellPower, spellQuote, stamina, swings,
   teamwork, unitCost, unitPower, variantChance,
 } from '../src/rules.ts'
-import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
+import { decode, encode, newOptions } from '../src/save.ts'
 import { play } from '../scripts/balance.mjs'
 
 function at(floor, more = {}) {
@@ -736,18 +736,6 @@ test('saves from before the menu sheet open it, and a closed sheet stays closed'
   assert.equal(panel, true)
   assert.deepEqual(decode(encode(freshGame(42), old, 1000)).options, newOptions())
   assert.equal(decode(encode(freshGame(42), { ...old, panel: false }, 1000)).options.panel, false)
-})
-
-test('a second save is recoverable if the latest storage record is corrupt', () => {
-  const map = new Map()
-  const mock = {getItem: key => map.get(key) ?? null, setItem: (key, v) => map.set(key,v)}
-  const g = at(4)
-  writeSave(mock, encode(g.s, newOptions(), 123))
-  g.train(1)
-  writeSave(mock, encode(g.s, newOptions(), 456))
-  assert.equal(readSave(mock).saved, 456)
-  mock.setItem(SAVE_ID, '{')
-  assert.equal(readSave(mock).saved, 123)
 })
 
 test('summit is reachable, bounded and permits a new run', () => {

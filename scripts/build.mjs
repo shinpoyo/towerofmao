@@ -12,26 +12,31 @@ async function bitmap(name) {
   return data('image/webp', encoded)
 }
 
+// The font comes in many small files, each with other characters.
 async function fonts() {
   const root = 'node_modules/@fontsource/'
   const css = await text(root + 'dotgothic16/400.css')
-  const pairs = await Promise.all([...css.matchAll(/url\(\.\/(files\/[^)]+)\)/g)].map(async ([key, path]) => {
+  const faces = await Promise.all(css.match(/@font-face \{[^}]+\}/g).map(async rule => {
+    const [url, path] = rule.match(/url\(\.\/(files\/[^)]+)\)/)
     const bytes = await readFile(root + 'dotgothic16/' + path)
-    return [key, `url(${data('font/woff2', bytes)})`]
+    const ranges = [...rule.matchAll(/U\+([0-9A-F]+)(?:-([0-9A-F]+))?/gi)]
+      .map(([, from, to = from]) => [parseInt(from, 16), parseInt(to, 16)])
+    return {
+      css: rule.replace(url, () => `url(${data('font/woff2', bytes)})`),
+      holds: code => ranges.some(([from, to]) => code >= from && code <= to),
+    }
   }))
   const digits = await readFile(root + 'jersey-10/files/jersey-10-latin-400-normal.woff2')
-  const files = new Map(pairs)
-  return `@font-face {font-family:Jersey;src:url(${data('font/woff2', digits)}) format('woff2');font-display:swap}`
-    + css.replace(/url\([^)]+\)/g, key => files.get(key))
+  return { faces, digits: `@font-face {font-family:Jersey;src:url(${data('font/woff2', digits)}) format('woff2');font-display:swap}` }
 }
 
 async function prepare() {
-  const [twilight, aurora, dawn, atlas, fontCss, dotLicense, jerseyLicense] = await Promise.all([
+  const [twilight, aurora, dawn, atlas, type, dotLicense, jerseyLicense] = await Promise.all([
     bitmap('twilight'), bitmap('aurora'), bitmap('dawn'), prepareAtlas(), fonts(),
     text('node_modules/@fontsource/dotgothic16/LICENSE'), text('node_modules/@fontsource/jersey-10/LICENSE'),
   ])
   const music = data('audio/mpeg', await readFile('art/moonmarch.mp3'))
-  return { twilight, aurora, dawn, atlas, music, fontCss, licenses: dotLicense + '\n' + jerseyLicense }
+  return { twilight, aurora, dawn, atlas, music, type, licenses: dotLicense + '\n' + jerseyLicense }
 }
 
 // One self-contained classic script works under both file: and http:, including offline.
@@ -45,10 +50,15 @@ export async function bundle() {
       minify: true, legalComments: 'none', charset: 'utf8',
     }), staticFiles,
   ])
+  const script = js.outputFiles[0].text
+  // Whatever the game can show stands somewhere in its sources. The page only carries the files that it needs for that.
+  const letters = [...new Set([base, css, progression, rewards, script].join('').replace(/\s/g, ''))].map(c => c.codePointAt(0))
+  const { digits, faces } = assets.type
+  const fontCss = [digits, ...faces.filter(face => letters.some(face.holds)).map(face => face.css)].join('\n')
   const styles = css.replace('TWILIGHT_URL', assets.twilight).replace('AURORA_URL', assets.aurora).replace('DAWN_URL', assets.dawn)
-  const content = base.replace('/* STYLES */', () => [assets.fontCss, styles, progression, rewards].join('\n'))
+  const content = base.replace('/* STYLES */', () => [fontCss, styles, progression, rewards].join('\n'))
     .replace('ATLAS_URL', data('image/webp', assets.atlas.image))
-    .replace('/* SCRIPTS */', () => `const SPRITE_RECTS=${JSON.stringify(assets.atlas.rects)},MUSIC='${assets.music}';\n` + js.outputFiles[0].text)
+    .replace('/* SCRIPTS */', () => `const SPRITE_RECTS=${JSON.stringify(assets.atlas.rects)},MUSIC='${assets.music}';\n` + script)
     .replace('<!-- LICENSES -->', () => `<!-- ${assets.licenses.replaceAll('--','—')} -->`)
   await writeFile('index.html', content)
   console.log(`index.html  ${(Buffer.byteLength(content) / 1048576).toFixed(2)} MiB`)

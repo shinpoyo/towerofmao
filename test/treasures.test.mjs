@@ -507,14 +507,21 @@ test('a sky chest expires, cannot pay twice across reloads or rebirths, and igno
   assert.ok(g.catchSkyChest()>0)
 })
 
-test('spells of any length survive a reload, but not a day more than the relics allow', () => {
+test('spells of any length survive a reload, but not a second more than the relics allow', () => {
   const g = at(360)
   Object.assign(g.s.relics,{8:200,7:3})
   assert.ok(g.cast(0) && g.cast(1))
   assert.deepEqual(g.s.active,[180,270])
   assert.deepEqual(restored(g.s),g.s)
-  assert.equal(restored({...g.s,active:[181,270]}),undefined)
-  assert.equal(restored({...g.s,cooldown:[g.s.cooldown[0]*2.1,0]}),undefined)
+  assert.deepEqual(restored({...g.s,active:[181,270]}).active,[180,270])
+  assert.ok(restored({...g.s,cooldown:[g.s.cooldown[0]*2.1,0]}).cooldown[0] < g.s.cooldown[0]*2.1)
+  // A relic that shortens the rest of a spell may come while that spell rests, and nobody loses a game for that.
+  Object.assign(g.s.relics,{8:600,7:0})
+  Object.assign(g.s,{active:[0,0],cooldown:[0,0]})
+  g.cast(0)
+  const lasting = [...g.s.cooldown]
+  g.s.relics[7] = 1000
+  assert.ok(restored(g.s).cooldown[0] < lasting[0])
 })
 
 test('eight hours pay one passive hour, two with ten finds of the bank and five with forty; temporary spells never increase either', () => {

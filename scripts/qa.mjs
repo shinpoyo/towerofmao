@@ -5,10 +5,10 @@ import { readFile, mkdir } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import {
   DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, PAL_ORDER, RAID_LAPS, RANKS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
-  enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, relicFloor, relicRank, spellFacts,
-  spellQuote, startingGold, unitPower,
+  enemyLife, fmt, formation, freshGame, maxDemons, milestoneAt, nextHireable, offlineReward, opponentLife, rebirthGems,
+  relicFloor, relicRank, spellFacts, spellQuote, startingGold, unitCost, unitPower,
 } from '../src/rules.ts'
-import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
+import { SAVE_COPY, SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
 import { Game } from '../src/game.ts'
 import { GUIDE, QUESTS, questGems, questsOf } from '../src/goals.ts'
 import { CHAPTERS, found, readable } from '../src/book.ts'
@@ -122,12 +122,16 @@ async function capture(page, label) {
   await page.screenshot({ path: resolve(destination, label + '.png'), fullPage: true })
 }
 
+const device = (browser, width, height, touch) => ({
+  viewport: {width, height}, isMobile: touch && browser.browserType().name() !== 'firefox', hasTouch: touch, locale:'ja-JP',
+  deviceScaleFactor:1, acceptDownloads:true,
+})
+
 async function fresh(browser, width, height, touch = false) {
-  const isMobile = touch && browser.browserType().name() !== 'firefox'
-  const page = await browser.newPage({
-    viewport: {width, height}, isMobile, hasTouch: touch, locale:'ja-JP', deviceScaleFactor:1,
-    acceptDownloads:true,
-  })
+  return enter(await browser.newPage(device(browser,width,height,touch)))
+}
+
+async function enter(page) {
   page.setDefaultTimeout(6000)
   page.on('pageerror', e => errors.push('unhandled ' + e.message.slice(0, 180)))
   page.on('console', m => { if (m.type() === 'error') errors.push('console ' + m.text().slice(0, 180)) })
@@ -140,6 +144,17 @@ async function fresh(browser, width, height, touch = false) {
   await ready(page)
   return page
 }
+
+// Puts the visibility of a page into the hands of the test. One that is being left is hidden as well.
+const curtain = page => page.addInitScript(() => {
+  window.hiding = false
+  Object.defineProperty(document,'hidden',{get:() => window.hiding})
+  window.addEventListener('pagehide',() => { window.hiding = true })
+  window.hide = hiding => {
+    window.hiding = hiding
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+})
 
 // Keep the celebration open for the checks even on a busy computer. Here a tap ends it.
 const patient = page => page.addInitScript(() => {
@@ -161,15 +176,21 @@ async function ready(page) {
   })
 }
 
-// The game goes on from the moment of its save. Without an age, not even the time that the page needs to load counts.
-async function seed(page,s,age=-5,options = {...newOptions(),sound:false}) {
+// Puts these records in the place of all others.
+async function plant(page,records) {
   // The game saves on pagehide. Write the fixture last, once, before the next document reads it.
-  await page.evaluate(({key,raw}) => {
-    window.addEventListener('pagehide', () => localStorage.setItem(key,raw), {once:true})
-  },{key:SAVE_ID,raw:encode(s, options, Date.now()-age*1000)})
+  await page.evaluate(records => {
+    window.addEventListener('pagehide', () => {
+      localStorage.clear()
+      for (const [key,raw] of Object.entries(records)) localStorage.setItem(key,raw)
+    }, {once:true})
+  },records)
   await page.reload()
   await ready(page)
 }
+// The game goes on from the moment of its save. Without an age, not even the time that the page needs to load counts.
+const seed = (page,s,age=-5,options = {...newOptions(),sound:false}) =>
+  plant(page,{[SAVE_ID]:encode(s, options, Date.now()-age*1000)})
 const stored = page => page.evaluate(id=>JSON.parse(localStorage.getItem(id)),SAVE_ID)
 // Until the time away is paid for, a save belongs to an earlier moment.
 const caughtUp = page => page.waitForFunction(id=>Date.now()-JSON.parse(localStorage.getItem(id)).saved < 3000,SAVE_ID)
@@ -1724,18 +1745,12 @@ async function absences(browser,tag,touch) {
   const press = sel => touch ? page.tap(sel) : page.click(sel)
   const played = async () => (await stored(page)).s.seconds
   try {
-    // The clock and the visibility of the page, both in the hands of the test.
+    await curtain(page)
+    // The clock of the device is in the hands of the test as well.
     await page.addInitScript(() => {
       const clock = Date.now.bind(Date)
-      Object.assign(window,{skipped:0,hiding:false})
+      window.skipped = 0
       Date.now = () => clock() + window.skipped*1000
-      Object.defineProperty(document,'hidden',{get:() => window.hiding})
-      // A page that is being left is hidden as well.
-      window.addEventListener('pagehide',() => { window.hiding = true })
-      window.hide = hiding => {
-        window.hiding = hiding
-        document.dispatchEvent(new Event('visibilitychange'))
-      }
     })
     const crew = UNITS.map((_,i)=>i<8 ? 30 : 0)
     const s = level(40,{rebirths:1,autoTrain:true,gold:5e4,levels:crew,met:crew.map(n=>Number(n>0))})
@@ -1763,7 +1778,7 @@ async function absences(browser,tag,touch) {
     await page.evaluate(() => hide(true))
     const mine = await stored(page)
     const theirs = {...mine,s:{...mine.s,gems:777},saved:mine.saved+70e3}
-    await page.evaluate(([key,raw]) => localStorage.setItem(key,raw),[SAVE_ID,JSON.stringify(theirs)])
+    await page.evaluate(([keys,raw]) => { for (const key of keys) localStorage.setItem(key,raw) },[[SAVE_ID,SAVE_COPY],JSON.stringify(theirs)])
     await page.evaluate(() => { skipped += 120 })
     await sleep(300)
     assert.deepEqual(await stored(page),theirs,'the progress of another window is safe')
@@ -1805,6 +1820,236 @@ async function absences(browser,tag,touch) {
   } finally { await page.close() }
 }
 
+// The same game in several windows, some of them with an earlier or a later version of it.
+async function windows(browser,tag,touch) {
+  // Somewhere it is always another day than in London.
+  const timezoneId = new Date().getUTCHours() < 10 ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati'
+  const context = await browser.newContext({...device(browser,touch ? 390 : 1440,touch ? 844 : 900,touch),timezoneId})
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = (page,sel) => touch ? page.tap(sel) : page.click(sel)
+  const records = page => page.evaluate(() => ({...localStorage}))
+  const put = (page,records) => page.evaluate(records => { for (const [key,raw] of Object.entries(records)) localStorage.setItem(key,raw) },records)
+  const asked = page => page.waitForSelector('#sheet.asking')
+  const title = page => page.textContent('#dialog-title')
+  const [previous,kept] = [SAVE_ID+'.previous',SAVE_ID+'.kept']
+  try {
+    const page = await context.newPage()
+    await curtain(page)
+    await enter(page)
+    const crew = UNITS.map((_,i)=>i<6 ? 30 : 0)
+    await seed(page,level(40,{levels:crew,met:crew.map(n=>Number(n>0)),gold:5e7}))
+
+    // Side by side, the window that was opened last plays on. The other one asks, and nothing but its button ends that.
+    const beside = await enter(await context.newPage())
+    await asked(page)
+    assert.equal(await title(page),'別の画面で遊んでいます')
+    await capture(page,name+'elsewhere')
+    const gold = await page.textContent('#gold')
+    if (!touch) {
+      await page.keyboard.press('Escape')
+      await page.mouse.click(8,8)
+    }
+    await sleep(1200)
+    await asked(page)
+    assert.equal(await page.textContent('#gold'),gold,'it rests')
+    assert.equal(await page.isVisible('#close'),false)
+    await press(beside,'[data-train="1"]')
+    assert.equal((await stored(page)).s.levels[1],31,'the other one plays and saves')
+    await press(page,'#ok')
+    await asked(beside)
+    assert.equal(await page.isVisible('#sheet'),false)
+    assert.match(await page.textContent('[data-unit-index="1"]'),/Lv\.31/,'the game goes on from there')
+    const {seconds} = (await stored(page)).s
+    await page.waitForFunction(([id,from]) => JSON.parse(localStorage.getItem(id)).s.seconds > from,[SAVE_ID,seconds])
+    // A file that is read here counts for both.
+    await page.setInputFiles('#reader',{name:'save.json',mimeType:'application/json',buffer:Buffer.from(encode(level(12,{seconds:1,levels:crew,met:crew.map(n=>Number(n>0))}),newOptions()))})
+    await press(page,'#accept')
+    await press(beside,'#ok')
+    await asked(page)
+    assert.ok((await stored(beside)).s.reached < 40,'even with less time played')
+    await beside.close()
+    await press(page,'#ok')
+    assert.equal(await page.isVisible('#sheet'),false)
+
+    // Out of sight there is nothing to ask. An earlier version has played on in another tab. It writes no copy.
+    const away = async changes => {
+      await page.evaluate(() => hide(true))
+      const mine = await stored(page)
+      return JSON.stringify({...mine,s:{...mine.s,...changes(mine.s)}})
+    }
+    await put(page,{[SAVE_ID]:await away(s => ({gems:777,seconds:s.seconds+60}))})
+    await page.evaluate(() => hide(false))
+    assert.equal(await page.textContent('#gems'),'777')
+    // One that could not read the record has put its own old one into the places that it knows.
+    const old = await away(() => ({gems:3,seconds:5}))
+    await put(page,{[SAVE_ID]:old,[previous]:old})
+    await page.evaluate(() => hide(false))
+    assert.equal(await page.textContent('#gems'),'777')
+    assert.equal((await stored(page)).s.gems,777,'the record is whole again')
+
+    // A later version has gone on with a record that cannot be read here. This page gets itself a new version, and asks if
+    // there is none. The player looks away and back while it loads.
+    const strange = await away(s => ({version:3,gems:999,seconds:s.seconds+900}))
+    await put(page,{[SAVE_ID]:strange,[SAVE_COPY]:strange})
+    const before = await records(page)
+    assert.equal(JSON.parse(before[previous]).s.gems,777)
+    await Promise.all([page.waitForEvent('load'),page.evaluate(() => { hide(false); hide(true); hide(false) }).catch(() => {})])
+    await ready(page)
+    // The second look has broken off the first attempt to load it.
+    for (let i=errors.length; i--;) if (errors[i] === 'request failed '+entry.slice(0,120)) errors.splice(i,1)
+    for (const press of [() => page.click('#reload'),null]) {
+      await asked(page)
+      assert.equal(await title(page),'記録を読めませんでした')
+      await sleep(600)
+      assert.deepEqual(await records(page),before,'nothing is written before the answer')
+      if (press) await Promise.all([page.waitForEvent('load'),press()])
+    }
+    await ready(page)
+    await capture(page,name+'unreadable')
+    const [download] = await Promise.all([page.waitForEvent('download'),press(page,'#export')])
+    assert.equal(await readFile(await download.path(),'utf8'),strange)
+    const day = new Date().toLocaleDateString('sv-SE',{timeZone:timezoneId})
+    assert.notEqual(day,new Date().toISOString().slice(0,10))
+    assert.equal(download.suggestedFilename(),`maou-${day}.json`,'the day of the player')
+    assert.equal(await page.textContent('#ok'),'前の記録で遊ぶ')
+    await press(page,'#ok')
+    await page.waitForFunction(id => localStorage.getItem(id),kept)
+    assert.equal((await records(page))[kept],strange,'the record is not thrown away')
+    assert.equal((await stored(page)).s.gems,777)
+    await page.reload()
+    await ready(page)
+    assert.equal(await page.isVisible('#sheet'),false,'the question comes only once')
+    // As soon as a version can read it, the game goes on from it.
+    await plant(page,{...await records(page),[kept]:strange.replace('"version":3','"version":2')})
+    await caughtUp(page)
+    assert.equal(await page.textContent('#gems'),'999')
+    assert.equal((await records(page))[kept],undefined)
+
+    // Nothing can be read at all.
+    await plant(page,{[SAVE_ID]:'{"s":'})
+    await asked(page)
+    assert.equal(await page.textContent('#ok'),'最初から遊ぶ')
+    await press(page,'#ok')
+    assert.equal(await page.textContent('#gold'),'80')
+    await press(page,'#summon')
+    assert.equal((await records(page))[kept],'{"s":')
+    console.log('✓',name,'two windows, tabs with an earlier and a later version, records that cannot be read')
+  } finally { await context.close() }
+}
+
+// The army goes on growing behind the page of an ally. What the page shows is what a press on its button does.
+async function ally(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-')
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  const label = sel => page.textContent(sel)
+  // What the page has to say about the bat in this state of the game.
+  const offer = s => {
+    const now = s.levels[1], jump = milestoneAt(now+1)
+    return ['　Lv.'+now,`${jump ? `Lv.${now+1} 突破（×${jump.powerMult}倍）` : '1レベル強化'}　${fmt(unitCost(1,now,s))} G`]
+  }
+  const shown = async () => [await label('#unit-level'),await label('#single-buy')]
+  // The purse to start with if the price is to be reached after six seconds of play, slow start of the page or not.
+  const purse = (s,price) => {
+    const trial = new Game(structuredClone({...s,gold:0}))
+    trial.advance(6)
+    return price-trial.s.gold
+  }
+  try {
+    const crew = UNITS.map((_,i)=>i<4 ? 12 : 0), met = crew.map(n=>Number(n>0))
+    await seed(page,level(21,{rebirths:1,autoTrain:true,gold:3e5,gems:4,levels:crew,met}))
+    await press('[data-inspect="1"].detail')
+    assert.equal((await shown())[0],'　Lv.12')
+    await page.evaluate(() => { document.querySelector('#single-buy').dataset.same = 'yes' })
+    // Ten seconds of play later the army has trained by itself.
+    await page.waitForFunction(() => document.querySelector('#unit-level').textContent !== '　Lv.12',null,{timeout:15000})
+    await page.waitForFunction(id => JSON.parse(localStorage.getItem(id)).s.levels[1] > 12,SAVE_ID)
+    let {s} = await stored(page)
+    assert.deepEqual(await shown(),offer(s))
+    await capture(page,name+'ally')
+    await press('#single-buy')
+    const level1 = s.levels[1]+1
+    ;({s} = await stored(page))
+    assert.equal(s.levels[1],level1,'one press buys one level')
+    assert.deepEqual(await shown(),offer(s))
+    assert.equal(await page.locator('#single-buy[data-same]').count(),1,'the button under the finger stays')
+    assert.equal(await label('#to-evolve'),'進化　4個')
+
+    // Without the gold the button is grey, and it wakes up as soon as there is enough.
+    const poor = level(21,{levels:crew,met})
+    await seed(page,{...poor,gold:purse(poor,unitCost(3,12,poor))})
+    const buy = page.locator('#single-buy')
+    await page.evaluate(() => {
+      document.querySelector('[data-inspect="3"].detail').click()
+      const button = document.querySelector('#single-buy')
+      window.grey = button.getAttribute('aria-disabled')
+      button.click()
+    })
+    assert.equal(await page.evaluate(() => window.grey),'true')
+    assert.equal((await stored(page)).s.levels[3],12)
+    assert.equal(await page.locator('#to-evolve').isVisible(),false,'nothing to evolve with yet')
+    await page.waitForSelector('#single-buy[aria-disabled=false]',{timeout:15000})
+    await buy.evaluate(button => button.click())
+    assert.equal((await stored(page)).s.levels[3],13)
+    await press('#close')
+
+    // A relic makes the next ally cheaper, and the mark on the tab comes with the price that counts.
+    const troop = UNITS.map(u => Number(u.hire <= 5000))
+    const thrifty = level(21,{levels:troop,met:troop,relics:RELICS.map((_,i) => i === 13 ? 40 : 0)})
+    const next = nextHireable(thrifty), price = unitCost(next,0,thrifty)
+    await seed(page,{...thrifty,gold:purse(thrifty,price)})
+    await press('#tab-1')
+    assert.equal(await page.isVisible('#tab-0 i'),false)
+    await page.waitForSelector('#tab-0 i',{state:'visible',timeout:15000})
+    const {gold} = (await stored(page)).s
+    assert.ok(price < UNITS[next].hire*.61 && gold < UNITS[next].hire*.9,'long before the full price')
+    console.log('✓',name,'the page of an ally keeps up with the army, and cheaper allies are marked')
+  } finally { await page.close() }
+}
+
+// Pictures that fail, as after a mistake in the program, must not stop the game.
+async function hiccup(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const played = async () => (await stored(page)).s.seconds
+  try {
+    const crew = UNITS.map((_,i) => Number(i<8))
+    await seed(page,level(143,{levels:crew,met:crew,rebirths:1}))
+    // Broken off in the middle of the tower: inside a clipped and shifted part, or while a text is being prepared.
+    await page.evaluate(() => {
+      const {fillText,drawImage} = CanvasRenderingContext2D.prototype
+      Object.assign(window,{failing:'',failed:0})
+      const fail = kind => {
+        if (window.failing !== kind || ++window.failed % 7) return
+        throw Error('bad picture')
+      }
+      CanvasRenderingContext2D.prototype.drawImage = function (...args) { fail('image'); return drawImage.apply(this,args) }
+      CanvasRenderingContext2D.prototype.fillText = function (...args) { fail('text'); return fillText.apply(this,args) }
+    })
+    // Its colours on a small scale. Nobody climbs, so they hardly change.
+    const look = () => page.evaluate(() => {
+      const tower = document.querySelector('#tower'), small = document.createElement('canvas').getContext('2d')
+      small.drawImage(tower,0,0,24,24)
+      return [...small.getImageData(0,0,24,24).data]
+    })
+    const apart = (a,b) => a.reduce((sum,v,i) => sum+Math.abs(v-b[i]),0)/a.length
+    await sleep(400)
+    const before = await look()
+    for (const kind of ['image','text']) {
+      const from = await played()
+      await page.evaluate(kind => { failing = kind },kind)
+      await page.waitForFunction(([id,from]) => JSON.parse(localStorage.getItem(id)).s.seconds > from+3,[SAVE_ID,from],{timeout:12000})
+      const failed = await page.evaluate(() => { failing = ''; return failed })
+      assert.ok(failed > 20,'many pictures have failed: '+failed)
+      await sleep(400)
+      const change = apart(before,await look())
+      assert.ok(change < 14,`the tower looks as before, ${change}`)
+    }
+    await sleep(100)
+    for (let i=errors.length; i--;) if (errors[i].includes('bad picture')) errors.splice(i,1)
+    console.log('✓',tag,touch ? 'touch' : 'mouse','failed pictures stop neither the game nor its saves')
+  } finally { await page.close() }
+}
+
 // The music is part of the page like every effect. For a media element a phone shows a player among its notifications and
 // silences the music of other apps.
 async function music(browser,tag,touch) {
@@ -1812,6 +2057,7 @@ async function music(browser,tag,touch) {
   const press = sel => touch ? page.tap(sel) : page.click(sel)
   try {
     if (!await page.evaluate(() => 'AudioContext' in window)) return console.log('–',tag,'no sound in this browser')
+    await curtain(page)
     await page.addInitScript(() => {
       const heard = window.heard = {starts:[],playing:0,media:0}
       const {start,stop} = AudioBufferSourceNode.prototype, {connect} = AudioNode.prototype, {play} = HTMLMediaElement.prototype
@@ -1830,12 +2076,6 @@ async function music(browser,tag,touch) {
         const wave = new Float32Array(heard.ear?.fftSize ?? 1)
         heard.ear?.getFloatTimeDomainData(wave)
         return heard.ear?.context.state === 'running' && wave.some(v => Math.abs(v) > .01)
-      }
-      window.hiding = false
-      Object.defineProperty(document,'hidden',{get:() => window.hiding})
-      window.hide = hiding => {
-        window.hiding = hiding
-        document.dispatchEvent(new Event('visibilitychange'))
       }
     })
     await seed(page,level(20),-5,{...newOptions(),sound:false,music:true})
@@ -1984,7 +2224,7 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,celebrations,absences,music,blackout,calm].filter(wanted)) {
+    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,celebrations,absences,windows,ally,hiccup,music,blackout,calm].filter(wanted)) {
       await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
     if (engine===chromium) await Promise.all([holds,progression,sizes,library,skyRoute].filter(wanted).map(flow => flow(browser,label)))

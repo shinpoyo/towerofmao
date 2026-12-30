@@ -82,6 +82,22 @@ test('out of sight the sound rests, and back on the page the music goes on by it
   assert.deepEqual(heard.playing, [music], 'from where it was')
 })
 
+test('while the game rests nothing is heard, even on a page in sight', async () => {
+  const { heard, settle } = browser()
+  const sound = new Sound({ sound: true, music: true })
+  sound.unlock()
+  await settle()
+  sound.rest(true)
+  assert.equal(heard.context.state, 'suspended')
+  sound.unlock()
+  sound.deny()
+  assert.deepEqual([heard.context.state, heard.effects], ['suspended', 0], 'not even with the next touch')
+  sound.rest(false)
+  await settle()
+  sound.click()
+  assert.deepEqual([heard.context.state, heard.effects, heard.playing.length], ['running', 1, 1])
+})
+
 test('without music the effects remain, and switched on again it goes on from its place', async () => {
   const { heard, pass, settle } = browser()
   const options = { sound: true, music: true }

@@ -281,7 +281,6 @@ body:not(.reduced) .summon.pressed:not(.locked) .stamp img { transform: scale(1.
 }
 #fold { display: none; }
 #tools em { color: var(--sun); font-style: normal; }
-#tools .num { font-size: 21px; letter-spacing: .03em; }
 #auto-train {
   min-height: 33px; padding: 0 6px; font-size: 13px; background: #302943; color: #cbc0dd;
   display: flex; gap: 5px; align-items: center; border: 2px solid #685278; border-radius: 4px;
@@ -388,7 +387,6 @@ body:not(.reduced) .summon.pressed:not(.locked) .stamp img { transform: scale(1.
 .talent .summary, .extra .summary { font-size: 14px; }
 .unknown .face img { filter: brightness(.08) drop-shadow(0 1px #5a5069); }
 .unknown .title { color: #b5a8c4; }
-.unknown .summary { color: #aaa0b8; }
 .tip { padding: 14px 17px; color: #d6cadf; font-size: 14px; background: #211b33; line-height: 1.7; }
 .wide { width: 100%; margin: 12px 0 0; min-height: 46px; flex-direction: row; gap: 8px; }
 
@@ -422,6 +420,7 @@ body:not(.reduced) .summon.pressed:not(.locked) .stamp img { transform: scale(1.
 .dialog-head h2 img { width: 38px; height: 38px; }
 #close { display: grid; width: 44px; height: 43px; place-items: center; color: #e5dbed; }
 #close svg { width: 21px; height: 21px; }
+#sheet.asking #close { visibility: hidden; }
 #dialog-body { padding: 15px 18px 20px; font-size: 15px; line-height: 1.7; overflow: auto; scrollbar-width: thin; }
 #dialog-body h3 { color: #f9d787; font-size: 16px; margin: 15px 0 4px; }
 #dialog-body h3:first-child { margin-top: 0; }
@@ -607,7 +606,6 @@ body.reduced *, body.reduced *::before, body.reduced *::after {
     content: ''; position: absolute; top: 2px; left: 50%; width: 38px; height: 3px; margin-left: -19px; background: #75637f; border-radius: 2px;
   }
   #tools { min-height: 44px; padding: 5px 0 3px 12px; font-size: 14px; gap: 6px; }
-  #tools .num { font-size: 19px; }
   #fold { display: grid; flex: none; width: 48px; place-items: center; color: #fcd67b; }
   #fold:before { content: ''; position: absolute; inset: 7px 6px 5px; background: #312b44; border: 2px solid #554869; border-radius: 4px; }
   #fold svg { position: relative; top: 1px; width: 14px; height: 9px; }

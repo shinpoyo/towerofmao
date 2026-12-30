@@ -3,7 +3,7 @@ import {
   batchName, blessingAmount, canBefriend, canEvolve, contractQuote, crossedMilestones, fmt,
   isKnownUnit, levelCap, magicStep, milestoneAt, newLife, nextHireable, nextMilestone, quote, rankProgress,
   rebirthGems, rebirthChests, relicFloor, relicRank, relicStatText, shopOrder, spawnPeriod,
-  spellCost, spellFacts, spellQuote, unitName, unitPower,
+  spellCost, spellFacts, spellQuote, unitCost, unitName, unitPower,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
 import type { Game } from './game.ts'
@@ -591,7 +591,7 @@ export class Menu {
   private offers(s: Progress) {
     const next = nextHireable(s)
     const found = [
-      next >= 0 && s.gold >= UNITS[next].hire ? ['ally' + next] : [],
+      next >= 0 && s.gold >= unitCost(next, 0, s) ? ['ally' + next] : [],
       MAGIC.flatMap((m, i) => s.magic[i] < m.cap && s.gold >= spellCost(s, i) ? [`spell${i}-${s.magic[i]}`] : []),
     ]
     found.forEach((names, tab) => {
