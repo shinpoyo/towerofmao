@@ -5,7 +5,7 @@ import {
   BOSS_BONUS_TIME, COOLDOWN, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS,
   SLIME_VARIANTS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty, cleared, costDiscount, critChance, enemyLife, fmt,
   formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, magicStep, maxDemons, nextHireable, nextRank,
-  pace, quote, rankProgress, rebirthGems, relicStatText, spawnPeriod, spellCost, spellDuration, spellFacts, spellPower, spellQuote, swings,
+  pace, quote, rankProgress, rebirthGems, relicStatText, shopOrder, spawnPeriod, spellCost, spellDuration, spellFacts, spellPower, spellQuote, swings,
   unitCost, unitPower, variantChance,
 } from '../src/rules.ts'
 import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
@@ -142,7 +142,7 @@ test('newer allies push forward at equal evolution while breakthroughs still let
   // decisively outpaces pouring that gold into much older allies.
   const choices = [
     [3, 2, 9, 0.8], [5, 3, 24, 0.8], [5, 18, 8, 0.8], [6, 19, 9, 0.8],
-    [10, 2, 99, 1.5], [10, 2, 100, 1.5], [15, 17, 229, 2.0], [28, 21, 297, 2.0], [31, 24, 508, 2.0],
+    [10, 2, 99, 1.5], [10, 2, 100, 1.5], [15, 17, 229, 2.0], [28, 21, 297, 2.0], [29, 26, 165, 2.0], [31, 24, 408, 2.0],
   ]
   for (const [hire, veteran, level, minRatio] of choices) {
     const s = freshGame(42)
@@ -160,7 +160,7 @@ test('newer allies push forward at equal evolution while breakthroughs still let
   }
 
   // At a fresh hire, the newest ally takes #1 over older allies funded to the same total budget.
-  for (const [newer, older, budget] of [[15, 14, 1e18], [15, 27, 1e18], [28, 15, 1e22], [31, 30, 3e40]]) {
+  for (const [newer, older, budget] of [[15, 14, 1e18], [15, 27, 1e18], [28, 15, 1e22], [29, 28, 1.2e25], [30, 29, 1.2e29], [31, 30, 1.2e34]]) {
     const s = freshGame(42)
     invest(s, newer, budget)
     invest(s, older, budget)
@@ -183,6 +183,16 @@ test('newer allies push forward at equal evolution while breakthroughs still let
   invest(evolved, 14, 1e18)
   invest(evolved, 15, 1e18)
   assert.ok(dps(evolved, 14) > dps(evolved, 15), 'evolved 古竜+2 outpaces unevolved 魔王 at the same budget')
+})
+
+test('the last allies are walls that rise one after the other, but never too far ahead of the one before', () => {
+  const paid = shopOrder().filter(i => UNITS[i].hire)
+  const steps = paid.slice(1).map((i, k) => UNITS[i].hire / UNITS[paid[k]].hire)
+  // Rewards grow by about a fifth per floor, so this is how many floors of income lie between two prices.
+  const floors = steps.map(step => Math.log(step) / Math.log(bounty(2) / bounty(1)))
+  floors.forEach((n, k) => assert.ok(n > 0 && n < 65, `${UNITS[paid[k + 1]].name} is ${n} floors away`))
+  const [count, dragon, knight] = floors.slice(-3)
+  assert.ok(35 < count && count < dragon && dragon < knight)
 })
 
 test('only hired units and the single next hireable ally are revealed; others stay hidden silhouettes', () => {

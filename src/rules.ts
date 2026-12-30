@@ -30,9 +30,9 @@ export const UNITS = [
   { name: '氷マンモス',   sprite: 42, hire: 4.5e14, baseCost: 7e13,    interval: 1.35, cycle: 5.6, swings: 5 },
   { name: '赤鬼',         sprite: 43, hire: 5.6e16, baseCost: 8.2e15,  interval: 0.93, cycle: 5.3, swings: 7 },
   { name: '海竜',         sprite: 44, hire: 6.2e21, baseCost: 8.3e20,  interval: 0.94, cycle: 5.1, swings: 7 },
-  { name: '吸血伯爵',     sprite: 45, hire: 3.5e27, baseCost: 4.2e26,  interval: 0.61, cycle: 4.8, swings: 8 },
-  { name: '骨竜',         sprite: 46, hire: 7.5e33, baseCost: 8.4e32,  interval: 1.24, cycle: 5.6, swings: 7 },
-  { name: '魔神騎士',     sprite: 47, hire: 2.8e40, baseCost: 3.4e39,  interval: 0.94, cycle: 5.5, swings: 8 },
+  { name: '吸血伯爵',     sprite: 45, hire: 1e25,   baseCost: 1.2e24,  interval: 0.61, cycle: 4.8, swings: 8 },
+  { name: '骨竜',         sprite: 46, hire: 1e29,   baseCost: 1.1e28,  interval: 1.24, cycle: 5.6, swings: 7 },
+  { name: '魔神騎士',     sprite: 47, hire: 1e34,   baseCost: 1.2e33,  interval: 0.94, cycle: 5.5, swings: 8 },
 ] as const
 
 const ALLY_ORDER = [...UNITS.keys()].filter(i => i > 0).sort((a, b) => UNITS[a].hire - UNITS[b].hire || a - b)
@@ -665,13 +665,25 @@ function milestoneWave(level: number) {
   return 1
 }
 
+// The attack of an ally before any bonus. `times` tells how often today's price was paid for it.
+function allyPower(i: number, level: number, times = 1) {
+  const unit = UNITS[i]
+  return powerEnvelope(invested(i, level) * times) * (1.036 ** (ALLY_TIER.get(i) ?? 0)) * ((unit.baseCost * times / 12) ** 0.024)
+    * milestoneWave(level) / (unit.swings / unit.cycle)
+}
+
+// An ally that was hired at `times` today's price belongs to the first level that is as strong today.
+export function levelAfterCut(i: number, level: number, times: number) {
+  const before = allyPower(i, level, times)
+  while (level < LEVEL_CAP && allyPower(i, level) < before) level++
+  return level
+}
+
 export function unitPower(s: Progress, i: number, level = s.levels[i], boosted = true) {
   if (level === 0) return 0
-  const unit = UNITS[i]
-  const wave = milestoneWave(level)
   const base = i === 0
-    ? 7 * (powerEnvelope(invested(0, level)) / powerEnvelope(invested(0, 1))) * wave
-    : powerEnvelope(invested(i, level)) * (1.036 ** (ALLY_TIER.get(i) ?? 0)) * ((unit.baseCost / 12) ** 0.024) * wave / (unit.swings / unit.cycle)
+    ? 7 * (powerEnvelope(invested(0, level)) / powerEnvelope(invested(0, 1))) * milestoneWave(level)
+    : allyPower(i, level)
   const familiar = s.familiar === 7 ? 1.2 : (i === 0 && s.familiar === 0) ? 1.5 : (i > 0 && s.familiar === 5) ? 1.25 : 1
   const multiplier = relicPower(s, 0) * blessingPower(s, 0) * familiar
     * relicPower(s, i ? 3 : 1) * stagePower(s.evolved[i])

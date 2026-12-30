@@ -1,7 +1,7 @@
 import {
   CONTRACT_CAP, COOLDOWN, DURATION, FAMILIARS, FOES, LEVEL_CAP, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS,
   SLIME_VARIANTS, STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, cleared, enemyLife, formation, freshGame, frontierLife,
-  opponentLife, opponents, provenVictims, skyTime,
+  levelAfterCut, opponentLife, opponents, provenVictims, skyTime,
 } from './rules.ts'
 import type { Daily, Progress } from './rules.ts'
 import { CHAPTERS } from './book.ts'
@@ -10,6 +10,8 @@ import { TROPHIES } from './trophies.ts'
 
 export const SAVE_ID = 'mao.tower.progress.v1'
 const PREVIOUS = SAVE_ID + '.previous'
+// Which prices the levels in a save were paid with.
+const PRICES = 2
 
 export interface Options {
   sound: boolean
@@ -31,7 +33,7 @@ export function newOptions(reduce = false): Options {
 }
 
 export function encode(s: Progress, options: Options, saved = Date.now()) {
-  return JSON.stringify({ s, options, saved })
+  return JSON.stringify({ s, options, saved, prices: PRICES })
 }
 
 function valid(value: unknown, max: number, integer = true, min = 0): value is number {
@@ -65,6 +67,10 @@ function addRecords(s: Progress) {
   s.sent = UNITS.map(() => 0)
   s.gilded = s.skies = 0
 }
+
+// The last three allies used to cost this many times as much. An ally fights with the gold that went into it, so whoever
+// had already hired one gets enough levels to keep its strength.
+const PRICE_CUTS = [[29, 350], [30, 7.64e4], [31, 2.84e6]] as const
 
 // Familiars used to join on their own, one after the other, as soon as the stars reached these numbers.
 const PAL_STARS = [20, 50, 100, 200, 450, 1000, 2300, 4800]
@@ -150,6 +156,7 @@ export function decode(raw: string | null): Snapshot | null {
     if (s.familiar < 0 ? s.pals.includes(1) : !s.pals[s.familiar]) return null
     if (!valid(s.best, SUMMIT * s.tower, true, SUMMIT * (s.tower - 1) + cleared(s))) return null
     if (!vector(s.levels, UNITS.map(() => LEVEL_CAP)) || !s.levels[0] || !s.levels[1]) return null
+    if (data.prices !== PRICES) for (const [i, times] of PRICE_CUTS) if (s.levels[i]) s.levels[i] = levelAfterCut(i, s.levels[i], times)
     if (s.evolved === undefined) {
       addEvolution(s, legacyStars)
       // An unpublished version could stop in front of an enemy that does not exist here.

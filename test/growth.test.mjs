@@ -187,6 +187,26 @@ test('legacy saves with evolution stones or from before evolution convert into g
   assert.equal('tactics' in odd, false)
 })
 
+test('the last three allies became far cheaper, and whoever had one already keeps its strength', () => {
+  // Attack values of the version with the old prices.
+  for (const [i, level, attack] of [
+    [29, 1, 9.58e29], [29, 10, 3.13e30], [29, 25, 2.99e31], [30, 1, 8.08e36], [30, 10, 2.52e37], [31, 1, 7.82e43], [31, 25, 2.29e45],
+  ]) {
+    const s = freshGame(8)
+    s.levels[28] = 40
+    s.levels[i] = level
+    s.met = s.levels.map(l => Number(l > 0))
+    const old = JSON.parse(encode(s, newOptions(), 1234))
+    delete old.prices
+    const kept = decode(JSON.stringify(old)).s
+    assert.ok(kept.levels[i] > level)
+    assert.ok(unitPower(kept, i) >= attack && unitPower(kept, i) < attack * 1.2, `${UNITS[i].name} Lv.${level}`)
+    assert.deepEqual({ ...kept, levels: 0 }, { ...s, levels: 0 })
+    assert.deepEqual(kept.levels.with(i, level), s.levels, 'nobody else changes')
+    assert.deepEqual(restored(kept), kept, 'and it happens once')
+  }
+})
+
 test('impossible legacy stones, stages and goals cannot enter the game', () => {
   const s = progress(41, { gems: 30, goal: 4, tally: 1 })
   assert.deepEqual(restored(s), s)
