@@ -10,7 +10,7 @@ import { DAILY } from './goals.ts'
 import type { Options, Snapshot } from './save.ts'
 import { decode, encode } from './save.ts'
 import {
-  AWAY_BATTLE, CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, GUARANTEED_CHEST_EVERY, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
+  CHEST_EVERY, DEEP, FAMILIARS, GIANT, GIANT_CHANCE, GUARANTEED_CHEST_EVERY, MORALE_CAP, MORALE_PCT, OFFLINE_CAP, PAL_ORDER,
   REBIRTH_CHEST_CAP, REBIRTH_CHEST_FLOORS, REPEAT_CHEST_FLOOR_PCT, REPEAT_CHEST_FLOOR_STEP, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SLIME_VARIANTS, offlinePercent, offlineReward, rebirthChests,
   relicAmount, relicBonus, relicFloor, relicRank, travelFactor, PRESTIGE_FLOOR, RAID_LAPS, RANKS, RELICS, SUMMIT, UNITS, WORLD_NAMES,
   bondPower, canBefriend, canEvolve, cleared, deploymentBonus, evolveCost, fmt, garrisonRate, isKnownUnit, levelCap, maxDemons,
@@ -23,7 +23,7 @@ import type { Progress } from './rules.ts'
 const line = (label: string, detail: string | number) =>
   `<div class="data"><span>${label}</span><b>${detail}</b></div>`
 const wide = (id: string, name: string) => `<button class="raised wide" id="${id}">${name}</button>`
-const absence = (s: Progress) => `閉じても${AWAY_BATTLE / 3600}時間は戦い続けます。その後は通常の放置収入の${Math.round(offlinePercent(s) * 10) / 10}%が貯まります（合わせて${OFFLINE_CAP / 3600}時間まで）。`
+const absence = (s: Progress) => `ゲームを開いていない間、階は進みません。通常の放置収入の${Math.round(offlinePercent(s) * 10) / 10}%が貯まります（${OFFLINE_CAP / 3600}時間まで）。`
 // What a finished day still had to pay, in a few words.
 export const lateText = ({ gems, chests }: { gems: number, chests: number }) =>
   [gems ? `魔晶石 +${fmt(gems)}` : '', chests ? `宝箱 +${chests}` : ''].filter(Boolean).join('　')
@@ -543,20 +543,13 @@ export class Dialogs {
     }
   }
 
-  // The numbers run up while the army still catches up on the time that went by.
-  welcome(report: () => Report & { late: string }) {
+  welcome({ seconds, full, gold }: Report, late: string) {
     this.show(`${icon(5)}おかえりなさい`, `
-      <p>留守の間も、魔物たちは戦っていました。</p>
-      <div id="away-report"></div>
+      <p>留守の間、魔物たちがゴールドを集めてくれました。</p>
+      <div id="away-report">${line('放置時間', timeText(seconds) + (full ? '（上限）' : ''))}
+        ${line('ゴールド獲得', '＋' + fmt(gold) + ' G')}
+        ${late ? line('前回のデイリー', late) : ''}</div>
       ${wide('continue', '塔へ戻る')}`)
-    this.follow('away-report', () => {
-      const { seconds, full, from, to, gold, chests, late } = report()
-      return line('放置時間', timeText(seconds) + (full ? '（上限）' : ''))
-        + line('到達した階', to > from ? `${from}階 → ${to}階` : `${to}階`)
-        + line('ゴールド獲得', '＋' + fmt(gold) + ' G')
-        + (chests > 0 ? line('宝箱', `+${chests} 個`) : '')
-        + (late ? line('前回のデイリー', late) : '')
-    })
     el('continue').onclick = () => this.sheet.close()
   }
 

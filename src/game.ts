@@ -685,7 +685,7 @@ export class Game {
     }
   }
 
-  // The part of a long absence in which the army rests. Short-lived buffs cannot be multiplied by it.
+  // Time that goes by without the player. The army rests where it stands. Short-lived buffs cannot be multiplied by it.
   offline(seconds: number) {
     if (!this.s.started || this.s.summit || seconds <= 0 || !Number.isFinite(seconds)) return 0
     this.timers(seconds)

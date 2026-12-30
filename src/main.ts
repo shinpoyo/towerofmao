@@ -1,5 +1,4 @@
 import { Absence } from './away.ts'
-import type { Report } from './away.ts'
 import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
@@ -51,12 +50,9 @@ async function boot() {
   // How far the game had come at the last save of this window.
   let lastSaved = 0
   let uiClock = 0
-  // The player looks on, is gone, or is back while the army still catches up on the time in between.
-  let presence: 'here' | 'gone' | 'back' = 'here'
-  let background = 0
+  // Nothing moves while the game is out of sight.
+  let gone = false
   const absence = new Absence()
-  let news!: Report & { late: string }
-  let greeted = false
   let noticeTimer = 0
   let toastTimer = 0
   let denyTimer = 0
@@ -274,34 +270,14 @@ async function boot() {
     return late
   }
 
-  // The player returns, or the page wakes up. From the next picture on the army catches up.
+  // The player returns, or the page wakes up. The army goes on from where it stood, and the floors that it holds have paid.
   function comeBack() {
-    absence.elapse()
-    presence = 'back'
-    news = { ...absence.report(game), late: '' }
-    scene.clear()
-    if (news.seconds < LONG_ABSENCE || !game.s.started || game.s.summit || sheet.sheet.open) return
-    greeted = true
-    sheet.welcome(() => news)
-  }
-
-  function catchUp() {
-    absence.elapse()
-    const done = absence.catchUp(game, sheet.sheet.open ? 45 : 24)
-    news = { ...absence.report(game), late: done ? newDay() : '' }
-    sheet.update()
-    if (!done) return
-    presence = 'here'
-    const { seconds, from, to, gold, chests, late } = news
-    if (to > PRESTIGE_FLOOR && from <= PRESTIGE_FLOOR) menu.badge(3)
-    if (!greeted) {
-      if (late) toast('前回のデイリー　' + late)
-      else if (seconds >= SHORT_ABSENCE && gold > 0) toast(`留守中　${to > from ? `+${to - from}階　` : ''}+${fmt(gold)} G`)
-    }
-    greeted = false
+    gone = false
+    const news = absence.settle(game), late = newDay(), { seconds, gold } = news
+    if (gold > 0 && seconds >= LONG_ABSENCE && !sheet.sheet.open) sheet.welcome(news, late)
+    else if (late) toast('前回のデイリー　' + late)
+    else if (gold > 0 && seconds >= SHORT_ABSENCE) toast(`留守中　+${fmt(gold)} G`)
     save()
-    renderHud()
-    if (chests > 0) popChest()
   }
 
   function restore(data: Snapshot) {
@@ -316,7 +292,7 @@ async function boot() {
     lockedUntil = 0
     el('notice').hidden = true
     menu.restart()
-    absence.begin(game, data.saved)
+    absence.moment = data.saved
     comeBack()
     syncOptions()
     now = performance.now()
@@ -375,8 +351,6 @@ async function boot() {
         break
       case 'rebirth': {
         lockedUntil = 0
-        // Whatever the army still had to catch up on ends with its old life.
-        absence.begin(game)
         menu.restart()
         el('notice').hidden = true
         save()
@@ -546,7 +520,7 @@ async function boot() {
     }
     hint.update()
     sheet.update()
-    const late = presence === 'here' && newDay()
+    const late = !gone && newDay()
     if (late) toast('前回のデイリー　' + late)
     quest.update()
     if (hung === quest.chip.hidden) {
@@ -696,26 +670,16 @@ async function boot() {
     const other = read()
     return other && other.saved > lastSaved ? other : null
   }
-  // In the background there are no pictures, but as long as the browser lets a clock tick the battle goes on.
-  function tick() {
-    if (rival()) return
-    absence.elapse()
-    absence.catchUp(game, 250)
-    save()
-  }
   function hide() {
     release()
-    if (presence !== 'gone') {
-      if (presence === 'here') absence.begin(game)
-      presence = 'gone'
+    if (!gone) {
+      gone = true
       save()
-      background = window.setInterval(tick, 60000)
     }
     sound.sync()
   }
   function resume() {
-    if (presence !== 'gone' || document.hidden) return
-    clearInterval(background)
+    if (!gone || document.hidden) return
     const other = rival()
     if (other) restore(other)
     else comeBack()
@@ -745,13 +709,9 @@ async function boot() {
       return
     }
     const dt = Math.max(0, (stamp - now) / 1000)
-    if (presence !== 'gone') {
+    if (!gone) {
       now = stamp
-      if (presence === 'here' && absence.gap > LAPSE) {
-        absence.begin(game)
-        comeBack()
-      }
-      if (presence === 'back') catchUp()
+      if (absence.gap > LAPSE) comeBack()
       else {
         game.advance(dt)
         absence.keepUp()
@@ -774,7 +734,7 @@ async function boot() {
     next()
   }
 
-  if (snap) absence.begin(game, snap.saved)
+  if (snap) absence.moment = snap.saved
   applyOptions()
   save()
   if (document.hidden) hide()

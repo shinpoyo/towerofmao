@@ -340,10 +340,9 @@ export function levelCap(i: number) {
 export const LEVEL_SPEED_PCT = 2
 export const LEVEL_SPEED_CAP = 60
 export const VARIANT_BASE_PCT = 1
-export const OFFLINE_CAP = 8 * 3600
+// With nobody looking the army rests. It climbs no floor, and those that it holds pay this share of the usual idle income.
 export const OFFLINE_PCT = 12.5
-// With nobody looking, the army fights on for an hour. Then it rests, and only the floors that it holds still pay.
-export const AWAY_BATTLE = 3600
+export const OFFLINE_CAP = 8 * 3600
 export const SKY_PERIOD = 180
 export const SKY_WINDOW = 18
 export const TICK = 1 / 30
@@ -916,13 +915,6 @@ export function offlinePercent(s: Progress) {
 export function offlineReward(s: Progress, seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0 || !s.started || s.summit) return 0
   return Math.floor(garrisonRate(s) * (Math.min(OFFLINE_CAP, seconds) * offlinePercent(s) / 100))
-}
-
-// How an absence is spent, in seconds, and whether it was longer than what counts.
-export function timeAway(seconds: number) {
-  const time = Number.isFinite(seconds) ? Math.max(0, Math.min(OFFLINE_CAP, seconds)) : 0
-  const battle = Math.min(AWAY_BATTLE, time)
-  return { battle, rest: time - battle, full: seconds > OFFLINE_CAP }
 }
 
 const suffix = ['', '万', '億', '兆', '京', '垓', '秭', '穣', '溝', '澗', '正', '載', '極']

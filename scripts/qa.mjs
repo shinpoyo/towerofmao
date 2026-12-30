@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import {
   DEEP, EVOLVE_COSTS, FAMILIARS, MAGIC, MORALE_PCT, OFFLINE_CAP, PAL_ORDER, RAID_LAPS, RANKS, RELICS, SKY_PERIOD, SUMMIT, UNITS,
   enemyLife, fmt, formation, freshGame, maxDemons, offlineReward, opponentLife, rebirthGems, relicFloor, relicRank, spellFacts,
-  spellQuote, startingGold, timeAway, unitPower,
+  spellQuote, startingGold, unitPower,
 } from '../src/rules.ts'
 import { SAVE_ID, encode, decode, newOptions } from '../src/save.ts'
 import { Game } from '../src/game.ts'
@@ -171,19 +171,15 @@ async function seed(page,s,age=-5,options = {...newOptions(),sound:false}) {
   await ready(page)
 }
 const stored = page => page.evaluate(id=>JSON.parse(localStorage.getItem(id)),SAVE_ID)
-// While the army catches up on time away, its saves belong to an earlier moment.
+// Until the time away is paid for, a save belongs to an earlier moment.
 const caughtUp = page => page.waitForFunction(id=>Date.now()-JSON.parse(localStorage.getItem(id)).saved < 3000,SAVE_ID)
-// The floors in the report of an absence, next to those of the same army in the bare simulation. The page plays on while
-// it catches up, which may be enough for one more floor.
-async function climbed(page,s,seconds) {
+// The report of an absence. It brings gold and nothing else. The page plays on behind it, which may be enough for a floor.
+async function rested(page,s,seconds) {
   await caughtUp(page)
-  const same = new Game(structuredClone(s)), {battle,rest} = timeAway(seconds)
-  same.advance(battle)
-  same.offline(rest)
   const report = await page.innerText('#away-report'), now = (await stored(page)).s
-  const last = Number(report.match(/(\d+)階\n/)[1])
-  assert.ok(last >= same.s.reached && last <= same.s.reached+1,`${report} instead of ${same.s.reached}`)
-  assert.ok(Math.abs((now.earned-s.earned)/(same.s.earned-s.earned)-1) < .05,'the gold is what the battle and the rest bring')
+  assert.match(report,/^放置時間\s+\S+\s+ゴールド獲得\s+＋\S+ G$/)
+  assert.ok(now.reached <= s.reached+1 && now.seconds < s.seconds+20,'the army has climbed nothing')
+  assert.ok(Math.abs((now.earned-s.earned)/offlineReward(s,seconds)-1) < .05,'the gold is what the held floors pay')
   return report
 }
 
@@ -584,7 +580,7 @@ async function progression(browser,tag) {
     assert.equal((await stored(page)).s.rebirths,1)
     const away = level(12)
     await seed(page,away,OFFLINE_CAP+120)
-    assert.match(await climbed(page,away,OFFLINE_CAP+120),/放置時間\s+8時間0分（上限）/)
+    assert.match(await rested(page,away,OFFLINE_CAP+120),/放置時間\s+8時間0分（上限）/)
     await capture(page,tag+'offline')
     await page.tap('#continue')
     await page.reload()
@@ -1041,12 +1037,11 @@ async function records(browser,tag,touch) {
     assert.deepEqual(next.daily.map(q => q.id),questsOf(busy,today+1).map(q => q.id))
     assert.ok(next.daily.every(q => !busy.daily.some(old => old.id === q.id)),'none of them is the same as before')
     assert.deepEqual(await page.locator('.row .title').allTextContents(),next.daily.map(q => QUESTS[q.id].text))
-    // After a longer absence the dialog says the same. Battles from before midnight still count for the day that ended.
+    // After a longer absence the dialog says the same.
     const slept = {...busy,day:today-2}, same = new Game(structuredClone(slept))
-    same.advance(3600)
-    same.offline(3600)
+    same.offline(7200)
     const late = same.today(today).gems
-    assert.ok(late >= gems)
+    assert.equal(late,gems)
     await seed(page,slept,7200)
     await caughtUp(page)
     assert.ok((await label('#dialog-body')).includes('前回のデイリー魔晶石 +'+late))
@@ -1436,9 +1431,12 @@ async function spellCard(page,i,label) {
   await page.locator('#hint').waitFor()
   const found = await page.evaluate(async i=>{
     const node = document.querySelector('#hint'), toast = document.querySelector('#toast'), box = selector => document.querySelector(selector).getBoundingClientRect()
-    toast.textContent = 'ゴールドが足りません'
-    toast.hidden = false
-    await Promise.all([node,toast].flatMap(n => n.getAnimations()).map(a => a.finished))
+    // The game may put away a message of its own at this very moment. The next try then has the place for itself.
+    do {
+      toast.textContent = 'ゴールドが足りません'
+      toast.hidden = false
+      await Promise.all([node,toast].flatMap(n => n.getAnimations()).map(a => a.finished.catch(() => {})))
+    } while (toast.hidden)
     const card = box('#hint'), button = box('#spell-'+i), found = []
     const tip = card.left + node.clientLeft + parseFloat(node.style.getPropertyValue('--tip'))
     const meets = b => Math.min(card.right,b.right) > Math.max(card.left,b.left)+1 && Math.min(card.bottom,b.bottom) > Math.max(card.top,b.top)+1
@@ -1538,7 +1536,7 @@ async function treasures(browser,tag,touch) {
     assert.ok((await page.innerText('#dialog-body')).includes(fmt(offlineReward(updated,3600))+' G / 時間'))
     await capture(page,name+'income')
     await seed(page,updated,OFFLINE_CAP-60)
-    assert.match(await climbed(page,updated,OFFLINE_CAP-60),/放置時間\s+7時間59分\s/)
+    assert.match(await rested(page,updated,OFFLINE_CAP-60),/放置時間\s+7時間59分\s/)
     await capture(page,name+'away')
     await press('#continue')
     // On a busy computer the bat may strike before the tap, which changes the luck of the slime. The same save then starts over.
@@ -1708,24 +1706,21 @@ async function celebrations(browser,tag,touch) {
   } finally { await page.close() }
 }
 
-// The game never stops: not behind a question, not in the background, not while the device sleeps.
+// The army climbs while the game is on the screen, even behind a question, and never while it is out of sight.
 async function absences(browser,tag,touch) {
   const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
   const name = tag + (touch ? 'phone-' : 'pc-')
   const press = sel => touch ? page.tap(sel) : page.click(sel)
   const played = async () => (await stored(page)).s.seconds
   try {
-    // The clock, the visibility of the page and its slow ticks in the background, all in the hands of the test.
+    // The clock and the visibility of the page, both in the hands of the test.
     await page.addInitScript(() => {
-      const clock = Date.now.bind(Date), every = window.setInterval.bind(window)
+      const clock = Date.now.bind(Date)
       Object.assign(window,{skipped:0,hiding:false})
       Date.now = () => clock() + window.skipped*1000
       Object.defineProperty(document,'hidden',{get:() => window.hiding})
-      window.setInterval = (f,ms) => {
-        if (ms !== 60000) return every(f,ms)
-        window.minute = f
-        return every(() => {},ms)
-      }
+      // A page that is being left is hidden as well.
+      window.addEventListener('pagehide',() => { window.hiding = true })
       window.hide = hiding => {
         window.hiding = hiding
         document.dispatchEvent(new Event('visibilitychange'))
@@ -1737,39 +1732,42 @@ async function absences(browser,tag,touch) {
     await sleep(300)
     await page.evaluate(() => hide(true))
     const gone = await stored(page)
-    await sleep(300)
-    assert.equal(await played(),gone.s.seconds,'without a tick the page rests')
-    await page.evaluate(() => { skipped += 60; minute() })
-    const ticked = await stored(page)
-    assert.ok(Math.abs(ticked.s.seconds-gone.s.seconds-60) < 2,'in the background a minute is played at once')
-    assert.ok(Math.abs(ticked.saved-gone.saved-60e3) < 2e3)
-    await page.evaluate(() => { skipped += 300; hide(false) })
-    await page.waitForFunction(() => /^留守中　\+\d+階　\+\S+ G$/.test(document.querySelector('#toast').textContent))
+    await page.evaluate(() => { skipped += 300 })
+    await sleep(1500)
+    assert.deepEqual(await stored(page),gone,'out of sight nothing moves')
+    // The save that is made in the very moment of coming back.
+    const back = await page.evaluate(id => {
+      hide(false)
+      return JSON.parse(localStorage.getItem(id))
+    },SAVE_ID)
+    const paid = back.s.earned-gone.s.earned
+    assert.deepEqual(back.s,{...gone.s,gold:gone.s.gold+paid,earned:gone.s.earned+paid},'the army stands where it was')
+    assert.ok(Math.abs(paid/offlineReward(gone.s,(back.saved-gone.saved)/1000)-1) < .01)
+    await page.waitForFunction(() => /^留守中　\+\S+ G$/.test(document.querySelector('#toast').textContent))
     assert.equal(await page.isVisible('#continue'),false,'a few minutes are told in passing')
-    const back = await stored(page)
-    assert.ok(Math.abs(back.s.seconds-gone.s.seconds-360) < 4)
-    assert.ok(back.s.reached > gone.s.reached)
     await capture(page,name+'back')
+    await page.waitForFunction(([id,from]) => JSON.parse(localStorage.getItem(id)).s.seconds > from+3,[SAVE_ID,gone.s.seconds])
 
     // Another window has played on in the meantime. This one must not overwrite it, and goes on from there.
     await page.evaluate(() => hide(true))
     const mine = await stored(page)
     const theirs = {...mine,s:{...mine.s,gems:777},saved:mine.saved+70e3}
     await page.evaluate(([key,raw]) => localStorage.setItem(key,raw),[SAVE_ID,JSON.stringify(theirs)])
-    await page.evaluate(() => { skipped += 60; minute() })
+    await page.evaluate(() => { skipped += 120 })
+    await sleep(300)
     assert.deepEqual(await stored(page),theirs,'the progress of another window is safe')
-    await page.evaluate(() => { skipped += 60; hide(false) })
+    await page.evaluate(() => hide(false))
     await caughtUp(page)
     assert.equal(await page.textContent('#gems'),'777')
-    assert.ok(Math.abs(await played()-theirs.s.seconds-50) < 4,'and the time since then is played')
+    assert.ok(await played() < theirs.s.seconds+4,'and nobody has fought since then')
 
     // The device sleeps for half an hour with the page in sight.
     const before = await stored(page)
     await page.evaluate(() => { skipped += 1800 })
     await page.locator('#away-report').waitFor()
     await caughtUp(page)
-    assert.match(await page.innerText('#away-report'),/放置時間\s+30分\d+秒\s+到達した階\s+\d+階 → \d+階\s+ゴールド獲得\s+＋\S+ G/)
-    assert.ok(Math.abs(await played()-before.s.seconds-1800) < 8)
+    assert.match(await page.innerText('#away-report'),/^放置時間\s+30分\d+秒\s+ゴールド獲得\s+＋\S+ G$/)
+    assert.ok(await played() < before.s.seconds+8,'the army has slept as well')
     await capture(page,name+'asleep')
     const report = await page.innerText('#away-report'), seconds = await played()
     await sleep(5000)
@@ -1777,7 +1775,7 @@ async function absences(browser,tag,touch) {
     assert.equal(await page.innerText('#away-report'),report,'which stays as it is')
     await press('#continue')
 
-    // Before a rebirth the battle goes on as well, and the question keeps up with it.
+    // Behind the question of a rebirth the battle goes on as well, and the text keeps up with it.
     const strong = UNITS.map(u=>u.hire < 1e12 ? 260 : 0)
     await seed(page,level(118,{levels:strong,met:strong.map(n=>Number(n>0)),gems:5}))
     await press('#tab-3')
@@ -1792,7 +1790,7 @@ async function absences(browser,tag,touch) {
     await press('#accept')
     const reborn = (await stored(page)).s
     assert.equal(reborn.gems,5+rebirthGems({...reborn,floor:reborn.best+1,reached:reborn.best+1})+Math.floor((reborn.best-110)/10)*2,'the reward is that of the last floor')
-    console.log('✓',name,'background, another window, a sleeping device and a rebirth: the battle goes on')
+    console.log('✓',name,'out of sight, another window and a sleeping device: nobody climbs; behind a dialog the battle goes on')
   } finally { await page.close() }
 }
 
