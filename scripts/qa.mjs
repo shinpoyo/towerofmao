@@ -1499,6 +1499,17 @@ async function treasures(browser,tag,touch) {
     assert.match(await page.innerText('.chest-effect'),/留守中のゴールド.*\+10%/)
     await capture(page,name+'bank')
     await press('#chest-done')
+    // Where nothing stands in the way, a relic simply grows on.
+    for (const [relic,from,told] of [[11,10,/^仲間の体力\s+\+100%\s*→\s*\+110%$/],[DEEP.diary,5,/^転生時のスライム\s+Lv\.100\s*→\s*Lv\.120$/]]) {
+      await seed(page,lucky({rebirths:2,chests:1,relics:RELICS.map((r,i)=>i === relic ? from : i < 16 ? 12 : 1)},([found]) => found === relic))
+      await press('#chest-fab')
+      await press('#chest-open')
+      await page.waitForSelector('#chest-done')
+      assert.match((await page.innerText('.chest-effect')).trim(),told)
+      await press('#chest-done')
+      await press('#tab-2')
+      assert.ok(!(await page.innerText(`[data-relic="${relic}"]`)).includes('最大'))
+    }
     // One relic of every rank and more, down to the spring that calls a slime a second without a hand on the button.
     await seed(page,level(201,{rebirths:2,glow:0,relics:RELICS.map((r,i)=>relicFloor(i)>200 ? 0 : Math.min(i === DEEP.spring ? 60 : 3,r.cap || 3))}))
     await press('#tab-2')
@@ -1672,7 +1683,7 @@ async function celebrations(browser,tag,touch) {
     assert.deepEqual((await stored(page)).s.relics,opened.s.relics)
 
     // Each relic for the next life says once more what it brought.
-    const gifted = level(201,{gems:100,relics:RELICS.map((_,i)=>Number(i<DEEP.flag)+3*Number(i>=DEEP.purse))})
+    const gifted = level(201,{gems:100,met:UNITS.map(() => 1),relics:RELICS.map((_,i)=>Number(i<DEEP.flag)+3*Number(i>=DEEP.purse))})
     await seed(page,gifted)
     await press('#tab-3')
     await press('[data-reset]')

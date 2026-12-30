@@ -1,7 +1,7 @@
 import {
   CONTRACT_CAP, COOLDOWN, DURATION, FAMILIARS, FOES, MAGIC, MORALE_CAP, PRESTIGE_FLOOR, RAID_LAPS, RELICS,
-  SLIME_VARIANTS, STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, cleared, enemyLife, formation, freshGame, frontierLife,
-  levelAfterCut, levelAfterSplit, levelCap, opponentLife, opponents, provenVictims, skyTime,
+  SLIME_VARIANTS, STAGE_CAP, STONE_TO_GEMS, SUMMIT, UNITS, canGlow, cleared, enemyLife, formation, freshGame, frontierLife,
+  levelAfterCut, levelAfterSplit, levelCap, opponentLife, opponents, provenVictims, skyTime, spellDuration, spellRest,
 } from './rules.ts'
 import type { Daily, Progress } from './rules.ts'
 import { CHAPTERS } from './book.ts'
@@ -129,13 +129,16 @@ export function decode(raw: string | null): Snapshot | null {
     if (!vector(s.relics, Array(RELICS.length).fill(1e9))) return null
     if (s.glow === undefined) s.glow = -1
     if (!valid(s.glow, RELICS.length - 1, true, -1)) return null
-    if (s.glow >= 0 && (!s.rebirths || !s.relics[s.glow] || RELICS[s.glow].cap)) return null
+    if (s.glow >= 0 && (!s.rebirths || !s.relics[s.glow] || !canGlow(s.glow))) return null
     if (s.skyClaim === undefined) s.skyClaim = 0
     if (!valid(s.skyClaim, skyTime(s.seconds).flight)) return null
     if (s.chests === undefined) s.chests = 0
     if (!valid(s.chests, 1e9)) return null
     if (!vector(s.blessings, Array(3).fill(CONTRACT_CAP))) return null
-    if (!vector(s.active, DURATION.map(d => d * 4), false) || !vector(s.cooldown, COOLDOWN.map(c => c * 2), false)) return null
+    // Earlier versions cast spells for up to four times their plain duration.
+    const lasts = DURATION.map((d, i) => Math.max(d * 4, spellDuration(s, i)))
+    const rests = COOLDOWN.map((c, i) => Math.max(c * 2, spellDuration(s, i) + spellRest(s, i)))
+    if (!vector(s.active, lasts, false) || !vector(s.cooldown, rests, false)) return null
     const minimumStars = s.rebirths * (PRESTIGE_FLOOR / 5)
     let legacyStars = valid(s.stars, s.rebirths ? Number.MAX_SAFE_INTEGER : 0, true, minimumStars) ? s.stars : minimumStars
     if (s.version === 1) {

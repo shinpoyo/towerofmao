@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
   BOSS_BONUS_TIME, COOLDOWN, DEEP, DURATION, LEVEL_CAP, MAGIC, MILESTONES, OFFLINE_CAP, PRESTIGE_FLOOR, RELICS,
-  SLIME_VARIANTS, SPEED_RELIC_CAP, SUMMIT, TICK, UNITS, bounty, cleared, costDiscount, critChance, enemyLife, fmt,
+  SLIME_VARIANTS, SUMMIT, TICK, UNITS, bounty, cleared, costDiscount, critChance, enemyLife, fmt,
   formation, freshGame, garrisonRate, goldMultiplier, isKnownUnit, levelCap, magicStep, maxDemons, nextHireable, nextRank,
-  pace, quote, rankProgress, rebirthGems, relicStatText, shopOrder, spawnPeriod, spellCost, spellDuration, spellFacts, spellPower, spellQuote, swings,
-  unitCost, unitPower, variantChance,
+  pace, quote, rankProgress, rebirthGems, relicStatText, shopOrder, spawnPeriod, spellCost, spellDuration, spellFacts, spellPower, spellQuote, stamina, swings,
+  teamwork, unitCost, unitPower, variantChance,
 } from '../src/rules.ts'
 import { SAVE_ID, decode, encode, newOptions, readSave, writeSave } from '../src/save.ts'
 import { play } from '../scripts/balance.mjs'
@@ -316,7 +316,7 @@ test('what a spell says about itself is what happens when it is cast', () => {
   const grown = { magic: [8, 6, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : 0) }
   const deep = { magic: [8, 6, 3, 0, 0, 0, 0, 0, 0, 0], relics: RELICS.map((_, i) => i === 7 ? 2 : i === 8 ? 6 : i === DEEP.lantern ? 1 : 0) }
   // The clock may bring a spell back, which has a test of its own.
-  const capped = { magic: MAGIC.map(spell => spell.cap), relics: RELICS.map((_, i) => i === DEEP.watch ? 0 : 40), familiar: 6 }
+  const late = { magic: MAGIC.map(spell => spell.cap), relics: RELICS.map((_, i) => i === DEEP.watch ? 0 : 40), familiar: 6 }
   assert.deepEqual([0, 1].map(i => spellFacts(freshGame(1), i)), [
     { effect: '全員の攻撃力', power: '×1.6', lasts: '20秒', rests: '5分' },
     { effect: '獲得ゴールド', power: '×1.5', lasts: '30秒', rests: '10分' },
@@ -329,15 +329,15 @@ test('what a spell says about itself is what happens when it is cast', () => {
     { effect: '全員の攻撃力', power: '×2.08', lasts: '24.8秒', rests: '4分33秒' },
     { effect: '獲得ゴールド', power: '×1.87', lasts: '37.2秒', rests: '9分5秒' },
   ])
-  assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...capped }, i)), [
-    { effect: '全員の攻撃力', power: '×12.6', lasts: '40秒', rests: '1分40秒' },
-    { effect: '獲得ゴールド', power: '×12.38', lasts: '1分', rests: '3分20秒' },
+  assert.deepEqual([0, 1].map(i => spellFacts({ ...freshGame(1), ...late }, i)), [
+    { effect: '全員の攻撃力', power: '×18.2', lasts: '52秒', rests: '1分40秒' },
+    { effect: '獲得ゴールド', power: '×17.88', lasts: '1分18秒', rests: '3分20秒' },
   ])
   const parseSpan = told => {
     const mins = told.match(/(\d+)分/), secs = told.match(/([\d.]+)秒/)
     return (mins ? Number(mins[1]) * 60 : 0) + (secs ? Number(secs[1]) : 0)
   }
-  for (const more of [{}, grown, deep, capped]) {
+  for (const more of [{}, grown, deep, late]) {
     for (const i of [0, 1]) {
       const game = at(300, { ...more, levels: UNITS.map(() => 60) }), strength = () => i ? goldMultiplier(game.s) : unitPower(game.s, 2)
       const wait = over => {
@@ -455,12 +455,15 @@ test('new spells and relics expand build options cleanly with caps and discounts
   s.relics[14] = 30
   close(critChance(s), 0.59)
   assert.equal(relicStatText(14, 3), '会心率 +1.5%')
-  assert.equal(relicStatText(13, 25), '強化コスト軽減 -25%（最大）')
+  // Every strike is critical in the end, but not a penny more than half of a price is saved by the scales.
+  assert.ok(critChance({ ...s, familiar: 4, relics: s.relics.map((n, i) => i === 14 ? 100 : n) }) > 1 - 1e-9)
+  assert.equal(relicStatText(13, 25), '強化コスト軽減 -25%')
+  assert.equal(relicStatText(13, 50), '強化コスト軽減 -50%（最大）')
   const fullCost = unitCost(0, 9)
   s.magic[9] = 100
-  s.relics[13] = 25
-  close(costDiscount(s), 0.75 * 0.62)
-  assert.ok(Math.abs(unitCost(0, 9, s) - fullCost * 0.75 * 0.62) <= 1)
+  s.relics[13] = 50
+  close(costDiscount(s), 0.5 * 0.62)
+  assert.ok(Math.abs(unitCost(0, 9, s) - fullCost * 0.5 * 0.62) <= 1)
   s.floor = 101; s.reached = 101; s.relics[15] = 5
   assert.equal(rebirthGems(s), 63)
 })
@@ -499,11 +502,11 @@ test('the silver shield lets allies, not slimes, land exactly a tenth more strik
   const shield = 11
   assert.equal(RELICS[shield].name, '白銀の盾')
   assert.equal(relicStatText(shield, 1), '仲間の体力 +10%')
-  assert.equal(relicStatText(shield, 10), '仲間の体力 +100%（最大）')
+  assert.equal(relicStatText(shield, 11), '仲間の体力 +110%')
   const s = freshGame(5)
-  for (const level of [0, 1, 2, 7, 10, 25]) {
+  for (const level of [0, 1, 2, 7, 10, 25, 300]) {
     s.relics[shield] = level
-    for (let i = 1; i < UNITS.length; i++) close(swings(s, i), UNITS[i].swings * (1 + Math.min(level, 10) / 10))
+    for (let i = 1; i < UNITS.length; i++) close(swings(s, i), UNITS[i].swings * (1 + level / 10))
     for (const variant of SLIME_VARIANTS.keys()) assert.equal(swings(s, 0, variant), swings(freshGame(5), 0, variant))
   }
   // Strikes landed on each visit of one kind, against an enemy that never falls.
@@ -525,6 +528,43 @@ test('the silver shield lets allies, not slimes, land exactly a tenth more strik
   const slowest = UNITS.findIndex(u => u.name === '骨竜')
   const long = visits(slowest, 10)
   assert.ok(long.length > 10 && long.every(n => n === UNITS[slowest].swings * 2), 'the time limit leaves room for every strike')
+})
+
+test('however fast and tough the allies get, nothing of it is lost when a floor has no more room for them', () => {
+  const [boots, feather, shield] = [4, 9, 11], kinds = [1, 7, 22, 43]
+  // What one kind deals in ten minutes to an enemy that never falls, next to what its numbers promise.
+  const share = (kind, relics) => {
+    const g = at(1989, { hp: 1e300, levels: UNITS.map((_, i) => i === kind ? 300 : 0), relics: RELICS.map((_, i) => relics[i] ?? 0) })
+    g.random = () => .999
+    g.advance(120)
+    let damage = 0, crowd = 0
+    g.emit = e => { if (e.type === 'hit') damage += e.value }
+    for (let k = 0; k < 600; k++) {
+      g.advance(1)
+      crowd = Math.max(crowd, g.army.length)
+    }
+    assert.ok(crowd <= 6)
+    return damage / (600 * unitPower(g.s, kind) * swings(g.s, kind) / spawnPeriod(g.s, kind))
+  }
+  for (const relics of [{}, { [shield]: 10 }, { [shield]: 40 }, { [shield]: 150 }, { [boots]: 100 }, { [feather]: 100 }, { [boots]: 60, [feather]: 60, [shield]: 60 }]) {
+    for (const kind of kinds) {
+      const landed = share(kind, relics)
+      assert.ok(landed > .88 && landed < 1.12, `ally ${kind} with ${JSON.stringify(relics)} lands ${landed}`)
+    }
+  }
+  // As long as there is room, everybody strikes for himself alone.
+  for (let i = 0; i < UNITS.length; i++) assert.equal(teamwork(freshGame(5), i), 1)
+})
+
+test('the glow of a rebirth doubles speed, spells, marching and stamina as well', () => {
+  const told = (i, glow) => {
+    const s = { ...freshGame(5), relics: RELICS.map((_, k) => k === i ? 10 : 0), glow }
+    return { 4: UNITS[1].interval / pace(s, 1), 8: spellDuration(s, 0) / DURATION[0], 9: UNITS[1].cycle / spawnPeriod(s, 1), 11: stamina(s) }[i]
+  }
+  for (const [i, once] of [[4, .3], [8, .4], [9, .2], [11, 1]]) {
+    close(told(i, -1), 1 + once)
+    close(told(i, i), 1 + 2 * once)
+  }
 })
 
 test('going back down earns gold on cleared floors without handing out chests or boss gems again', () => {

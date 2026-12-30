@@ -1,10 +1,10 @@
 import {
   BATCHES, BLESSINGS, BOSS_BONUS_TIME, CHEST_EVERY, DEEP, FAMILIARS, FAMILIAR_PERIOD, GIANT, GIANT_CHANCE, GOLDEN_CHANCE,
-  GOLDEN_GOLD, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RANKS, RELICS, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
-  blessingPower, bonusPower, bossMagicMult, bounty, canBefriend, canEvolve, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
+  GOLDEN_GOLD, MAGIC, MORALE_CAP, MORALE_PCT, RAID_GOLD, RANKS, RELICS, SIDE_BY_SIDE, SKY_WINDOW, SLIME_VARIANTS, SUMMIT, TICK, UNITS,
+  blessingPower, bonusPower, bossMagicMult, bounty, canBefriend, canEvolve, canGlow, clearedBefore, contractQuote, critChance, evolveCost, floorAbove, foeIndex, freshGame,
   frontierLife, garrisonRate, goldMultiplier, guaranteedChest, isRanged, levelCap, maxDemons, movement, newLife, offlineReward, opponentLife, opponents, pace,
   pickSlimeVariant, plainPower, quote, raiding, rebirthChests, rebirthGems, relicAmount, relicFloor,
-  relicPower, relicRank, repeatChestChance, skyTime, spawnPeriod, spellDuration, spellQuote, spellRest, stamina, swings,
+  relicPower, relicRank, repeatChestChance, skyTime, spawnPeriod, spellDuration, spellQuote, spellRest, stamina, swings, teamwork,
   travelFactor, unitCost, unitPower, variantChance,
 } from './rules.ts'
 import type { Progress } from './rules.ts'
@@ -439,7 +439,7 @@ export class Game {
       gilded: old.gilded, skies: old.skies, day: old.day, daily: old.daily.map(q => ({ ...q })), trophies: { ...old.trophies },
       gold,
     }
-    const owned = RELICS.map((_, i) => i).filter(i => !RELICS[i].cap && old.relics[i])
+    const owned = RELICS.map((_, i) => i).filter(i => canGlow(i) && old.relics[i])
     const candidates = owned.length > 1 ? owned.filter(i => i !== old.glow) : owned
     if (candidates.length) this.s.glow = candidates[Math.floor(this.random() * candidates.length)]
     this.s.hp = opponentLife(this.s)
@@ -518,7 +518,7 @@ export class Game {
     const basePower = kind < 0 ? s.levels.reduce((best, lv, i) => lv ? Math.max(best, unitPower(s, i)) : best, 0)
       : unitPower(s, kind)
     const variantMult = v && variant > 0 ? v.powerMult * (variant === GIANT ? 1 : relicPower(s, 10)) : 1
-    const power = basePower * variantMult
+    const power = basePower * variantMult * teamwork(s, kind)
     const matchup = boss
       ? (s.familiar === 2 ? 1.35 : 1) * relicPower(s, 5) * blessingPower(s, 2) * bossMagicMult(s)
         * (floor === s.reached ? 1 + s.morale * MORALE_PCT / 100 : 1)
@@ -642,7 +642,7 @@ export class Game {
         // Bound the reserves so instant victories cannot accumulate unlimited troops.
         let present = 0
         for (const u of this.army) if (u.kind === i) present++
-        if (present < 6) this.spawn(i)
+        if (present < SIDE_BY_SIDE) this.spawn(i)
         this.arrival[i] += spawnPeriod(s, i)
       }
     }

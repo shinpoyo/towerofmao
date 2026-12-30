@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { Game } from '../src/game.ts'
 import {
   DEEP, GIANT, GOLDEN_CHANCE, GOLDEN_GOLD, GUARANTEED_CHEST_EVERY, OFFLINE_CAP, RANKS, RELICS, REPEAT_CHEST_PCT, SKY_PERIOD, SKY_WINDOW, SUMMIT, TICK,
-  bounty, enemyLife, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, guaranteedChest, maxDemons,
-  offlineReward, opponentLife, rebirthChests, relicAmount, relicBonus, relicFloor, relicPower, relicRank, relicStatText, repeatChestChance,
+  bounty, canGlow, enemyLife, fmt, formation, freshGame, frontierLife, garrisonRate, goldMultiplier, guaranteedChest, levelCap, maxDemons,
+  newLife, offlineReward, opponentLife, rebirthChests, relicAmount, relicBonus, relicFloor, relicPower, relicRank, relicStatText, repeatChestChance,
   shopOrder, spellDuration, spellEncore, spellPower, spellRest, startingGold, travelFactor, unitPower,
 } from '../src/rules.ts'
 import { GUIDE } from '../src/goals.ts'
@@ -84,7 +84,6 @@ test('a relic comes from its floor on and never before, however lucky the draw, 
     assert.ok([...open].every(k=>relicFloor(k)<=floor))
     const { sign, effect, unit, steps, cap } = RELICS[i]
     assert.equal(relicStatText(i,1),effect+' '+(unit === undefined ? sign+relicAmount(i,1)+'%' : relicBonus(i,1)))
-    assert.equal(relicAmount(i,999),relicAmount(i,cap))
     assert.ok(!steps || steps.length===cap)
   }
   const g=at(101,101)
@@ -92,6 +91,29 @@ test('a relic comes from its floor on and never before, however lucky the draw, 
   g.rebirth()
   assert.equal(g.s.floor,1)
   assert.deepEqual([draw(g,.06),draw(g,.2),draw(g,.2,.9)],[DEEP.map,DEEP.flag,DEEP.spring])
+})
+
+test('relics grow without an end, except where a last level is needed', () => {
+  const last=RELICS.flatMap((r,i)=>r.cap ? [[r.name,relicBonus(i,r.cap)]] : [])
+  assert.deepEqual(last,[
+    ['賢者の天秤','-50%'],['幸運のクローバー','+50%'],['疾走の旗','-30%'],['破城の槌','-60%'],['双子の雫','+100%'],['金運の鈴','+95%'],
+    ['双葉の鍵','+25%'],['財宝の地図','+20%'],['時戻しの時計','+60%'],['旅立ちの財布','+1.00e270 G'],['前世の日記','Lv.3,300'],
+    ['約束の手紙',`+${shopOrder().length-2}体`],['スライムの泉','1秒に1体'],
+  ])
+  RELICS.forEach((r,i)=>{
+    assert.equal(relicStatText(i,r.cap || 1e4).endsWith('（最大）'),r.cap>0)
+    if (r.cap) {
+      assert.equal(relicAmount(i,r.cap+99),relicAmount(i,r.cap))
+      assert.ok(relicAmount(i,r.cap)!==relicAmount(i,r.cap-1),r.name+' grows up to its last level')
+    } else for (const n of [1,10,60,999]) assert.ok(Math.abs(relicAmount(i,n)-r.pct*n)<1e-6,r.name)
+  })
+  // These four end where the game itself does.
+  assert.equal(relicAmount(DEEP.diary,RELICS[DEEP.diary].cap),levelCap(0))
+  assert.ok(Math.abs(GOLDEN_CHANCE+relicAmount(DEEP.bell,RELICS[DEEP.bell].cap)/100-1)<1e-9)
+  for (let n=1; n<=RELICS[DEEP.purse].cap; n++) assert.match(fmt(relicAmount(DEEP.purse,n)),n<=24 ? /^(1|100)[^\d.]$/ : /^1\.00e\d+$/)
+  // Nobody gets the scales for nothing: only the plain bonuses of common relics may be doubled.
+  assert.deepEqual(RELICS.flatMap((r,i)=>i<16 && !canGlow(i) ? [r.name] : []),['賢者の天秤','幸運のクローバー'])
+  assert.ok(!Object.values(DEEP).some(canGlow))
 })
 
 test('the first chest holds the crown, a rank with nothing to give passes its share down, and common relics grow side by side', () => {
@@ -103,11 +125,9 @@ test('the first chest holds the crown, a rank with nothing to give passes its sh
   assert.equal(relicRank(draw(g,0)),2,'no legend yet, but the map')
   g.s.best=SUMMIT
   assert.equal(relicRank(draw(g,0)),3)
-  const full=rank=>RELICS.forEach((r,i)=>{ if (relicRank(i)===rank) g.s.relics[i]=r.cap })
-  for (const rank of [3,2,1]) {
-    full(rank)
-    assert.equal(relicRank(draw(g,0)),rank-1)
-  }
+  RELICS.forEach((r,i)=>{ if (relicRank(i)===3) g.s.relics[i]=r.cap })
+  assert.equal(relicRank(draw(g,0)),2,'the legends are complete')
+  for (const rank of [0,1,2]) assert.ok(RELICS.some((r,i)=>relicRank(i)===rank && !r.cap),'the other ranks never run out')
   const {relics}=g.s
   for (let i=0; i<16; i++) relics[i]=5
   relics[1]=4
@@ -171,7 +191,7 @@ test('rebirth adds 0–5 chests from this run and doubles one bonus without alte
   }
   const g = at(301)
   g.s.relics[0]=3
-  g.s.relics[4]=10
+  g.s.relics[13]=10
   g.s.chests=2
   assert.ok(g.rebirth())
   assert.equal(g.s.chests,4)
@@ -179,7 +199,7 @@ test('rebirth adds 0–5 chests from this run and doubles one bonus without alte
   assert.equal(relicPower(g.s,0),1.3)
   assert.equal(relicStatText(0,3,g.s.glow),'全員の攻撃力 +30%')
   assert.deepEqual(restored(g.s),g.s)
-  for (const glow of [4,6,DEEP.bank,DEEP.map,DEEP.watch,DEEP.lantern,DEEP.purse,DEEP.diary,DEEP.letter,DEEP.spring,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
+  for (const glow of [13,6,DEEP.bank,DEEP.map,DEEP.watch,DEEP.lantern,DEEP.purse,DEEP.diary,DEEP.letter,DEEP.spring,RELICS.length]) assert.equal(restored({...g.s,glow}),undefined)
   Object.assign(g.s,{floor:101,reached:101,hp:enemyLife(101)})
   g.s.relics[1]=1
   assert.ok(g.rebirth())
@@ -193,8 +213,9 @@ test('rebirth adds 0–5 chests from this run and doubles one bonus without alte
 })
 
 test('three relics prepare the next life: gold, a trained slime and the cheapest allies, and nothing without them', () => {
-  const born = (purse, diary, letter) => {
+  const born = (purse, diary, letter, met = 99) => {
     const g = at(101)
+    shopOrder().forEach((i,place)=>{ g.s.met[i]=Number(place<2+met) })
     Object.assign(g.s.relics,{[DEEP.purse]:purse,[DEEP.diary]:diary,[DEEP.letter]:letter})
     assert.ok(g.rebirth())
     assert.deepEqual(restored(g.s),g.s)
@@ -204,19 +225,24 @@ test('three relics prepare the next life: gold, a trained slime and the cheapest
   const plain = born(0,0,0)
   assert.deepEqual([plain.s.gold,plain.s.levels[0],hired(plain)],[startingGold(1),1,[]])
   assert.deepEqual([DEEP.purse,DEEP.diary,DEEP.letter].map(i=>relicStatText(i,1)),['転生時のゴールド +1万 G','転生時のスライム Lv.20','転生時の仲間 +1体'])
-  for (const [level,gold,slime,allies] of [[1,1e4,20,1],[3,1e8,60,3],[5,1e12,100,5]]) {
+  for (const [level,gold,slime,allies] of [[1,1e4,20,1],[3,1e8,60,3],[5,1e12,100,5],[6,1e14,120,6],[25,1e52,500,25]]) {
     const g = born(level,level,level)
     assert.equal(g.s.gold,startingGold(1)+gold)
     assert.equal(g.s.levels[0],slime)
     assert.equal(g.s.levels[1],1)
     const crew = hired(g)
     assert.deepEqual(crew,shopOrder().slice(2,2+allies),'the cheapest ones come')
-    assert.ok(crew.every(i=>g.s.levels[i]===1 && g.s.met[i] && g.s.news.includes('ally'+i)))
+    assert.ok(crew.every(i=>g.s.levels[i]===1))
     g.freeze = 0
     g.s.hp = 1e300
     g.advance(allies*.14+.3)
     assert.ok(crew.every(i=>g.s.sent[i]>0),'and march in at once')
   }
+  // Nobody comes who has never been hired. The next one is still to be found.
+  const early = born(0,0,9,4)
+  assert.deepEqual(hired(early),shopOrder().slice(2,6))
+  assert.equal(newLife(early.s).allies.length,4)
+  assert.deepEqual(hired(born(0,0,99)),shopOrder().slice(2),'in the end everybody comes')
   // They are there again after every rebirth, and nobody is announced twice.
   const again = born(1,1,1)
   again.s.news=[]
@@ -387,7 +413,7 @@ test('each of the four relics for spells moves a number of its own: time, rest, 
   assert.deepEqual(told({[DEEP.lantern]:20}),[20,300,2.88, 30,600,2.7, 0])
   assert.deepEqual(told({[DEEP.watch]:1}),[20,300,1.6, 30,600,1.5, 6])
   assert.deepEqual(told({[DEEP.watch]:10}),[20,300,1.6, 30,600,1.5, 60])
-  assert.deepEqual([1,20].map(level=>relicStatText(DEEP.lantern,level)),['魔法の効果 +4%','魔法の効果 +80%（最大）'])
+  assert.deepEqual([1,20].map(level=>relicStatText(DEEP.lantern,level)),['魔法の効果 +4%','魔法の効果 +80%'])
   assert.deepEqual([1,10].map(level=>relicStatText(DEEP.watch,level)),['魔法が再び発動する確率 +6%','魔法が再び発動する確率 +60%（最大）'])
 })
 
@@ -481,7 +507,17 @@ test('a sky chest expires, cannot pay twice across reloads or rebirths, and igno
   assert.ok(g.catchSkyChest()>0)
 })
 
-test('eight hours pay one passive hour, or two with the bank at max; temporary spells never increase either', () => {
+test('spells of any length survive a reload, but not a day more than the relics allow', () => {
+  const g = at(360)
+  Object.assign(g.s.relics,{8:200,7:3})
+  assert.ok(g.cast(0) && g.cast(1))
+  assert.deepEqual(g.s.active,[180,270])
+  assert.deepEqual(restored(g.s),g.s)
+  assert.equal(restored({...g.s,active:[181,270]}),undefined)
+  assert.equal(restored({...g.s,cooldown:[g.s.cooldown[0]*2.1,0]}),undefined)
+})
+
+test('eight hours pay one passive hour, two with ten finds of the bank and five with forty; temporary spells never increase either', () => {
   const s=at(52).s
   s.active=[5,5]
   const rate=garrisonRate(s)
@@ -491,5 +527,7 @@ test('eight hours pay one passive hour, or two with the bank at max; temporary s
   s.relics[DEEP.bank]=10
   assert.equal(offlineReward(s,OFFLINE_CAP*2),Math.floor(rate*7200))
   assert.equal(offlineReward({...s,active:[0,0]},OFFLINE_CAP),Math.floor(rate*7200))
+  s.relics[DEEP.bank]=40
+  assert.equal(offlineReward(s,OFFLINE_CAP),Math.floor(rate*18000))
   assert.equal(garrisonRate(s),rate)
 })
