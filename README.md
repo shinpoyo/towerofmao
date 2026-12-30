@@ -125,9 +125,9 @@ npm.cmd run check
 | `npm.cmd run balance` | 召喚や強化の頻度を変えて進行を比較 |
 | `npm.cmd run journey` | ゲーム本体と同じ計算で21回転生し、第1塔の2,000階の攻略とセーブ復元を検証 |
 | `npm.cmd run journey:long` | 26回転生して第6塔を登頂。全44種の出撃と相棒8種の同行、引き継ぎを検証 |
-| `npm.cmd run qa` | Chromiumでファイルを開いて操作、レイアウト、コンソール、外部通信、端末への負荷を検査。`npm.cmd run qa -- growth sizes` のように一部だけも可 |
+| `npm.cmd run qa` | Chromiumでファイルを開いて操作、レイアウト、BGM、コンソール、外部通信、端末への負荷を検査。`npm.cmd run qa -- growth sizes` のように一部だけも可 |
 | `npm.cmd run qa:all` | Chromium、WebKit、Firefoxで検査。先に `npx.cmd playwright install webkit firefox` を実行 |
-| `npm.cmd run stress` | BGMの再生・消音、PCとスマホ（3倍解像度）の複数の階での負荷を計測 |
+| `npm.cmd run stress` | BGMを流しながら、PCとスマホ（3倍解像度）の複数の階での負荷を計測 |
 | `npm.cmd run check` | 型検査、テスト、登頂シミュレーション、ビルド、Chromium検査を順番に実行 |
 
 検証画像は `output/qa` に出力されます。スマホはPlaywrightのビューポートとタッチ入力を使用しています。シミュレーションの所要時間は、購入方針や召喚頻度を固定した検証用の値です。
@@ -138,5 +138,5 @@ npm.cmd run check
 - コスト・能力・報酬の調整は `src/rules.ts`、目標とデイリーは `src/goals.ts`、実績は `src/trophies.ts`、図鑑は `src/book.ts`、戦闘処理は `src/game.ts`、留守中の続きは `src/away.ts`、セーブは `src/save.ts` にまとめています。描画はCanvas 2D、育成メニューはHTMLとCSSです。
 - 端末に負荷をかけないよう、塔を描くのは毎秒約30回です。ダイアログを開いている間やPCで別の窓を使っている間は約15回に減ります。終わりのないCSSアニメーションは、画面の更新（毎秒60〜240回）のたびにページ全体を描き直させるので使いません。`npm.cmd run qa -- calm` で検査します。
 - 背景・キャラクター・アイコンの原画は内蔵の画像生成ツールで制作しました。素材ごとのプロンプトを[制作メモ](art/制作メモ.md)に記録しています。塔の構造、松明、召喚陣、攻撃エフェクトはコードで描画しています。
-- BGMはSoundで生成したオリジナル曲です。効果音はWeb Audio APIで合成します。
+- BGMはSoundで生成したオリジナル曲です。効果音はWeb Audio APIで合成します。BGMも同じ仕組みで流すので、スマホの通知に音楽プレーヤーとして出たり、ほかのアプリの音楽を止めたりしません。
 - DotGothic16とJersey 10はFontsourceの配布データを利用しました。両フォントのSIL Open Font Licenseはビルド時にHTMLに同梱します。

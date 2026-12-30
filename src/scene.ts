@@ -82,11 +82,11 @@ export class Scene {
   private tiles = new Map<string, HTMLCanvasElement>()
   private prints = new Map<string, HTMLCanvasElement>()
   private ruler = surface(1, 1).getContext('2d')!
-  private flags = flags()
-  private rings: HTMLCanvasElement[][] = []
-  private top = parapet()
-  private plinth = plinth()
-  private ground = ground()
+  private flags!: HTMLCanvasElement[]
+  private rings!: HTMLCanvasElement[][]
+  private top!: HTMLCanvasElement
+  private plinth!: HTMLCanvasElement
+  private ground!: HTMLCanvasElement
   private cover: Cover | null = null
   private unit = FRAMED
   private zoom = 1
@@ -119,7 +119,18 @@ export class Scene {
     this.options = options
     this.art = art
     document.fonts.addEventListener('loadingdone', () => this.prints.clear())
-    this.resize()
+    this.renew()
+  }
+
+  // Paints everything that is painted once and then kept.
+  renew() {
+    this.tiles.clear()
+    this.flags = flags()
+    this.rings = []
+    this.top = parapet()
+    this.plinth = plinth()
+    this.ground = ground()
+    this.resize(this.cover)
   }
 
   // Wide screens frame a few storeys under a battlement. With a cover, the tower fills the whole board instead.

@@ -3,10 +3,15 @@ import type { GameEvent } from './game.ts'
 
 declare const MUSIC: string
 
-// Short synth envelopes give instant feedback without an audio request on each tap.
+// Short synth envelopes give instant feedback without an audio request on each tap. The music runs through the same context:
+// with an <audio> element a phone takes the game for a music player, shows it as one and silences the music of other apps.
 export class Sound {
   private context?: AudioContext
-  private music?: HTMLAudioElement
+  private tune?: Promise<AudioBuffer>
+  private music?: AudioBufferSourceNode
+  // Where in the tune the music last started, and when that was.
+  private place = 0
+  private since = 0
   private options: Options
   private lastHit = 0
   private lastSpawn = 0
@@ -21,22 +26,43 @@ export class Sound {
 
   unlock() {
     this.unlocked = true
-    if (!this.context && this.options.sound && typeof AudioContext !== 'undefined') {
-      this.context = new AudioContext()
-    }
-    if (this.context?.state === 'suspended') void this.context.resume().catch(() => {})
     this.sync()
   }
 
   sync() {
-    if (this.options.music && this.unlocked && !document.hidden) {
-      if (!this.music) {
-        this.music = new Audio(MUSIC)
-        this.music.volume = 0.34
-        this.music.loop = true
-      }
-      if (this.music.paused) void this.music.play().catch(() => {})
-    } else this.music?.pause()
+    const { sound, music } = this.options
+    const audible = this.unlocked && !document.hidden && (sound || music)
+    if (audible && typeof AudioContext !== 'undefined') this.context ??= new AudioContext()
+    const ctx = this.context
+    if (!ctx) return
+    // At rest the context holds the music where it is and costs the device nothing.
+    void (audible ? ctx.resume() : ctx.suspend()).catch(() => {})
+    if (!music) this.stopMusic(ctx)
+    else if (audible) void this.startMusic(ctx).catch(() => {})
+  }
+
+  private async startMusic(ctx: AudioContext) {
+    if (this.music) return
+    this.tune ??= fetch(MUSIC).then(r => r.arrayBuffer()).then(bytes => ctx.decodeAudioData(bytes))
+    const buffer = await this.tune
+    // Another tap may have started it in the meantime, or the player has changed their mind.
+    if (this.music || !this.options.music) return
+    const volume = ctx.createGain()
+    volume.gain.value = 0.34
+    volume.connect(ctx.destination)
+    this.music = ctx.createBufferSource()
+    this.music.buffer = buffer
+    this.music.loop = true
+    this.music.connect(volume)
+    this.music.start(0, this.place)
+    this.since = ctx.currentTime
+  }
+
+  private stopMusic(ctx: AudioContext) {
+    if (!this.music) return
+    this.place = (this.place + ctx.currentTime - this.since) % this.music.buffer!.duration
+    this.music.stop()
+    this.music = undefined
   }
 
   private effect(from: number, to: number, length: number, gain: number, type: OscillatorType = 'sine', delay = 0, swell = 0) {

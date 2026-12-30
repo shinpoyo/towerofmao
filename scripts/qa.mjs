@@ -1673,6 +1673,102 @@ async function absences(browser,tag,touch) {
   } finally { await page.close() }
 }
 
+// The music is part of the page like every effect. For a media element a phone shows a player among its notifications and
+// silences the music of other apps.
+async function music(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const press = sel => touch ? page.tap(sel) : page.click(sel)
+  try {
+    if (!await page.evaluate(() => 'AudioContext' in window)) return console.log('–',tag,'no sound in this browser')
+    await page.addInitScript(() => {
+      const heard = window.heard = {starts:[],playing:0,media:0}
+      const {start,stop} = AudioBufferSourceNode.prototype, {connect} = AudioNode.prototype, {play} = HTMLMediaElement.prototype
+      HTMLMediaElement.prototype.play = function () { heard.media++; return play.call(this) }
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        heard.starts.push({loop:this.loop,length:this.buffer.duration,place:args[1]})
+        heard.playing++
+        return start.apply(this,args)
+      }
+      AudioBufferSourceNode.prototype.stop = function (...args) { heard.playing--; return stop.apply(this,args) }
+      AudioNode.prototype.connect = function (to,...args) {
+        if (to === this.context.destination) connect.call(this,heard.ear ??= this.context.createAnalyser())
+        return connect.call(this,to,...args)
+      }
+      window.loud = () => {
+        const wave = new Float32Array(heard.ear?.fftSize ?? 1)
+        heard.ear?.getFloatTimeDomainData(wave)
+        return heard.ear?.context.state === 'running' && wave.some(v => Math.abs(v) > .01)
+      }
+      window.hiding = false
+      Object.defineProperty(document,'hidden',{get:() => window.hiding})
+      window.hide = hiding => {
+        window.hiding = hiding
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    })
+    await seed(page,level(20),-5,{...newOptions(),sound:false,music:true})
+    const state = () => page.evaluate(() => heard.ear?.context.state)
+    assert.equal(await state(),undefined,'silence before the first touch')
+    await press('#summon')
+    await page.waitForFunction(() => loud())
+    await page.evaluate(() => hide(true))
+    await page.waitForFunction(() => heard.ear.context.state === 'suspended')
+    await page.evaluate(() => hide(false))
+    await page.waitForFunction(() => loud())
+    await press('#sound')
+    await page.waitForFunction(() => !heard.playing && heard.ear.context.state === 'suspended')
+    await press('#sound')
+    await page.waitForFunction(() => loud())
+    const {starts,playing,media} = await page.evaluate(() => heard)
+    assert.equal(playing,1)
+    assert.equal(starts.length,2,'out of sight the music only rests')
+    assert.ok(starts.every(s => s.loop && s.length > 63 && s.length < 65))
+    assert.ok(starts[1].place > starts[0].place,'switched on again it goes on from its place')
+    assert.equal(media,0,'no media player')
+    console.log('✓',tag,touch ? 'touch' : 'mouse','music: after a touch, at rest out of sight, off and on again')
+  } finally { await page.close() }
+}
+
+// While the game is out of sight, a phone may take back the memory of its graphics chip. Every canvas is empty afterwards.
+async function blackout(browser,tag,touch) {
+  const page = await fresh(browser,touch ? 390 : 1440,touch ? 844 : 900,touch)
+  const name = tag + (touch ? 'phone-' : 'pc-') + 'blackout'
+  try {
+    await page.addInitScript(() => {
+      const create = Document.prototype.createElement, kept = []
+      Document.prototype.createElement = function (...args) {
+        const node = create.apply(this,args)
+        if (node instanceof HTMLCanvasElement) kept.push(node)
+        return node
+      }
+      window.blackout = () => {
+        const tower = document.querySelector('#tower')
+        for (const canvas of [tower,...kept.splice(0)]) canvas.width = canvas.width
+        tower.dispatchEvent(new Event('contextrestored'))
+      }
+    })
+    // Too weak to climb, so that the camera keeps still.
+    const crew = UNITS.map((_,i) => Number(i<8))
+    await seed(page,level(143,{levels:crew,met:crew,evolved:crew.map(n => n*3),rebirths:1}))
+    // How much of the tower is painted. The night sky behind it is not part of the canvas.
+    const painted = () => page.evaluate(() => {
+      const tower = document.querySelector('#tower'), look = document.createElement('canvas').getContext('2d')
+      look.drawImage(tower,0,0,300,150)
+      const {data} = look.getImageData(0,0,300,150)
+      return data.filter((v,i) => i%4 === 3 && v > 250).length/(300*150)
+    })
+    await sleep(500)
+    const before = await painted()
+    await page.evaluate(() => blackout())
+    await sleep(700)
+    const after = await painted()
+    await capture(page,name)
+    assert.ok(before > .5 && Math.abs(after-before) < .02,`${after} of the tower instead of ${before}`)
+    assert.equal(await page.evaluate(() => document.querySelector('#tower').getContext('2d').imageSmoothingEnabled),false,'the pixels stay sharp')
+    console.log('✓',tag,touch ? 'touch' : 'mouse','the tower is painted anew when the graphics were lost')
+  } finally { await page.close() }
+}
+
 async function skyRoute(browser,tag) {
   const page=await fresh(browser,320,568,true)
   try {
@@ -1756,7 +1852,7 @@ for (const engine of engines) {
   const label = engine.name()==='chromium' ? '' : engine.name()+'-'
   const browser = await engine.launch()
   try {
-    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,celebrations,absences,calm].filter(wanted)) {
+    for (const flow of [exercise,companions,growth,records,floors,melee,hints,treasures,celebrations,absences,music,blackout,calm].filter(wanted)) {
       await Promise.all([flow(browser,label,false),flow(browser,label,true)])
     }
     if (engine===chromium) await Promise.all([holds,progression,sizes,library,skyRoute].filter(wanted).map(flow => flow(browser,label)))

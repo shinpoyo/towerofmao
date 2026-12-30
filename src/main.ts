@@ -3,7 +3,7 @@ import type { Report } from './away.ts'
 import { Game } from './game.ts'
 import type { GameEvent } from './game.ts'
 import {
-  BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, WORLD_NAMES, bossIndex,
+  BOSS_NAMES, DEEP, FAMILIARS, GIANT, MAGIC, MORALE_PCT, PRESTIGE_FLOOR, RAID_LAPS, SLIME_VARIANTS, bossIndex,
   crossedMilestones, floorAbove, floorBelow, fmt, maxDemons, raiding, relicAmount, skyWait, spanText, spellDuration, spellFacts, spellRest, timeText,
   unitName, world,
 } from './rules.ts'
@@ -138,8 +138,17 @@ async function boot() {
   // Whether the goal hangs over the tower, as far as the camera knows.
   let hung = false
   const hint = new Hint()
-  const embers = new Embers(document.querySelector<HTMLCanvasElement>('.sky-dust')!)
+  const dust = document.querySelector<HTMLCanvasElement>('.sky-dust')!
+  let embers = new Embers(dust)
   game.emit = react
+
+  // While the game is out of sight, a phone may take back the memory of its graphics chip. The tower is then drawn anew
+  // with the next picture, but every picture that was painted once and kept has come back empty.
+  tower.addEventListener('contextrestored', async () => {
+    Object.assign(art, await loadArt())
+    scene.renew()
+    embers = new Embers(dust)
+  })
 
   // What lies over the tower on phones, taken from the layout so that a sheet in motion does not matter.
   function cover(): Cover | null {
@@ -353,7 +362,6 @@ async function boot() {
           menu.badge(3)
           toast('転生が解放されました')
         }
-        if (!s.summit && world(s.floor, s.tower) !== world(event.floor, s.tower)) toast(WORLD_NAMES[world(s.floor, s.tower)] + ' に到達！')
         if (event.gems > 0) menu.badge(3)
         if (event.chest) save()
         break
@@ -656,7 +664,8 @@ async function boot() {
     syncOptions()
     sound.click()
   }
-  document.addEventListener('pointerdown', () => sound.unlock(), { capture: true })
+  // A touch allows sound only once the finger is lifted.
+  for (const type of ['pointerdown', 'pointerup']) document.addEventListener(type, () => sound.unlock(), { capture: true })
   document.addEventListener('keydown', e => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     sound.unlock()
